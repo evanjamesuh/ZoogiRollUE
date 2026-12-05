@@ -42,7 +42,7 @@ namespace ZoogiFeel
 		float ShakeMinImpulse = 3500.f;
 		float ShakeFullImpulse = 28000.f;
 		float ShakeCap = 1.f;
-		float SoundMinImpulse = 3500.f;
+		float SoundMinImpulse = 2000.f; // b326: softer contacts make a sound too (was 3500)
 		float SoundMinInterval = 0.14f;
 		// Item 47 â€” teeter near rim
 		float TeeterDistCm = 160.f;       // start wobble/gasp this far inside the knock-off line
@@ -208,6 +208,8 @@ namespace ZoogiFeel
 	{
 		const FTune& T = Tune();
 		if (!Enabled() || !T.bWeightSounds || !Self || Impulse < T.SoundMinImpulse) return;
+		static const bool bOldHit = FParse::Param(FCommandLine::Get(), TEXT("ZoogiFeelHitSound"));
+		if (!bOldHit && Cast<AZoogiBall>(Other)) return; // b366: Zoogi-vs-Zoogi clack plays in AZoogiBall::OnSphereHit on first contact
 		UWorld* World = Self->GetWorld();
 		if (!World) return;
 		const double Tn = Now(World);

@@ -1,5 +1,6 @@
 // b137: the item collection in classic matches (see ZoogiItems.h).
 #include "ZoogiItems.h"
+#include "ZoogiStory.h" // b388
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiBall.h"
@@ -33,6 +34,7 @@ namespace ZoogiItems
 				if (!D.ItemCounts.Contains(FName(TEXT("seed_v3")))) { int32& Ap = D.ItemCounts.FindOrAdd(FName(TEXT("apple"))); Ap = FMath::Max(Ap, 3); D.ItemCounts.Add(FName(TEXT("seed_v3")), 1); P->Save(); }
 				if (!D.bItemsSeeded) { for (const FName& W : WeaponIds()) D.ItemCounts.FindOrAdd(W) = Start(W); D.bItemsSeeded = true; D.ItemCounts.FindOrAdd(FName(TEXT("seed_v2"))) = 1; P->Save(); }
 				if (!D.ItemCounts.Contains(FName(TEXT("seed_v2")))) { for (const FName& W : WeaponIds()) { int32& Cn = D.ItemCounts.FindOrAdd(W); Cn = FMath::Max(Cn, Start(W)); } D.ItemCounts.Add(FName(TEXT("seed_v2")), 1); P->Save(); UE_LOG(LogZoogi, Log, TEXT("ITEMS topped up to the b143 start (5 / sword + staff 3)")); }
+				if (!D.ItemCounts.Contains(FName(TEXT("seed_v4")))) { for (const TCHAR* K : { TEXT("bounce_pad"), TEXT("decoy") }) { int32& Cn = D.ItemCounts.FindOrAdd(FName(K)); Cn = FMath::Max(Cn, 3); if (D.SelWeapons.Num()) D.SelWeapons.AddUnique(FName(K)); } D.ItemCounts.Add(FName(TEXT("seed_v4")), 1); P->Save(); } // b338
 				for (const FName& W : WeaponIds()) Have.Add(W, D.ItemCounts.FindRef(W));
 			}
 			TWeakObjectPtr<AZoogiGameMode> WG = G;
@@ -43,7 +45,7 @@ namespace ZoogiItems
 
 	const TArray<FName>& WeaponIds()
 	{
-		static const TArray<FName> Ids = { FName(TEXT("gatling")), FName(TEXT("grenade")), FName(TEXT("sword")), FName(TEXT("staff")), FName(TEXT("disc")), FName(TEXT("apple")) }; // b188: + the Golden Apple
+		static const TArray<FName> Ids = { FName(TEXT("gatling")), FName(TEXT("grenade")), FName(TEXT("sword")), FName(TEXT("staff")), FName(TEXT("disc")), FName(TEXT("apple")), FName(TEXT("bounce_pad")), FName(TEXT("decoy")), FName(TEXT("rune_seal")) }; // b188: + the Golden Apple // b338 (Evan): Bounce Pad + Decoy are items now; Rune Seal is a field pickup kept in ITEM
 		return Ids;
 	}
 	FString WeaponName(FName Id)
@@ -54,6 +56,9 @@ namespace ZoogiItems
 		if (Id == FName(TEXT("staff"))) return TEXT("CRYSTAL STAFF");
 		if (Id == FName(TEXT("disc"))) return TEXT("HALO DISC");
 		if (Id == FName(TEXT("apple"))) return TEXT("GOLDEN APPLE");
+		if (Id == FName(TEXT("bounce_pad"))) return TEXT("BOUNCE PAD");
+		if (Id == FName(TEXT("decoy"))) return TEXT("DECOY");
+		if (Id == FName(TEXT("rune_seal"))) return TEXT("RUNE SEAL");
 		return Id.ToString().ToUpper();
 	}
 	FString WeaponRule(FName Id)
@@ -64,13 +69,18 @@ namespace ZoogiItems
 		if (Id == FName(TEXT("staff"))) return TEXT("Tap a rival or an orb in reach, then FIRE: a heavy magic bolt blasts it straight away from you.");
 		if (Id == FName(TEXT("apple"))) return TEXT("Tap an orb or a rival's WOOD SHIELD in reach, then FIRE: the apple is lobbed there and blasts - it breaks any wood shield it hits.");
 		if (Id == FName(TEXT("disc"))) return TEXT("Swipe the disc's path, then FIRE: the halo cuts along it and back, knocking everything aside.");
+		if (Id == FName(TEXT("bounce_pad"))) return TEXT("Tap where the pad goes, then FIRE: anything rolling over it is launched.");
+		if (Id == FName(TEXT("decoy"))) return TEXT("Instant: a decoy marble pops out beside you and draws the rivals' shots.");
+		if (Id == FName(TEXT("rune_seal"))) return TEXT("Picked up on the field. Tap a rival, then FIRE: its skills and SUPERPOWER are sealed for a round.");
 		return FString();
 	}
 	TArray<FName> Selected(AZoogiGameMode* G)
 	{
 		TArray<FName> Out;
+		if (ZoogiStory::MissionSkill() == FName(TEXT("item"))) { Out.Add(FName(TEXT("grenade"))); return Out; } // b388 (Evan): the Frost Mites stop - the grenade is the only item
 		if (const UZoogiFrontProfileSubsystem* P = G ? UZoogiFrontProfileSubsystem::Get(G) : nullptr) for (const FName& W : P->Data().SelWeapons) if (WeaponIds().Contains(W)) Out.AddUnique(W);
 		if (Out.Num() == 0) Out.Add(FName(TEXT("grenade")));
+		if (G) for (const AZoogiBall* B : G->Balls) if (B && !B->bCPU && Count(G, B->PlayerIndex, FName(TEXT("rune_seal"))) > 0) { Out.AddUnique(FName(TEXT("rune_seal"))); break; } // b338: a picked-up RUNE SEAL always shows in ITEM
 		return Out;
 	}
 	int32 Count(AZoogiGameMode* G, int32 Player, FName Id)
@@ -92,6 +102,13 @@ namespace ZoogiItems
 		--N; MarkUsed(G, Player);
 		UE_LOG(LogZoogi, Log, TEXT("ITEMS P%d used %s (%d left)"), Player + 1, *Id.ToString(), N);
 		return true;
+	}
+	void Give(AZoogiGameMode* G, int32 Player, FName Id, int32 N)
+	{
+		Ensure(G);
+		if (!G || Player != Human) return;
+		int32& C = Have.FindOrAdd(Id); C = FMath::Min(MaxCarry, C + N);
+		UE_LOG(LogZoogi, Log, TEXT("ITEMS P%d picked up %s (%d)"), Player + 1, *Id.ToString(), C);
 	}
 	void SaveBack(AZoogiGameMode* G)
 	{

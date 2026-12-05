@@ -70,6 +70,20 @@ public:
 		return true;
 	}
 	int32 ThemeIdx = 0; double ThemeT0 = 0.0, ThemeLen = 0.0;
+	/** b411: number of match / menu themes (S_Theme_Arena1..N) and each one's tempo (3 = Evan's Nov 30 song, 161.5 bpm) */
+	static constexpr int32 NumThemes = 3;
+	static float ThemeBpm(int32 Idx) { return Idx == 3 ? 161.5f : 158.45f; }
+	/** b412 home RADIO: RadioLock 0 = shuffle, 1..NumThemes = that song in the menus AND every match; pause = menus only */
+	static int32 RadioLock;
+	static bool bRadioPaused;
+	static FString ThemeName(int32 Idx) { return FString::Printf(TEXT("ZOOGI ROLL ARENA %d"), FMath::Clamp(Idx, 1, NumThemes)); }
+	int32 MenuIdx() const { return MenuPlaying; }
+	double MenuStartT() const { return MenuT0; }
+	bool MenuOn() const;
+	void StartMenu(int32 Idx, float Fade);
+	void RadioStep(int32 Dir);
+	void RadioPause(bool bPause);
+	int32 MenuPlaying = 0; double MenuT0 = 0.0;
 	/** b185 (Evan: "make sure it starts on game start up"): a theme plays in the menus too, from launch; a match starts its own pick */
 	void PlayMenuTheme();
 	void StopMenuTheme(float Fade);

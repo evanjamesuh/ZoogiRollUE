@@ -118,6 +118,7 @@ struct FZoogiCardPlayerState
 	bool bStandbyOpen = false;
 	bool bCommitted = false;
 	int32 HandBeforeDraw = 0;                // diagnostics for the per-turn draw (not serialized)
+	int32 StandbyN = 0;                      // b288: this player's turns so far this match (SP growth)
 	int32 LastDrawWant = 0;
 	int32 LastDrawn = 0;
 };
@@ -174,6 +175,8 @@ struct FZoogiCardTune
 	int32 DrawPerTurn = 1;      // [ZoogiRoll.Cards] DrawPerTurn: cards drawn at every later Standby
 	int32 HandCap = 7;          // [ZoogiRoll.Cards] HandCap: per-turn draws stop at this many cards in hand
 	int32 EnergyPerTurn = 5;    // card book: "refresh five Energy"
+	int32 EnergyStart = 3;      // b288 (Evan: "SP starts low and grows each turn"): turn 1 = 3 SP, +EnergyGrow a turn, up to EnergyPerTurn (-ZoogiFullSP = old)
+	int32 EnergyGrow = 2;
 	int32 DeckSize = 15;        // Evan, Oct 14: at least 15 cards
 	int32 MaxCopies = 2;        // PROPOSED (Evan, Oct 13)
 	int32 MaxCardsPerCommit = 5;

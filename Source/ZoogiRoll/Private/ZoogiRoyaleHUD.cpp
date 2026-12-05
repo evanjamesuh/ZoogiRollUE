@@ -32,6 +32,10 @@
 #include "Fonts/FontMeasure.h"
 #include "Rendering/SlateRenderer.h"
 #include "ZoogiRoyaleMix.h"
+#include "Kismet/GameplayStatics.h" // b309 dash aim
+#include "Components/SphereComponent.h" // b313
+#include "ZoogiTypes.h" // b313
+#include "ZoogiFlourish.h" // b408
 static float MixLen(const FZoogiRoyaleTune& T) { return ZoogiRoyaleMix::ActionRound() ? ZoogiRoyaleMix::ActionSeconds() : T.SurgeFull; } // b149: the action round clock
 
 namespace
@@ -412,8 +416,77 @@ void AZoogiHUD::DrawRoyale(AZoogiGameMode* G)
 		else OText(D.Kind == 2 ? FString::Printf(TEXT("-%d"), D.Amount) : FString::FromInt(D.Amount), P.X, P.Y, C, Px0 * Pop, true, true, D.Kind == 3 ? 1.f : 2.5f);
 	}
 
+	if (ZoogiFlourish::On())
+	{	// ---- b408 MOMENTUM FLOURISH: damage numbers (orange = critical), the momentum meter, DASH, the skill cards
+		const ZoogiFlourish::FHudData& Fh = ZoogiFlourish::Hud();
+		for (const ZoogiFlourish::FNum& Nm : ZoogiFlourish::Nums())
+		{
+			const float Age = Now - Nm.Born;
+			if (Age < 0.f || Age > 0.9f) continue;
+			const FVector S3 = Project(Nm.World, true);
+			if (S3.Z <= 0.f) continue;
+			const float Pop = 1.f + 0.7f * FMath::Max(0.f, 1.f - Age * 8.f);
+			FLinearColor Cn = Nm.bCrit ? SRGB(1.f, 0.55f, 0.08f) : FLinearColor::White;
+			Cn.A = Age < 0.55f ? 1.f : FMath::Clamp(1.f - (Age - 0.55f) / 0.35f, 0.f, 1.f);
+			PText(FString::Printf(TEXT("-%.1fK"), Nm.Amount / 1000.f), S3.X + Nm.Jit.X * K, S3.Y + (Nm.Jit.Y - 80.f * Age) * K, Cn, (Nm.bCrit ? 38.f : 27.f) * Pop, true, 0, Nm.bCrit ? 4.f : 3.5f);
+		}
+		if (!bOver)
+		{
+			const float Bw = FMath::Min(W * 0.52f, 640.f * K), Bh = 26.f * K, Bx = W * 0.5f - Bw * 0.5f, By = (H > W ? 230.f : 150.f) * K, Sk = 10.f * K;
+			const bool bHot = Fh.Momentum > 0.72f;
+			const float Pulse = 0.5f + 0.5f * FMath::Sin((float)FPlatformTime::Seconds() * 14.f);
+			Slant(Bx + 6.f * K, By + 6.f * K, Bw, Bh, Sk, FLinearColor(Mag.R, Mag.G, Mag.B, 0.9f));
+			Slant(Bx - 3.f * K, By - 3.f * K, Bw + 6.f * K, Bh + 6.f * K, Sk, Paper);
+			Slant(Bx, By, Bw, Bh, Sk, Ink);
+			if (Fh.Momentum > 0.01f) Slant(Bx, By, Bw * FMath::Clamp(Fh.Momentum, 0.f, 1.f), Bh, Sk, bHot ? FMath::Lerp(SRGB(0.7f, 0.35f, 1.f), FLinearColor::White, Pulse) : SRGB(0.3f, 0.8f, 1.f));
+			PText(bHot ? TEXT("MOMENTUM - KEEP ROLLING!") : TEXT("MOMENTUM"), Bx + Sk, By - 36.f * K, bHot ? Gold : Paper, 26.f, false, 0, 3.f);
+			const FString Ko = FString::Printf(TEXT("KO %d / %d"), Fh.Kills, Fh.Goal);
+			PText(Ko, Bx + Bw - PSize(Ko, 26.f, 0).X, By - 36.f * K, Gold, 26.f, false, 0, 3.f);
+			const float Xy = By + Bh + 9.f * K;
+			Slant(Bx, Xy, Bw, 9.f * K, 3.f * K, Ink);
+			if (Fh.Xp01 > 0.01f) Slant(Bx, Xy, Bw * Fh.Xp01, 9.f * K, 3.f * K, Gold);
+			PText(FString::Printf(TEXT("LV %d"), Fh.Level), Bx, Xy + 12.f * K, Paper, 20.f, false, 0, 2.f);
+			// b429c (Evan: "no joystick control just tap to momentum dash"): no DASH button - only the power-dash charges show, as pips
+			for (int32 d = 0; d < Fh.DashMax; ++d) RDisc(Canvas, FVector2D(Bx + Bw - (12.f + 26.f * d) * K, Xy + 24.f * K), 9.f * K, d < Fh.Dash ? SRGB(0.1f, 0.5f, 0.95f, 0.95f) : SRGB(0.1f, 0.12f, 0.2f, 0.9f));
+		}
+		if (Fh.bCards)
+		{
+			ZoogiUIStyle::CRect(Canvas, 0.f, 0.f, W, H, SRGB(0.01f, 0.02f, 0.08f, 0.74f));
+			const FBox2D R0 = ZoogiFlourish::CardRect(0, FVector2D(W, H));
+			const float Cu = FMath::Min(W, H) / 1080.f / K; // card sizes are in 1080-short-side units
+			PText(TEXT("LEVEL UP!  CHOOSE A SKILL"), W * 0.5f, R0.Min.Y - 96.f * K, Gold, 50.f, true, 3, 4.f);
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const FBox2D Rc = ZoogiFlourish::CardRect(k, FVector2D(W, H));
+				const float In = FMath::Clamp(Fh.CardAge * 5.f - k * 0.5f, 0.f, 1.f), Off = (1.f - In) * 70.f * K;
+				const float Cw = Rc.Max.X - Rc.Min.X, Ch = Rc.Max.Y - Rc.Min.Y, Cx = Rc.Min.X + Cw * 0.5f, Cy = Rc.Min.Y + Off;
+				const FLinearColor Tc = Fh.CardTier[k] == TEXT("RARE") ? SRGB(0.72f, 0.35f, 1.f) : Fh.CardTier[k] == TEXT("FINE") ? SRGB(0.25f, 0.7f, 1.f) : SRGB(0.35f, 0.9f, 0.4f);
+				P5Panel(Rc.Min.X, Cy, Cw, Ch, 0.f, Ink, Tc, In);
+				Slant(Rc.Min.X, Cy, Cw, Ch * 0.16f, 0.f, FLinearColor(Tc.R, Tc.G, Tc.B, In));
+				PText(Fh.CardTier[k], Cx, Cy + Ch * 0.04f, FLinearColor(Ink.R, Ink.G, Ink.B, In), 30.f * Cu, true, 0, 0.f);
+				RDisc(Canvas, FVector2D(Cx, Cy + Ch * 0.36f), Cw * 0.2f, FLinearColor(Tc.R, Tc.G, Tc.B, 0.35f * In));
+				RArc(Canvas, FVector2D(Cx, Cy + Ch * 0.36f), Cw * 0.2f, Cw * 0.03f, 1.f, FLinearColor(Tc.R, Tc.G, Tc.B, In), 48);
+				PText(Fh.CardName[k].Left(1), Cx, Cy + Ch * 0.36f - PH_(60.f * Cu, 3) * 0.5f, FLinearColor(1.f, 1.f, 1.f, In), 60.f * Cu, true, 3, 3.f);
+				PText(Fh.CardName[k], Cx, Cy + Ch * 0.56f, FLinearColor(1.f, 1.f, 1.f, In), 36.f * Cu, true, 0, 3.f);
+				TArray<FString> Wd; Fh.CardDesc[k].ParseIntoArray(Wd, TEXT(" "));
+				FString Ln; float Ly = Cy + Ch * 0.7f;
+				for (int32 w = 0; w <= Wd.Num(); ++w)
+				{
+					const FString Try = w < Wd.Num() ? (Ln.IsEmpty() ? Wd[w] : Ln + TEXT(" ") + Wd[w]) : FString();
+					if (w == Wd.Num() || PSize(Try, 26.f * Cu, 0).X > Cw * 0.86f)
+					{
+						if (!Ln.IsEmpty()) { PText(Ln, Cx, Ly, FLinearColor(0.85f, 0.9f, 1.f, In), 26.f * Cu, true, 0, 2.f); Ly += PH_(26.f * Cu, 0) * 1.15f; }
+						Ln = w < Wd.Num() ? Wd[w] : FString();
+					}
+					else Ln = Try;
+				}
+			}
+		}
+	}
+
 	// ---- LEADERBOARD (top left)
-	if (bP5)
+	if (ZoogiFlourish::On()) { } // b408: no rivals to rank
+	else if (bP5)
 	{
 		const int32 NB = FMath::Min(G->Balls.Num(), R.P.Num());
 		TArray<int32> Order;
@@ -706,7 +779,7 @@ void AZoogiHUD::DrawRoyale(AZoogiGameMode* G)
 		const FVector2D Base = bHeld ? PC->RoyaleStickBase : Pad.StickHome;
 		const AZoogiBall* MyBall = G->Balls.IsValidIndex(R.HumanIndex) ? G->Balls[R.HumanIndex].Get() : nullptr;
 		const bool bApple = ZoogiApplePad::Active(); // Oct 31 b41: Apple on-screen controller replaces the drawn stick / JUMP / TRANSFORM
-		if (bApple) {}
+		if (bApple || ZoogiFlourish::On()) {} // b429c: no stick in a momentum stop
 		else if (!G->bRoyaleMarble && (ZoogiControls::StickHide() & 1) == 0) RStick(Canvas, Base, Pad.StickR, Pad.KnobR, bHeld ? PC->RoyaleKnobOff : FVector2D::ZeroVector, (bHeld ? 1.f : 0.85f) * Live, K); // b53: hidden by the HIDE LEFT setting
 		else
 		{
@@ -744,6 +817,7 @@ void AZoogiHUD::DrawRoyale(AZoogiGameMode* G)
 		const bool bFight = R.Step == EZoogiRoyaleStep::Fight && Me.RespawnIn < 0.f;
 
 		// ---- centre crosshair: four small white ticks; red diagonal hit marker when your rounds land
+		if (!ZoogiBrawl::On()) // b309: no crosshair in a BRAWL (it sat under your Zoogi)
 		{
 			const FVector2D C(W * 0.5f, H * 0.5f);
 			const bool bLock = Me.bRobot && Me.Lock >= 0 && bFight;
@@ -800,8 +874,114 @@ void AZoogiHUD::DrawRoyale(AZoogiGameMode* G)
 			OText(Commas(Me.HP), BX + 48.f * K, BY + BH * 0.5f - TxtH(30.f, true) * 0.5f, FLinearColor::White, 30.f, false, true, 2.5f);
 		}
 
+		// ---- b300 BRAWL: GUARD (JUMP's spot) + IMPULSE (TRANSFORM's spot), with their cooldown rings
+		if (ZoogiBrawl::On() && !ZoogiFlourish::On())
+		{
+			// b311: the DASH right stick in the SUPERPOWER spot; ATTACK / SKILL / GUARD / ITEM are the P5 command menu (ZoogiP5Command)
+			const ZoogiBrawl::FHud Hb = ZoogiBrawl::Hud(FVector2D(W, H));
+			const FLinearColor BrBlk = SRGB(0.04f, 0.03f, 0.04f, 1.f), BrMag = SRGB(0.71f, 0.07f, 0.37f, 1.f), GoldC = SRGB(1.f, 0.84f, 0.29f, 1.f);
+			const float Tn = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.f;
+			{	// b312: shield arcs (everyone) + FROZEN markers (stars + countdown ring)
+				for (int32 i = 0; i < G->Balls.Num() && i < R.P.Num(); ++i)
+				{
+					const AZoogiBall* Bb = G->Balls[i];
+					const FZoogiRoyalePlayer& Pq = R.P[i];
+					if (!Bb || Bb->bOut) continue;
+					FVector2D S0, S1;
+					const FVector BLoc = Bb->BallLocation();
+					const FVector P0 = Project(BLoc, true); // b313: canvas space, centred on the Zoogi like its tags
+					if (P0.Z <= 0.f) continue;
+					S0 = FVector2D(P0.X, P0.Y);
+					const FVector P1 = Project(BLoc + FVector(Pq.ShieldDir.X, Pq.ShieldDir.Y, 0.f) * 100.f, true);
+					S1 = FVector2D(P1.X, P1.Y);
+					if (Pq.GuardLeft > 0.f && P1.Z > 0.f)
+					{
+						const float Ac = FMath::Atan2(S1.Y - S0.Y, S1.X - S0.X), Hw = FMath::DegreesToRadians(ZoogiBrawl::ShieldHalfAngle);
+						const float Rs = FMath::Max(46.f * U, (S1 - S0).Size() * 1.05f);
+						const float Fl = 0.75f + 0.25f * FMath::Sin(Tn * 10.f);
+						RArcAB(Canvas, S0, Rs + 6.f * U, 22.f * U, Ac - Hw, Ac + Hw, SRGB(0.35f, 0.8f, 1.f, 0.35f * Fl), 24);
+						RArcAB(Canvas, S0, Rs, 12.f * U, Ac - Hw, Ac + Hw, SRGB(0.75f, 0.95f, 1.f, 0.95f), 24);
+					}
+					if (Pq.FrozenLeft > 0.f && i != R.HumanIndex && (S0.X < 40.f * U || S0.X > W - 40.f * U || S0.Y < 40.f * U || S0.Y > H - 40.f * U))
+					{	// b315: off-screen frozen rival - a gold arrow on the screen edge points at them, with the seconds left
+						const FVector2D Ctr(W * 0.5f, H * 0.5f); FVector2D Dv = S0 - Ctr; if (Dv.IsNearlyZero()) Dv = FVector2D(0.f, -1.f);
+						const FVector2D Dn = Dv.GetSafeNormal();
+						const float Sx = (W * 0.5f - 70.f * U) / FMath::Max(0.001f, FMath::Abs(Dn.X)), Sy = (H * 0.5f - 70.f * U) / FMath::Max(0.001f, FMath::Abs(Dn.Y));
+						const FVector2D Ap = Ctr + Dn * FMath::Min(Sx, Sy), Pr(-Dn.Y, Dn.X);
+						const float Pul = 1.f + 0.12f * FMath::Sin(Tn * 9.f);
+						TArray<FCanvasUVTri> Ta3; FCanvasUVTri Tq; Tq.V0_Pos = Ap + Dn * 34.f * U * Pul; Tq.V1_Pos = Ap - Dn * 14.f * U + Pr * 26.f * U * Pul; Tq.V2_Pos = Ap - Dn * 14.f * U - Pr * 26.f * U * Pul;
+						Tq.V0_Color = Tq.V1_Color = Tq.V2_Color = SRGB(1.f, 0.84f, 0.29f, 1.f); Ta3.Add(Tq);
+						FCanvasTriangleItem Tri3(Ta3, Canvas->DefaultTexture->GetResource()); Tri3.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(Tri3);
+						RDisc(Canvas, Ap - Dn * 46.f * U, 26.f * U, BrBlk);
+						OText(FString::FromInt(FMath::CeilToInt(Pq.FrozenLeft)), Ap.X - Dn.X * 46.f * U, Ap.Y - Dn.Y * 46.f * U - TxtH(26.f, true) * 0.5f, SRGB(1.f, 0.84f, 0.29f, 1.f), 26.f, true, true, 2.f);
+					}
+					else if (Pq.FrozenLeft > 0.f)
+					{
+						for (int32 k = 0; k < 5; ++k) { const float Ang5 = Tn * 3.f + k * UE_TWO_PI / 5.f; RDisc(Canvas, S0 + FVector2D(FMath::Cos(Ang5) * 46.f * U, -70.f * U + FMath::Sin(Ang5) * 12.f * U), 8.f * U, SRGB(1.f, 0.85f, 0.3f, 1.f), 8); }
+						const FVector2D Tc = S0 + FVector2D(70.f * U, -70.f * U);
+						RDisc(Canvas, Tc, 30.f * U, BrBlk);
+						RArc(Canvas, Tc, 24.f * U, 7.f * U, Pq.FrozenLeft / ZoogiBrawl::FreezeByHuman, SRGB(1.f, 0.84f, 0.29f, 1.f), 32);
+						OText(FString::FromInt(FMath::CeilToInt(Pq.FrozenLeft)), Tc.X, Tc.Y - TxtH(28.f, true) * 0.5f, FLinearColor::White, 28.f, true, true, 2.f);
+					}
+				}
+			}
+			// RIGHT STICK (the SUPERPOWER spot, same size): ring + knob that follows the thumb; drag to aim, let go = slingshot DASH
+			{
+				const bool bShield = Me.GuardLeft > 0.f; // b312: the stick is the SHIELD stick while the shield is up
+				const bool bOk = bFight && (bShield || Me.DashCD <= 0.f) && MyBall && !MyBall->bOut && Me.FrozenLeft <= 0.f;
+				const bool bAim = ZoogiBrawl::DashAim();
+				const FLinearColor StC = bShield ? SRGB(0.35f, 0.78f, 1.f, 1.f) : BrMag;
+				const FVector2D Dd = bAim ? ZoogiBrawl::DashNow() - Hb.StickC : FVector2D::ZeroVector;
+				const FVector2D Kn = Dd.Size() > Hb.StickR ? Dd.GetSafeNormal() * Hb.StickR : Dd;
+				if (bOk && !bAim) RArc(Canvas, Hb.StickC, Hb.StickR * 1.16f, Hb.StickR * 0.08f, 1.f, GoldC.CopyWithNewOpacity((0.3f + 0.3f * FMath::Sin(Tn * 5.f)) * Live), 48);
+				RDisc(Canvas, Hb.StickC + FVector2D(0.f, Hb.StickR * 0.08f), Hb.StickR, FLinearColor(0.f, 0.f, 0.f, 0.35f * Live));
+				RDisc(Canvas, Hb.StickC, Hb.StickR, BrBlk.CopyWithNewOpacity(0.85f * Live));
+				RArc(Canvas, Hb.StickC, Hb.StickR * 0.94f, Hb.StickR * 0.1f, 1.f, (bOk ? StC : SRGB(0.35f, 0.36f, 0.42f, 1.f)).CopyWithNewOpacity(Live), 64);
+				if (bShield) RArc(Canvas, Hb.StickC, Hb.StickR * 0.94f, Hb.StickR * 0.1f, Me.GuardLeft / ZoogiBrawl::GuardSeconds, SRGB(0.85f, 0.97f, 1.f, 0.95f), 64);
+				else if (Me.DashCD > 0.f) RArc(Canvas, Hb.StickC, Hb.StickR * 0.94f, Hb.StickR * 0.1f, 1.f - Me.DashCD / ZoogiBrawl::DashCooldown, SRGB(0.3f, 0.8f, 1.f, 0.95f), 64);
+				for (int32 q = 0; q < 4; ++q) { const float Aq = q * UE_HALF_PI; const FVector2D Dq(FMath::Cos(Aq), FMath::Sin(Aq)); RDisc(Canvas, Hb.StickC + Dq * Hb.StickR * 0.72f, Hb.StickR * 0.05f, FLinearColor(1.f, 1.f, 1.f, 0.35f * Live), 8); }
+				const float KR = Hb.StickR * 0.5f;
+				RDisc(Canvas, Hb.StickC + Kn + FVector2D(0.f, KR * 0.1f), KR, FLinearColor(0.f, 0.f, 0.f, 0.4f * Live));
+				RDisc(Canvas, Hb.StickC + Kn, KR, BrBlk.CopyWithNewOpacity(Live));
+				RDisc(Canvas, Hb.StickC + Kn, KR * 0.86f, (bOk ? StC : SRGB(0.29f, 0.31f, 0.36f, 1.f)).CopyWithNewOpacity(Live));
+				RArc(Canvas, Hb.StickC + Kn, KR * 0.74f, KR * 0.08f, 1.f, (bOk ? GoldC : FLinearColor::White).CopyWithNewOpacity(0.6f * Live), 32);
+				const FString SL = bShield ? FString(TEXT("SHIELD")) : Me.DashCD > 0.f ? FString::Printf(TEXT("DASH %.1f"), Me.DashCD) : FString(TEXT("DASH"));
+				OText(SL, Hb.StickC.X, Hb.StickC.Y + Hb.StickR * 1.3f - TxtH(28.f, true) * 0.5f, (bOk ? FLinearColor::White : SRGB(0.75f, 0.85f, 1.f, 1.f)).CopyWithNewOpacity(Live), 28.f, true, true, 2.5f);
+				// aim line from your Zoogi: the slingshot goes the opposite way of the pull, longer = harder
+				if (bAim && !bShield && MyBall && Dd.Size() > Hb.StickR * 0.22f)
+				{
+					const float Pull = FMath::Clamp((Dd.Size() - Hb.StickR * 0.22f) / (Hb.StickR * 0.78f), 0.f, 1.f);
+					FVector2D Sp;
+					const FVector Sp3 = Project(MyBall->BallLocation(), true); // b313: canvas space (was viewport px - off-centre on the phone)
+					const FVector Ed3 = Project(MyBall->BallLocation() + FVector(MyBall->Sphere ? MyBall->Sphere->GetScaledSphereRadius() : ZoogiConst::ZoogiRadius, 0.f, 0.f), true);
+					if (Sp3.Z > 0.f)
+					{
+						Sp = FVector2D(Sp3.X, Sp3.Y);
+						const float BallPx = FMath::Max(18.f * U, FVector2D::Distance(Sp, FVector2D(Ed3.X, Ed3.Y)));
+						bool bEdgeStop = false; // b316: would this pull reach the edge? (the lunge will brake there)
+						if (PC)
+						{
+							const float YR = FMath::DegreesToRadians(PC->GetRoyaleYaw());
+							const FVector2D Fw(FMath::Cos(YR), FMath::Sin(YR)), Rt(-FMath::Sin(YR), FMath::Cos(YR));
+							const FVector2D Wd = (Fw * Dd.Y - Rt * Dd.X).GetSafeNormal();
+							const FVector Ml = MyBall->BallLocation();
+							for (float Q = 60.f; Q <= 260.f + 760.f * Pull + 120.f && !bEdgeStop; Q += 40.f) bEdgeStop = G->RoyaleDanger(FVector2D(Ml.X, Ml.Y) + Wd * Q);
+						}
+						const FLinearColor AimC = bEdgeStop ? SRGB(1.f, 0.45f, 0.15f, 1.f) : GoldC;
+						const FVector2D Dir = -Dd.GetSafeNormal();
+						RArc(Canvas, Sp, BallPx * 1.6f, 5.f * U, 1.f, GoldC.CopyWithNewOpacity(0.55f), 40); // ring round your Zoogi
+						const float Len = (140.f + 360.f * Pull) * U, St = BallPx * 1.6f;
+						for (int32 k = 0; k < 9; ++k) { const float Fk = (k + 1) / 9.f; RDisc(Canvas, Sp + Dir * (St + (Len - St * 0.5f) * Fk), (5.f + 4.f * Fk) * U, AimC.CopyWithNewOpacity(0.5f + 0.5f * Fk), 12); }
+						const FVector2D Tip = Sp + Dir * (St + Len - St * 0.5f + 22.f * U), Pr(-Dir.Y, Dir.X);
+						TArray<FCanvasUVTri> Tr; FCanvasUVTri Ta; Ta.V0_Pos = Tip + Dir * 20.f * U; Ta.V1_Pos = Tip + Pr * 18.f * U; Ta.V2_Pos = Tip - Pr * 18.f * U; Ta.V0_Color = Ta.V1_Color = Ta.V2_Color = AimC; Tr.Add(Ta);
+						FCanvasTriangleItem Ti(Tr, Canvas->DefaultTexture->GetResource()); Ti.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(Ti);
+						OText(bEdgeStop ? FString(TEXT("EDGE STOP")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Pull * 100.f)), Tip.X, Tip.Y - 52.f * U, AimC, 26.f, true, true, 2.f);
+					}
+				}
+			}
+		}
 		// ---- JUMP: white ring, solid up arrow
-		if (!bApple)
+		if (!bApple && !ZoogiBrawl::On())
 		{
 			const bool bReady = bFight && Me.JumpCD <= 0.f && MyBall && !MyBall->bOut;
 			const float A = (bReady ? 1.f : 0.55f) * Live;
@@ -817,7 +997,7 @@ void AZoogiHUD::DrawRoyale(AZoogiGameMode* G)
 		}
 
 		// ---- TRANSFORM: white ring, two chasing arrows; lit while a robot
-		if (!bApple)
+		if (!bApple && !ZoogiBrawl::On())
 		{
 			const bool bReady = bFight && Me.MorphCD <= 0.f && MyBall && !MyBall->bOut;
 			const float A = (bReady ? 1.f : 0.55f) * Live;
@@ -901,11 +1081,11 @@ void AZoogiHUD::DrawRoyale(AZoogiGameMode* G)
 			}
 			const FString Ns = FString::FromInt(N);
 			PText(Ns, C0.X, C0.Y - PH_(170.f + 50.f * F, 0) * 0.5f, Paper, 170.f + 50.f * F, true, 0, 5.f);
-			const FString Rule = ZoogiRoyaleMix::ActionRound() ? FString(TEXT("MOST POINTS WINS THE ROUND")) : FString(TEXT("LAST ZOOGI ROLLING WINS")); // b149
+			const FString Rule = ZoogiRoyaleMix::ActionRound() ? FString(TEXT("MOST POINTS WINS THE ROUND")) : ZoogiFlourish::On() ? FString(TEXT("SPEED IS YOUR WEAPON")) : FString(TEXT("LAST ZOOGI ROLLING WINS")); // b149
 			const float RW = PSize(Rule, 40.f, 3).X + 60.f * K;
 			P5Panel(W * 0.5f - RW * 0.5f, H * 0.62f, RW, 56.f * K, 16.f * K, Ink, Paper, 1.f);
 			PText(Rule, W * 0.5f + 8.f * K, H * 0.62f + 28.f * K - PH_(40.f, 3) * 0.5f, Paper, 40.f, true, 3, 0.f);
-			PText(ZoogiRoyaleMix::ActionRound() ? FString(TEXT("RING-OUT / DESTROY = + POINTS  -  FALL = - POINTS  -  TRANSFORM TO SHOOT")) : FString(TEXT("DESTROY THEM OR KNOCK THEM OFF  -  TRANSFORM TO SHOOT")), W * 0.5f, H * 0.62f + 76.f * K, Paper, 22.f, true, 0, 2.f);
+			PText(ZoogiRoyaleMix::ActionRound() ? FString(TEXT("RING-OUT / DESTROY = + POINTS  -  FALL = - POINTS  -  TRANSFORM TO SHOOT")) : ZoogiFlourish::On() ? FString(TEXT("ROLL FAST THROUGH THE SWARM  -  TAP WHERE YOU WANT TO DASH")) : FString(TEXT("DESTROY THEM OR KNOCK THEM OFF  -  TRANSFORM TO SHOOT")), W * 0.5f, H * 0.62f + 76.f * K, Paper, 22.f, true, 0, 2.f);
 		}
 		else
 		{

@@ -12,7 +12,7 @@ class AActor;
 namespace ZoogiCelebPip
 {
 	ZOOGIROLL_API bool Enabled();
-	ZOOGIROLL_API void Start(UWorld* W, AActor* Focus, float Yaw, float DistMul);
+	ZOOGIROLL_API void Start(UWorld* W, AActor* Focus, float Yaw, float DistMul, FName Event = NAME_None); // b407: Event picks the faces
 	ZOOGIROLL_API void Stop();
 	ZOOGIROLL_API void Draw(UCanvas* C);
 }

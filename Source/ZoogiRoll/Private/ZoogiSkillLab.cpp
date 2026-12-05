@@ -9,6 +9,7 @@
 #include "ZoogiActionFun.h"
 #include "ZoogiWolfPack.h"
 #include "ZoogiArenaReact.h"
+#include "ZoogiEarthEvents.h" // b431
 #include "ZoogiPlayerController.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -50,7 +51,8 @@ namespace ZoogiSkillLab
 		const TCHAR* Skills[] = { TEXT("energy_shockwave"), TEXT("water_cannon"), TEXT("meteor_rain"), TEXT("fire_meteors"), TEXT("ice_wall"), TEXT("magic_rays"), TEXT("sword_slash"), TEXT("apple_bombs"), TEXT("wood_shield"), TEXT("energy_buff"), TEXT("golden_apple"), TEXT("wolf_pack"), TEXT("bolt_balls"),
 			TEXT("frost_spikes"), TEXT("glacier_lance"), TEXT("ice_shards"), TEXT("stone_pillar"), TEXT("earthquake"), TEXT("rock_rampart"), TEXT("crescent_slash"), TEXT("cross_slash"), TEXT("ground_slash"), // b176i
 			TEXT("boulder_block"), TEXT("sandstone_spire"), TEXT("stone_barricade"), TEXT("desert_rubble"), TEXT("jade_boulder"), TEXT("rock_burst"), TEXT("boulder_fountain"), TEXT("slab_row"), TEXT("jade_wall"), TEXT("snowcap_pillar"), TEXT("granite_block"), TEXT("moss_tower"), TEXT("frostrock_grove"), TEXT("obsidian_spike"), TEXT("obsidian_wall"), TEXT("obsidian_cluster"), TEXT("obsidian_burst"), TEXT("sapphire_pillar"), TEXT("sapphire_burst"), TEXT("sapphire_block"), TEXT("gold_rush"), TEXT("gold_nugget"), TEXT("gold_wall"), TEXT("rune_pillar"), TEXT("rune_wall"), TEXT("rune_monolith"), TEXT("stone_teeth"), TEXT("toppled_columns"), TEXT("landslide"), TEXT("starburst_spikes"), TEXT("rock_geyser"), TEXT("crater_ring"), TEXT("gold_column"), TEXT("jade_columns"), TEXT("sapphire_wall"), TEXT("sandstone_ruins"), TEXT("obsidian_star"), TEXT("earth_flash"), TEXT("rubble_storm"), TEXT("stone_cage"), TEXT("pillar_field"), TEXT("fault_line"), TEXT("shatter_star"), TEXT("slab_slam"), TEXT("rift_crack"), TEXT("long_rampart"), TEXT("boulder_pile"), // b178a Earthbender
-			TEXT("gattling_turret"), /* b225 */ TEXT("ko_orb"), TEXT("ko_player") };
+			TEXT("gattling_turret"), /* b225 */ TEXT("ko_orb"), TEXT("ko_player"),
+			/* b431 (Evan: "allow me to edit specific trigger explosion in skills lab") */ TEXT("ev_fall"), TEXT("ev_spikes"), TEXT("ev_rock_hit"), TEXT("ev_building"), TEXT("ev_stands"), TEXT("ev_other") };
 		constexpr int32 NumSkills = UE_ARRAY_COUNT(Skills);
 		const TCHAR* ColorNames[] = { TEXT("DEFAULT"), TEXT("FIRE"), TEXT("ICE"), TEXT("VOID"), TEXT("GOLD"), TEXT("TOXIC"), TEXT("PINK"), TEXT("WHITE") };
 		const FLinearColor Colors[] = { FLinearColor::Black, FLinearColor(1.f, 0.35f, 0.05f), FLinearColor(0.35f, 0.8f, 1.f), FLinearColor(0.6f, 0.2f, 1.f), FLinearColor(1.f, 0.8f, 0.2f), FLinearColor(0.4f, 1.f, 0.2f), FLinearColor(1.f, 0.3f, 0.7f), FLinearColor(1.f, 1.f, 1.f) };
@@ -71,6 +73,12 @@ namespace ZoogiSkillLab
 			const FString Id = Skills[FMath::Clamp(i, 0, NumSkills - 1)];
 			if (Id == TEXT("ko_orb")) return TEXT("ORB KNOCKOUT"); // b142 (Evan: "in Skills Lab also add orb and player ... swap out explosion types")
 			if (Id == TEXT("ko_player")) return TEXT("PLAYER KNOCKOUT");
+			if (Id == TEXT("ev_fall")) return TEXT("ROLLED OFF (NOT A KO)"); // b431
+			if (Id == TEXT("ev_spikes")) return TEXT("ARENA EVENT SPIKES");
+			if (Id == TEXT("ev_rock_hit")) return TEXT("SPIKE / ROCK HIT");
+			if (Id == TEXT("ev_building")) return TEXT("BUILDING BLAST");
+			if (Id == TEXT("ev_stands")) return TEXT("STANDS CRASH");
+			if (Id == TEXT("ev_other")) return TEXT("OTHER BIG BLASTS");
 			return Id.Replace(TEXT("_"), TEXT(" ")).ToUpper();
 		}
 		FString File() { return FPaths::ProjectSavedDir() / TEXT("SkillLab.ini"); }
@@ -155,6 +163,12 @@ namespace ZoogiSkillLab
 				const FVector At = GSpot + FVector(0.f, 0.f, (GOrbZ > -1e8f ? GOrbZ : 40.f) + 10.f);
 				if (Id == FName(TEXT("ko_orb"))) ZoogiArenaReact::OrbOutBlast(G->GetWorld(), At, false);
 				else ZoogiArenaReact::PlayerKOBlast(G->GetWorld(), At, FLinearColor(1.f, 0.35f, 0.3f));
+			}
+			else if (Id.ToString().StartsWith(TEXT("ev_")))
+			{	// b431: an event trigger on the rack spot
+				const FVector At = GSpot + FVector(0.f, 0.f, (GOrbZ > -1e8f ? GOrbZ : 40.f) + 10.f);
+				if (Id == FName(TEXT("ev_spikes")) || Id == FName(TEXT("ev_rock_hit"))) ZoogiEarthEvents::LabPreview(G, Id, GSpot + FVector(0.f, 0.f, GOrbZ > -1e8f ? GOrbZ - 30.f : 0.f));
+				else ZoogiArenaReact::LabPreview(G, Id, At);
 			}
 			else if (Id == FName(TEXT("wolf_pack")))
 			{	// the pack straight out (the roll button is not needed in the lab)

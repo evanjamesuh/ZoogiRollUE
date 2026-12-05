@@ -41,6 +41,8 @@ namespace ZoogiBossAttack
 	/** b200 INTERRUPT: the announced attack is cancelled */
 	ZOOGIROLL_API void Interrupt(AZoogiGameMode* G, int32 ByPlayer);
 	ZOOGIROLL_API void HitBoss(AZoogiGameMode* G, int32 ByPlayer);
+	/** b319: a Zoogi's own body (a roll / REACTION) slammed the titan - its BOSS DUEL starts once the roll is over */
+	ZOOGIROLL_API void DuelFromHit(AZoogiGameMode* G, AZoogiBall* B);
 	/** b190: the anger meter, the grab bars, the duel prompt */
 	ZOOGIROLL_API void Draw(AZoogiGameMode* G, UCanvas* C, APlayerController* PC);
 	/** b155a: the current round is one of the boss's attack rounds (the boss should be in view) */

@@ -1,5 +1,6 @@
 // b207: the RAID / CLASSIC loading screens - see ZoogiLoadScreen.h
 #include "ZoogiLoadScreen.h"
+#include "ZoogiStory.h"
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiTypes.h"
@@ -88,7 +89,7 @@ namespace ZoogiLoadScreen
 			case EZoogiArena::Frozen: return TEXT("DRACORIA");
 			case EZoogiArena::Meadow: return TEXT("GROVE TITAN");
 			case EZoogiArena::Volcanic: return TEXT("MAGMA TITAN");
-			case EZoogiArena::Arabian: return TEXT("DJINN TITAN");
+			case EZoogiArena::Arabian: return TEXT("DUNE WYRM"); // b439: the Arabian raid boss
 			case EZoogiArena::Tomb: return TEXT("PHARAOH TITAN");
 			case EZoogiArena::Neon: return TEXT("NEON TITAN");
 			default: return TEXT("VOID TITAN");
@@ -167,7 +168,9 @@ namespace ZoogiLoadScreen
 			if (bPort) { Ax = 0.f; Ay = 0.f; Aw = Wd; Ah = Ht * 0.36f; }
 			else if (S.bRaid) { Ax = 0.f; Ay = 0.f; Aw = Wd * 0.40f; Ah = Ht; }
 			else { Ax = Wd * 0.62f; Ay = 0.f; Aw = Wd * 0.38f; Ah = Ht; }
-			UTexture2D* Art = S.bRaid ? Tex(S.Arena == EZoogiArena::Frozen ? TEXT("Raid/raid_frozen.png") : TEXT("Raid/raid_generic.png")) : MapArt(Aw / Ah);
+			// b439 (Evan Dec 5: "the preload screen for raid should show the correct monster"): the Dune Wyrm raid shows the Dune Wyrm
+			const bool bWyrm = S.bRaid && (S.Boss.Contains(TEXT("WYRM")) || S.Arena == EZoogiArena::Arabian || ZoogiStory::MissionId() == TEXT("c3_m4"));
+			UTexture2D* Art = S.bRaid ? Tex(bWyrm ? TEXT("Raid/raid_wyrm.png") : S.Arena == EZoogiArena::Frozen ? TEXT("Raid/raid_frozen.png") : TEXT("Raid/raid_generic.png")) : MapArt(Aw / Ah);
 			if (S.bRaid && !Art) Art = MapArt(Aw / Ah);
 			Cover(C, Art, Ax, Ay, Aw, Ah);
 			if (!bPort)
@@ -220,16 +223,16 @@ namespace ZoogiLoadScreen
 			case MMulti:
 				Tips.Add({ TEXT("PASS AND PLAY"), TEXT("Take your turn, then hand the phone on. YOUR TURN on a player card shows whose go it is."), Cyan });
 				Tips.Add({ TEXT("KNOCK ORBS AND RIVALS OFF"), TEXT("Orbs off the arena score, gold star orbs score more. Knocking a rival over the edge is a big score."), Orange });
-				Tips.Add({ TEXT("SKILLS AND REACTION"), TEXT("Pick skills in the menu before you roll. Mid-roll, tap REACTION to pause and redirect, or cast a COMBO skill."), Gold });
+				Tips.Add({ TEXT("NO SKILLS IN CLASSIC"), TEXT("Classic is pure aim and roll - skills are not allowed here. You still have GUARD, ITEM, mid-roll REACTION and AWAKEN."), Gold }); // b289 (Evan)
 				break;
 			case MTraining:
-				Tips.Add({ TEXT("TRY EVERY SKILL"), TEXT("Open SKILL in the menu and tap one - how it works shows along the bottom. No score, no clock."), Cyan });
+				Tips.Add({ TEXT("TRY YOUR POWER"), TEXT("Tap the red SUPERPOWER button to use your baller's power - change it in your loadout's POWER slot. No score, no clock."), Cyan }); // b337
 				Tips.Add({ TEXT("PRACTISE REACTION"), TEXT("Launch, then tap REACTION mid-roll to pause and redirect into a glowing target."), Gold });
 				Tips.Add({ TEXT("ADD RIVALS"), TEXT("Settings - TRAINING BOTS adds CPU Zoogis so you can practise duels and knockouts."), Orange });
 				break;
 			case MKoth:
 				Tips.Add({ TEXT("BREAK INTO THE FORT"), TEXT("The centre ring starts walled in. Three knocks shatter a wall - breaking one you didn't build = +5."), Cyan });
-				Tips.Add({ TEXT("HOLD THE RING"), TEXT("Every Zoogi inside the centre ring when the round ends scores 10. Knock rivals out of it."), Gold });
+				Tips.Add({ TEXT("HOLD THE RING"), TEXT("Every turn you sit in the centre ring = +5, and +10 more when the round ends. Knock rivals out of it."), Gold });
 				Tips.Add({ TEXT("BUILD YOUR BARRIER"), TEXT("End your turn in or near the ring and a wall rises between you and the nearest rival (2 walls each)."), Orange });
 				break;
 			case MHotOrb:
@@ -255,13 +258,13 @@ namespace ZoogiLoadScreen
 			default:
 				Tips.Add({ TEXT("KNOCK ORBS OUT"), TEXT("Drag back and let go to roll. Every orb you knock off the arena scores - gold star orbs score more."), Cyan });
 				Tips.Add({ TEXT("KNOCK RIVALS OFF"), TEXT("Hit rivals over the edge - a knockout is a big score and they lose their turn."), Orange });
-				Tips.Add({ TEXT("SKILLS AND REACTION"), TEXT("Pick skills in the menu before you roll. Mid-roll, tap REACTION to pause and redirect, or cast a COMBO skill."), Gold });
+				Tips.Add({ TEXT("NO SKILLS IN CLASSIC"), TEXT("Classic is pure aim and roll - skills are not allowed here. You still have GUARD, ITEM, mid-roll REACTION and AWAKEN."), Gold }); // b289 (Evan)
 				break;
 			}
 			float Tx0, Ty0, Tw, Th, Gap;
 			if (bPort) { Tx0 = 34.f * U; Tw = Wd - 68.f * U; Th = 150.f * U; Gap = 22.f * U; Ty0 = Ah + 40.f * U; }
 			else if (S.bRaid) { Tx0 = Wd * 0.465f; Tw = Wd * 0.49f; Th = FMath::Min(150.f * U, Ht * (Tips.Num() > 3 ? 0.155f : 0.19f)); Gap = Ht * (Tips.Num() > 3 ? 0.025f : 0.035f); Ty0 = Ht * (Tips.Num() > 3 ? 0.07f : 0.12f); } // b285: 4 raid cards
-			else { Tx0 = 60.f * U; Tw = Wd * 0.50f; Th = FMath::Min(140.f * U, Ht * 0.17f); Gap = Ht * 0.028f; Ty0 = Ht * 0.40f; }
+			else { Tx0 = 60.f * U; Tw = Wd * 0.50f; Th = FMath::Min(140.f * U, Ht * 0.16f); Gap = Ht * 0.024f; Ty0 = Ht * 0.34f; } // b342: a bit higher - TAP TO START goes under them
 			for (int32 i = 0; i < Tips.Num(); ++i)
 			{
 				const float In = FMath::Clamp((S.T - 0.15f - i * 0.18f) / 0.3f, 0.f, 1.f);
@@ -276,10 +279,10 @@ namespace ZoogiLoadScreen
 					TEXT("TIP: gold star orbs score more - aim for them first"),
 					TEXT("TIP: tap REACTION mid-roll to change direction"),
 					TEXT("TIP: fill AWAKEN to unleash your Zoogi's ultimate"),
-					TEXT("TIP: the leader fills SHOWTIME - tap it in your menu"),
+					TEXT("TIP: SHOWTIME shows up in raids and battle royale"),
 					TEXT("TIP: one ITEM a turn - use it before you roll"),
-					TEXT("TIP: tap a skill and how it works shows at the bottom of the screen"),
-					TEXT("TIP: SUPERPOWER casts your armed COMBO skills - one per tap"),
+					TEXT("TIP: the red SUPERPOWER button = your baller's power (3 SP)"),
+					TEXT("TIP: GUARD raises an ICE WALL - draw where it goes"),
 					TEXT("TIP: after a COMBO skill mid-roll, REACTION is ready again"),
 				};
 				const int32 Ri = (int32)(S.T / 3.2f) % UE_ARRAY_COUNT(Rot);
@@ -292,8 +295,7 @@ namespace ZoogiLoadScreen
 			{
 				float Bx, By, Bw;
 				if (bPort) { Bx = 60.f * U; Bw = Wd - 120.f * U; By = Ht * 0.92f; }
-				else if (S.bRaid) { Bx = Tx0 + 30.f * U; Bw = Tw - 60.f * U; By = Ht * 0.90f; }
-				else { Bx = Ax + 40.f * U; Bw = Aw - 80.f * U; By = Ht * 0.90f; }
+				else { Bx = Tx0 + 30.f * U; Bw = Tw - 60.f * U; By = Ht * 0.90f; } // b342 (Evan: "move tap to start over to the other side"): every mode - under the steps on the left, off the map art
 				const float K = FMath::Clamp(S.T / LoadSec, 0.f, 1.f), Ke = 1.f - FMath::Pow(1.f - K, 2.2f);
 				if (K < 1.f)
 				{
@@ -372,9 +374,10 @@ namespace ZoogiLoadScreen
 		}
 		if (S.Art.IsEmpty()) S.Art = ArtFor(S.Arena);
 		S.Boss = BossFor(S.Arena);
+		if (ZoogiStory::MissionId() == TEXT("c3_m4")) S.Boss = TEXT("DUNE WYRM"); // b439: the story raid's own boss, not the arena's titan
 		switch (S.Mode)
 		{	// b283
-		case MRaid: S.Sub = FString::Printf(TEXT("CO-OP  -  YOU + %d ALLIES VS %s"), FMath::Max(0, G->MenuNumPlayers - 1), S.Arena == EZoogiArena::Frozen ? TEXT("THE DRAGON") : TEXT("THE TITAN")); break;
+		case MRaid: S.Sub = FString::Printf(TEXT("CO-OP  -  YOU + %d ALLIES VS %s"), FMath::Max(0, G->MenuNumPlayers - 1), S.Arena == EZoogiArena::Frozen ? TEXT("THE DRAGON") : S.Arena == EZoogiArena::Arabian ? TEXT("THE DUNE WYRM") : TEXT("THE TITAN")); break;
 		case MBossRush: S.Sub = FString::Printf(TEXT("CO-OP  -  YOU + %d ALLIES  -  3 TITANS BACK TO BACK"), FMath::Max(0, G->MenuNumPlayers - 1)); break;
 		case MRoyale: S.Sub = FString::Printf(TEXT("%d ZOOGIS  -  A NEW ARENA EVERY ROUND  -  MOST POINTS WINS"), G->MenuNumPlayers); break;
 		case MMulti: S.Sub = FString::Printf(TEXT("%d PLAYERS  -  PASS THE PHONE  -  %d ROUNDS"), G->MenuNumPlayers, G->MenuRounds); break;
@@ -396,8 +399,9 @@ namespace ZoogiLoadScreen
 	{
 		if (!S.bHold || !G) return;
 		S.T += FMath::Min(RealDt, 0.1f);
-		const bool bDown = TapDown(G->GetWorld());
+		static const bool bTapTest = Flag(TEXT("ZoogiTrickPlayTest")); // b354 test: a fake tap 3 s after TAP TO START shows
 		const bool bReady = S.T >= LoadSec;
+		const bool bDown = TapDown(G->GetWorld()) || (bTapTest && S.T >= LoadSec + 3.f && S.T < LoadSec + 3.25f);
 		if (bReady && bDown && !S.bTapPrev) S.bPress = true; // a press that began once TAP TO START was up
 		S.bTapPrev = bDown;
 		if (S.bPress && !bDown) { Release(G, TEXT("tap")); return; }

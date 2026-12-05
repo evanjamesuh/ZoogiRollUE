@@ -1,5 +1,9 @@
 // b230: the wall-smash cinematic - see ZoogiWallCine.h
 #include "ZoogiWallCine.h"
+#include "ZoogiWyrmCine.h" // b421
+#include "ZoogiScreenSmash.h" // b423
+#include "ZoogiWeakCine.h" // b433
+#include "ZoogiStormCombo.h" // b435
 #include "ZoogiAnimeCues.h" // b245
 #include "ZoogiAwardBanner.h" // b239
 #include "ZoogiRoll.h"
@@ -171,7 +175,7 @@ namespace ZoogiWallCine
 		}
 	}
 
-	bool Active() { return C.bOn; }
+	bool Active() { return C.bOn || ZoogiWyrmCine::Active() || ZoogiScreenSmash::Active() || ZoogiWeakCine::Active() || ZoogiStormCombo::Active(); } // b435: the storm combos // b433: the weak point shots too // b421: the wyrm finisher owns the screen the same way
 	bool BannerUp() { return ZoogiAwardBanner::Showing(); } // b239
 
 	bool Play(AZoogiGameMode* G, AZoogiBall* Attacker, AZoogiBall* Victim, int32 Kind)

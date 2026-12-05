@@ -37,6 +37,9 @@ public:
 	/** Expressions: while bActive, turns the model (face = local +X) toward WorldFace (slerp, Rate 1/s). Inactive keeps the
 	 *  current offset frozen in the sphere's frame, so the face simply rolls with the ball. Visual only. */
 	void SetFaceTarget(bool bActive, const FQuat& WorldFace, float Rate = 4.f);
+	static float BallFaceYaw(); // b399
+	/** b401: turn this Zoogi into a painted marble (T_BallX_<Key>_happy on the ball skin) at runtime - the Court Titan's ball form */
+	void ApplyBallFace(const FString& Key);
 	/** Owner / team (one Zoogi per player for now; lets N Zoogis per player come later). */
 	UPROPERTY(BlueprintReadOnly) int32 TeamIndex = 0;
 	/** Mass with no artifact modifiers (Titan Core / guard scale this temporarily). */
@@ -120,6 +123,7 @@ public:
 	float StatusTime = 0.f;
 	float LastImpactFx = -10.f;
 	float LastScarAt = -10.f;
+	float LastFloorTap = -10.f; // b363 marble floor tap throttle
 
 	virtual void Tick(float DeltaSeconds) override;
 

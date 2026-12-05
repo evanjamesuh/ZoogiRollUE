@@ -1,7 +1,12 @@
 #include "ZoogiGameMode.h"
+#include "ZoogiDrill.h" // b373
+#include "ZoogiSignature.h" // b327
 #include "ZoogiSkills.h" // b272 HEX
 #include "ZoogiAwardBanner.h" // b238
 #include "ZoogiWallCine.h" // b238
+#include "ZoogiScreenSmash.h" // b423
+#include "ZoogiStormCombo.h" // b435
+#include "ZoogiReactChain.h" // b436
 #include "ZoogiShooter.h" // b237
 #include "ZoogiMusicSubsystem.h"
 #include "ZoogiDragonBoss.h" // b178h
@@ -84,6 +89,10 @@
 #include "ZoogiTrickShot.h"
 #include "ZoogiArcCam.h"
 #include "ZoogiItems.h" // b220
+#include "ZoogiCPUSim.h" // b288
+#include "ZoogiUnlocks.h" // b288
+#include "ZoogiBrawlClassic.h" // b300
+#include "ZoogiFlourish.h" // b408
 
 AZoogiGameMode::AZoogiGameMode()
 {
@@ -166,6 +175,13 @@ void AZoogiGameMode::BeginPlay()
 		TArray<FString> Parts;
 		Picks.ParseIntoArray(Parts, TEXT(","));
 		for (int32 i = 0; i < Parts.Num() && i < MenuPlayers.Num(); ++i) MenuPlayers[i].ZoogiIndex = FMath::Clamp(FCString::Atoi(*Parts[i]), 0, ZoogiUtil::Roster().Num() - 1);
+	}
+	else
+	{	// b430: the default line-up is the painted-marble Zoogis (Blue, Bolt, Pinpoint, Nightshade), not the old roster order (Blue, Tavi, Vex, Moss)
+		const TArray<FZoogiDef>& Ro = ZoogiUtil::Roster();
+		static const TCHAR* Want[4] = { TEXT("blue"), TEXT("bolt"), TEXT("pinpoint"), TEXT("nightshade") };
+		for (int32 i = 0; i < 4 && i < MenuPlayers.Num(); ++i)
+			for (int32 r = 0; r < Ro.Num(); ++r) if (Ro[r].Id.ToString().ToLower() == Want[i]) { MenuPlayers[i].ZoogiIndex = r; break; }
 	}
 
 	Arena = GetWorld()->SpawnActor<AZoogiArena>(AZoogiArena::StaticClass(), FTransform::Identity);
@@ -348,6 +364,7 @@ void AZoogiGameMode::MenuAction(FName Action, int32 Index)
 
 void AZoogiGameMode::ClearMatch()
 {
+	ZoogiFlourish::Clear(); // b408: the swarm goes with the match
 	EndPowers();
 	TargetLock.Reset();
 	bSoftLock = false;
@@ -395,6 +412,20 @@ bool AZoogiGameMode::OrbSpot(FVector& L) const
 
 void AZoogiGameMode::SpawnOrbs()
 {
+	if (ZoogiBrawl::On()) return; // b300 BRAWL: no orbs - points only for knocking Zoogis off
+	if (const int32 Nd = ZoogiDrill::OrbCount())
+	{	// b373 story drill: a few orbs, spread out on the ring
+		const float Dd = Arena ? Arena->GetRollingDecel() : ZoogiConst::RollingDecel;
+		const float Rr = (Arena && Arena->OrbRingRadiusOverride > 0.f) ? Arena->OrbRingRadiusOverride : ZoogiConst::OrbRingRadius;
+		for (int32 i = 0; i < Nd; ++i)
+		{
+			const float A = (i + 0.5f) / Nd * 2.f * PI;
+			FVector L(FMath::Cos(A) * Rr, FMath::Sin(A) * Rr, ZoogiConst::OrbRadius + 1.f);
+			if (!OrbSpot(L)) continue;
+			if (AZoogiOrb* O = GetWorld()->SpawnActor<AZoogiOrb>(AZoogiOrb::StaticClass(), FTransform(L))) { O->InitOrb(OrbPM, Dd); Orbs.Add(O); }
+		}
+		return;
+	}
 	const float Decel = Arena ? Arena->GetRollingDecel() : ZoogiConst::RollingDecel;
 	// createOrbs: OrbCount on a ring (Oct 23 Evan: x2 -> 30) plus centre cluster; OrbCountOverride skips the centre.
 	const int32 NRing = (Arena && Arena->OrbCountOverride > 0) ? Arena->OrbCountOverride : ZoogiConst::OrbCount; // r19: Meadow uses MeadowOrbs (now 12)
@@ -498,7 +529,8 @@ void AZoogiGameMode::SpawnOrbs()
 void AZoogiGameMode::SpireRefillOrbs(int32 MaxNew, bool bRoundStart)
 {
 	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoSpireOrbs"));
-	if (bOff || bRoyaleMode || bComboMode || !Arena || (bRoundStart && RoundNumber <= 1)) return;
+	if (bOff || bRoyaleMode || bComboMode || !Arena || (bRoundStart && RoundNumber <= 1) || ZoogiBrawl::On()) return; // b300: no orbs in a BRAWL
+	if (ZoogiDrill::On()) return; // b373: a skill drill keeps its few orbs
 	if (bRoundStart) ZoogiGrenade::OnRound(this); // b130 (Evan): the orb generator spits a PRISM GRENADE after round one
 	const int32 Want = FMath::Clamp(FMath::Max(SpawnedOrbCount, 6) - OrbsLeft(), 0, MaxNew);
 	if (!bRoundStart && Want <= 0) return; // b193: the per-turn top-up only fires when orbs are missing
@@ -579,8 +611,8 @@ void AZoogiGameMode::ClassicStartTraining()
 static bool GZoogiLoadHold = false; // b207: the match waits on the loading screen
 void AZoogiGameMode::StartMatch()
 {
-	for (int32 i = 0; i < 4; ++i) // b269 (Evan: "Start users with full crystals"): human players start every match with full crystals, CPUs empty
-		AwakenCharge[i] = (MenuPlayers.IsValidIndex(i) && !MenuPlayers[i].bCPU && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiEmptyCrystals"))) ? AwakenChargeMax : 0;
+	for (int32 i = 0; i < 4; ++i) // b288 (Evan: "earn power during a match"): everyone starts with 1 crystal and earns +1 every turn (b269 full crystals = -ZoogiFullCrystals)
+		AwakenCharge[i] = (FParse::Param(FCommandLine::Get(), TEXT("ZoogiFullCrystals")) && MenuPlayers.IsValidIndex(i) && !MenuPlayers[i].bCPU) ? AwakenChargeMax : 1;
 	if (Arena && (bRoyaleMode || bComboMode)) Arena->SetFrozenRoam(false); // Oct 27: the Frozen roam setup is classic only
 	if (bRoyaleMode && !bRoyaleTraining && ZoogiRoyaleMix::Enabled() && !ZoogiRoyaleMix::Active()) { ZoogiRoyaleMix::Begin(this); return; } // b149 (Evan): BATTLE ROYALE = classic / action rounds
 	if (bRoyaleMode) { RoyaleStartMatch(); return; } // Battle Royale (ZoogiRoyale.cpp)
@@ -879,7 +911,7 @@ void AZoogiGameMode::EndTurn()
 		if (!bReplayDoneThisEnd && !(bLaunchFlow && LaunchFlow.bOpening))
 		{
 			bReplayDoneThisEnd = true;
-			const bool bRoundEnd = (ActivePlayer + 1) % FMath::Max(1, Balls.Num()) == RoundStartPlayer || OrbsLeft() == 0;
+			const bool bRoundEnd = (ActivePlayer + 1) % FMath::Max(1, Balls.Num()) == RoundStartPlayer || (OrbsLeft() == 0 && !ZoogiBrawl::On());
 			if ((bRoundEnd || Fun->WantsFinisher()) && Fun->StartReplay(this, bRoundEnd)) return; // build 25: + ULTIMATE FINISH replay
 		}
 	}
@@ -918,7 +950,7 @@ void AZoogiGameMode::EndTurn()
 	}
 	EndPowers();
 	for (AZoogiBall* B : Balls) if (B->bOut) RespawnBall(B);
-	if (OrbsLeft() == 0)
+	if ((OrbsLeft() == 0 && !ZoogiBrawl::On()))
 	{
 		if (bSoloTraining)
 		{
@@ -975,6 +1007,7 @@ void AZoogiGameMode::EndTurn()
 		}
 		else if (!FParse::Param(FCommandLine::Get(), TEXT("ZoogiSpireRoundOnly"))) SpireRefillOrbs(2, false); // b193: up to 2 fresh orbs at every turn change (the round start does the full refill)
 		AZoogiBall* NB = Balls[Next];
+		if (NB && ZoogiDrill::IsPost(NB) && Guard < Balls.Num() - 1) continue; // b373: training posts never take a turn
 		if (NB && NB->StunTurns > 0 && Guard < Balls.Num() - 1)
 		{
 			NB->StunTurns--;
@@ -991,6 +1024,7 @@ void AZoogiGameMode::EndTurn()
 void AZoogiGameMode::FinishGame()
 {
 	if (ZoogiRoyaleMix::OnClassicFinished(this)) return; // b149: a royale-mix classic round - the next round follows
+	ZoogiUnlocks::OnMatchEnd(this); // b288: powers unlock over the first matches
 	ZoogiRaid::PreFinish(this); // b151: rank by raid damage
 	Phase = EZoogiPhase::GameOver;
 	PhaseTime = 0.f;
@@ -1082,7 +1116,7 @@ bool AZoogiGameMode::IsClimaxMoment(const AZoogiBall* Shooter, int32 KOs) const
 	// Final turn of the match: no orbs left, or nobody after the shooter still gets a turn this (last) round.
 	int32 TurnsLeft = 0;
 	for (int32 j = ActivePlayer + 1; j < Balls.Num(); ++j) if (Balls[j] && Balls[j]->StunTurns <= 0) ++TurnsLeft;
-	if (OrbsLeft() == 0 || TurnsLeft == 0) return true; // the match-winning KO
+	if ((OrbsLeft() == 0 && !ZoogiBrawl::On()) || TurnsLeft == 0) return true; // the match-winning KO
 	// Next-to-last turn of the match: only if this KO took the sole lead (the shooter was not leading alone before it).
 	if (TurnsLeft > 1) return false;
 	const int32 Before = Shooter->Score - (ResolveDeltas.IsValidIndex(ActivePlayer) ? ResolveDeltas[ActivePlayer] : 0);
@@ -1303,6 +1337,8 @@ void AZoogiGameMode::CheckKnockoffs()
 	for (AZoogiBall* B : Balls)
 	{
 		if (!B || B->bOut || IsOnLaunchPad(B) || IsParked(B) || IsPadAirborne(B)) continue; // on pad / parked under pad / pad flight: not a ring-out
+		if (ZoogiStormCombo::Holds(B)) continue; // b435: a combo shot is carrying him
+		if (ZoogiScreenSmash::Holds(B)) continue; // b434 (Evan Dec 4: "Edge save still resulted in a knockout"): the EDGE SAVE swing takes it over the edge on purpose
 		const FVector L = B->BallLocation();
 		// b142 (Evan: "players that hit those stands shouldn't be counted as out"): heading into / thrown back from the stands
 		if (ZoogiArenaReact::StandsCheck(this, B, L)) continue;
@@ -1343,7 +1379,7 @@ void AZoogiGameMode::CheckKnockoffs()
 			const FLinearColor KOTint = (Balls.IsValidIndex(B->LastHitPlayer) && B->LastHitPlayer != B->PlayerIndex)
 				? ZoogiUtil::PlayerColor(B->LastHitPlayer) : FLinearColor(1.f, 0.35f, 0.3f);
 			const FVector KOVel = B->GetBallVelocity();
-			if (!bZeroG) ZoogiArenaReact::PlayerKOBlast(GetWorld(), KOAt, KOTint);
+			if (!bZeroG) { if (Balls.IsValidIndex(B->LastHitPlayer) && B->LastHitPlayer != B->PlayerIndex) ZoogiArenaReact::PlayerKOBlast(GetWorld(), KOAt, KOTint); else ZoogiArenaReact::FallBlast(GetWorld(), KOAt); } // b431: rolled off alone = the small blast
 			B->SetOut();
 			if (bZeroG) ZoogiArenaReact::StartFlyOut(this, B, KOVel, KOTint);
 			ZoogiUtil::PlaySfx(this, TEXT("Fall"), 0.7f);
@@ -1384,6 +1420,7 @@ void AZoogiGameMode::CheckKnockoffs()
 					UE_LOG(LogZoogi, Log, TEXT("ITEM KO: P%d knocked out P%d on an item turn -> crystals %d -> %d"), A->PlayerIndex + 1, B->PlayerIndex + 1, Was, AwakenCharge[A->PlayerIndex]);
 				}
 				ZoogiWallCine::OfferKO(this, A, B); // b238: wall-smash moments 1 (match point) / 2 (awaken) / 4 (first KO)
+				ZoogiScreenSmash::OnKO(this, A, B, KOAt); // b423: Night Circuit - the knocked-out Zoogi smashes the big screen
 				BigText = FString::Printf(TEXT("KNOCKOUT!\n%s  >  %s"), *A->Def.Name.ToUpper(), *B->Def.Name.ToUpper());
 				BigColor = ZoogiUtil::PlayerColor(A->PlayerIndex);
 				BigAge = 0.f;
@@ -1652,6 +1689,12 @@ void AZoogiGameMode::FireShot(const FVector2D& InVelocity)
 	AZoogiBall* Ball = GetActiveBall();
 	if (!Ball) return;
 	FVector2D Velocity = InVelocity;
+	{	// b368 test: -ZoogiTetherAway - the human launches straight away from its banded rivals
+		static const bool bAway = FParse::Param(FCommandLine::Get(), TEXT("ZoogiTetherAway"));
+		AZoogiBall* Bt = GetActiveBall();
+		FVector Away;
+		if (bAway && Bt && !Bt->bCPU && ZoogiSkills::TetherAwayDir(this, Bt->PlayerIndex, Away)) { Velocity = FVector2D(Away.X, Away.Y) * FMath::Max(Velocity.Size(), 2600.f); UE_LOG(LogZoogi, Log, TEXT("TETHER TEST: launch away from the band")); }
+	}
 	if (ZoogiSkills::Hexed(this, Ball->PlayerIndex)) { const float Cap = ZoogiConst::LaunchSpeedForPull(0.7f); if (Velocity.Size() > Cap) { Velocity = Velocity.GetSafeNormal() * Cap; UE_LOG(LogZoogi, Log, TEXT("HEX: P%d shot capped at 70%% power"), Ball->PlayerIndex + 1); } } // b272
 	const bool bPadShot = bLaunchFlow && IsOnLaunchPad(Ball);
 	Ball->bOnLaunchPad = false; // launch flow: leaves the pad
@@ -2011,7 +2054,9 @@ void AZoogiGameMode::PlanCPUShot()
 	if (AActor* RH = ZoogiRaid::HandActor()) Cands.Add({ FVector2D(RH->GetActorLocation()), 400.f, 50.f, 150.f, RH }); // b151 RAID: the titan's hand is the best target
 	// Decide on the power first: rival-hunting powers make rivals more attractive targets.
 	// More charges banked = more willing to spend one.
-	bCPUUsePower = (!bArtifactMode || WolfPackOnly()) && Me->Charges > 0 && (Me->Def.PowerKind != EZoogiPower::WolfPack || FParse::Param(FCommandLine::Get(), TEXT("ZoogiWolfSuperpower"))) && // b66: Wolf Pack = skill only
+	bCPUUsePower = !ZoogiSignature::On() && ZoogiStory::MissionStage() < 0 && // b327: CPU superpowers go through ZoogiSignature (SP)
+		 (!bArtifactMode || WolfPackOnly()) && Me->Charges > 0 && // b292: no CPU superpowers in the anime story chapters
+		 (Me->Def.PowerKind != EZoogiPower::WolfPack || FParse::Param(FCommandLine::Get(), TEXT("ZoogiWolfSuperpower"))) && // b66: Wolf Pack = skill only
 		 (bPowerTest || GameRng.FRand() < (Me->Charges >= 2 ? 0.8f : 0.5f));
 	const EZoogiPower MyPower = Me->Def.PowerKind;
 	const bool bHuntRivals = bCPUUsePower && (MyPower == EZoogiPower::ShadowStun || MyPower == EZoogiPower::StaticShock || MyPower == EZoogiPower::BandageBind || MyPower == EZoogiPower::RuneSeal);
@@ -3184,6 +3229,11 @@ void AZoogiGameMode::PlanCPUShot()
 		}
 		bCPUUsePower = false; CPUPlannedCut = 0.f; // no area powers next to teammates; the aim above is final
 	}
+	if (ZoogiCPUSim::On() && !bComboMode && !bRockTest && !IsOnLaunchPad(Me) && !Cast<AZoogiArenaPiece>(CPULock.Get()))
+	{	// b288 (Evan: "make them properly smart"): test the plan against many simulated shots, scored for this mode's goal
+		AActor* Lk = CPULock.Get();
+		if (ZoogiCPUSim::Improve(this, Me, BestDir, BestFrac, Lk)) { CPULock = Lk; bCPUUsePower = false; CPUPlannedCut = 0.f; }
+	}
 	{	// b147a (Evan: "CPU players dodge with the same rules"): out of the boss's red zone
 		FVector2D DodgeDir; float DodgeRun = 0.f;
 		if (!IsOnLaunchPad(Me) && ZoogiBossAttack::CpuDodge(this, Me, DodgeDir, DodgeRun))
@@ -3193,6 +3243,7 @@ void AZoogiGameMode::PlanCPUShot()
 		}
 	}
 	if (IsOnLaunchPad(Me)) { const AZoogiLaunchPad* LP = Arena ? Arena->GetLaunchPad() : nullptr; const FVector T = GetPadLandingPoint(Me->PlayerIndex); const FVector2D To = FVector2D(T) - B; if (!To.IsNearlyZero()) BestDir = To.GetSafeNormal(); } // launch flow: pad launch toward the court
+	if (ZoogiDrill::OverrideCPU(this, Me, BestDir, BestFrac)) { CPULock = nullptr; bCPUUsePower = false; CPUPlannedCut = 0.f; } // b373 story drill
 	if (bComboMode) ComboPlanCPUForce(BestFrac);
 	const float PullLen = BestFrac * ZoogiConst::FullPull / ZoogiConst::DragScale;
 	CPUTargetPull = FVector(BestDir.X, BestDir.Y, 0.f) * PullLen;
@@ -3245,6 +3296,7 @@ void AZoogiGameMode::TakeShotDelayed(const FString& Name, float Delay)
 void AZoogiGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	ZoogiBrawlC::Tick(this, DeltaSeconds); // b300 BRAWL: GUARD timers + CPU guard / impulse
 	ZoogiArenaReact::KOShowTick(this); // b171: -ZoogiKOLine / -ZoogiKOShow test switches
 	{	// b172d: a Zoogi wedged under the court (above the fall-out depth, barely moving) for 1.5 s is put back on the court
 		static float GStuck[8] = { 0.f };
@@ -3587,7 +3639,7 @@ void AZoogiGameMode::Tick(float DeltaSeconds)
 			static float EarlyFor = 0.f;
 			if (PhaseTime <= Dt * 1.5f) EarlyFor = 0.f;
 			UZoogiAnimeSubsystem* AnE = GetWorld()->GetSubsystem<UZoogiAnimeSubsystem>();
-			const bool bBusyE = PullLeft > 0.f || RicochetTimer >= 0.f || Clones.Num() > 0 || (AnE && AnE->IsBusy()) || ClimaxLeft > 0.f || ZoogiEdgeHang::Active() || ZoogiBossAttack::Hold(this) || ZoogiGattling::Active(); // b146: the boss attack lands first; b195: a mid-roll SHOWTIME finishes first
+			const bool bBusyE = PullLeft > 0.f || RicochetTimer >= 0.f || Clones.Num() > 0 || (AnE && AnE->IsBusy()) || ClimaxLeft > 0.f || ZoogiEdgeHang::Active() || ZoogiBossAttack::Hold(this) || ZoogiGattling::Active() || ZoogiReactChain::ShowOn(); // b436 // b146: the boss attack lands first; b195: a mid-roll SHOWTIME finishes first
 			if (bEarlyOn && !bComboMode && Phase == EZoogiPhase::Rolling && PhaseTime > 1.4f && !bBusyE && RoamState == EZoogiRoamState::None && !AllAtRest())
 			{
 				const float Dec = FMath::Max(Arena ? Arena->GetRollingDecel() : ZoogiConst::RollingDecel, 40.f);
@@ -3619,7 +3671,7 @@ void AZoogiGameMode::Tick(float DeltaSeconds)
 		if (Phase == EZoogiPhase::Rolling)
 		{
 			UZoogiAnimeSubsystem* Anime = GetWorld()->GetSubsystem<UZoogiAnimeSubsystem>();
-			const bool bBusy = (Anime && Anime->IsBusy()) || ZoogiEdgeHang::Active() || ZoogiBossAttack::Hold(this) || ZoogiGattling::Active(); // b195: + a mid-roll SHOWTIME; b58: never resolve mid edge hang; b146: nor before / during the boss attack
+			const bool bBusy = (Anime && Anime->IsBusy()) || ZoogiEdgeHang::Active() || ZoogiBossAttack::Hold(this) || ZoogiGattling::Active() || ZoogiReactChain::ShowOn(); // b436 // b195: + a mid-roll SHOWTIME; b58: never resolve mid edge hang; b146: nor before / during the boss attack
 			if (PhaseTime > 0.25f && AllAtRest() && !bBusy)
 			{
 				SettleTimer += Dt;

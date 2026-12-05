@@ -152,6 +152,26 @@ void FZoogiOSSStoreBackend::QueryUnfinished(TFunction<void(const TArray<FZoogiSt
 	}));
 }
 
+void FZoogiOSSStoreBackend::Restore(TFunction<void(bool, const TArray<FZoogiStoreReceipt>&)> Done)
+{	// b410: StoreKit restore (QueryReceipts with bRestoreReceipts) - the receipts then go through the normal pipeline
+	IOnlineSubsystem* S = IOnlineSubsystem::Get(OSS);
+	IOnlinePurchasePtr P = S ? S->GetPurchaseInterface() : nullptr;
+	IOnlineIdentityPtr Id = S ? S->GetIdentityInterface() : nullptr;
+	FUniqueNetIdPtr User = Id ? Id->GetUniquePlayerId(0) : nullptr;
+	if (!P || !User) { Done(false, {}); return; }
+	const FString StoreName = Store;
+	P->QueryReceipts(*User, true, FOnQueryReceiptsComplete::CreateLambda([P, User, Done, StoreName](const FOnlineError& E)
+	{
+		TArray<FPurchaseReceipt> Rs; P->GetReceipts(*User, Rs);
+		TArray<FZoogiStoreReceipt> Out;
+		for (const FPurchaseReceipt& Rc : Rs)
+			for (const FPurchaseReceipt::FReceiptOfferEntry& O : Rc.ReceiptOffers)
+				for (const FPurchaseReceipt::FLineItemInfo& L : O.LineItems)
+					Out.Add({ StoreName, Rc.TransactionId, L.ItemName, L.ValidationInfo, false });
+		Done(E.bSucceeded, Out);
+	}));
+}
+
 // ------------------------------------------------------------------ pipeline
 
 const TCHAR* FZoogiPurchaseService::OutcomeName(EZoogiPurchaseOutcome O)

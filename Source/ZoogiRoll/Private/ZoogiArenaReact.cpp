@@ -1,5 +1,6 @@
 // b142: arena responses to knock-outs - see ZoogiArenaReact.h.
 #include "ZoogiArenaReact.h"
+namespace ZoogiFXSize { extern int32 KO; extern int32 Picked; struct FKOScope { FKOScope() { ++KO; } ~FKOScope() { --KO; } }; struct FPickScope { FPickScope() { ++Picked; } ~FPickScope() { --Picked; } }; } // b359: knockout blasts keep their size
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiArena.h"
@@ -101,7 +102,11 @@ namespace ZoogiArenaReact
 			const int32 Pi = B ? B->PlayerIndex : -1;
 			const FVector Gz(At.X, At.Y, C.Z + 60.f);
 			AZoogiFX::BigBlastShake(W, 1.6f);
-			AZoogiFX::Stylized(W, TEXT("Big_Explosion_v2"), At, 1.1f);
+			{	// b431: Skill Lab BUILDING BLAST (default SMALL BILLOW 2 - was the big purple blast)
+				ZoogiFXSize::FPickScope Ps; const TCHAR* Bb = ZoogiSkillLab::BlastFor(FName(TEXT("ev_building")));
+				if (!Bb) Bb = TEXT("Mid_Explosion_v2");
+				if (*Bb) AZoogiFX::Stylized(W, Bb, At, 0.55f * ZoogiSkillLab::BlastSizeFor(FName(TEXT("ev_building"))));
+			}
 			AZoogiFX::Niagara(W, TEXT("NS_Burst_Gold"), At, In.Rotation(), 1.6f);
 			ZoogiUtil::PlaySfx(G, TEXT("EpicBig"), 1.f, 0.9f); ZoogiUtil::PlaySfx(G, TEXT("RockSmash"), 0.9f, 0.8f);
 			ZoogiHaptics::Kick(1.f, W, TEXT("building_blast"));
@@ -159,7 +164,11 @@ namespace ZoogiArenaReact
 			// the stands take the hit
 			AZoogiFX::Spawn(W, At, FLinearColor(0.9f, 0.95f, 1.f), 300.f, 0.6f, true, 10.f);
 			AZoogiFX::Niagara(W, TEXT("NS_Burst_Gold"), At, FRotator::ZeroRotator, 1.3f);
-			AZoogiFX::Stylized(W, TEXT("Smoke_v2"), At, 0.7f);
+			{	// b431: Skill Lab STANDS CRASH (default the smoke billow as before)
+				const TCHAR* Sb = ZoogiSkillLab::BlastFor(FName(TEXT("ev_stands")));
+				if (!Sb) AZoogiFX::Stylized(W, TEXT("Smoke_v2"), At, 0.7f * ZoogiSkillLab::BlastSizeFor(FName(TEXT("ev_stands"))));
+				else if (*Sb) { ZoogiFXSize::FPickScope Ps; AZoogiFX::Stylized(W, Sb, At, 0.4f * ZoogiSkillLab::BlastSizeFor(FName(TEXT("ev_stands")))); }
+			}
 			ZoogiEpic::Hit(G, ZoogiEpic::EHit::Big);
 			ZoogiHaptics::Kick(0.7f, W, TEXT("stands_crash"));
 			ZoogiUtil::PlaySfx(G, TEXT("CritBoom"), 0.75f, 0.8f);
@@ -215,6 +224,7 @@ namespace ZoogiArenaReact
 
 	void PlayerKOBlast(UWorld* W, const FVector& At, const FLinearColor& Tint)
 	{
+		ZoogiFXSize::FKOScope KOs; // b359
 		if (!W) return;
 		FLinearColor Col(1.f, 0.3f, 0.25f), T2 = Tint, Lc;
 		if (ZoogiSkillLab::TintFor(KoPlayerId, Lc)) { Col = Lc; T2 = Lc; }
@@ -229,12 +239,51 @@ namespace ZoogiArenaReact
 		if (bOld) AZoogiFX::Stylized(W, TEXT("Big_Explosion_v3"), At, 0.7f * Sz);
 		else if (!Bx) { AZoogiFX::Stylized(W, TEXT("Big_Explosion_v2"), At, 1.0f * Sz); AZoogiFX::Stylized(W, TEXT("Mid_Explosion_v2"), At, 0.9f * Sz); }
 		else if (*Bx) AZoogiFX::Stylized(W, Bx, At, 1.0f * Sz);
-		static const bool bNoWorld = ReactFlag(TEXT("ZoogiNoKORocks")); // b178b (Evan 19:29: "add the rock effect back to the knockout explosion"); -ZoogiNoKORocks = off
+		static const bool bNoWorld = !ReactFlag(TEXT("ZoogiKORocks")); // b178b rocks on; b320 (Evan: "remove the earth bend effect on the knockout explosion") off - -ZoogiKORocks = back on
 		if (!bNoWorld) AZoogiFabFX::Play(W, TEXT("/Game/EarthbenderV1/Particles/NiagaraSystems/NS_Earthbender_V04.NS_Earthbender_V04"), At - FVector(0, 0, 40.f), 1.3f * Sz, 3.f);
+	}
+
+	// b431 (Evan: "remove the big purple explosion unrelated to knockouts"): a Zoogi that rolled off on its own (no rival hit it) is not
+	// a knockout - a small blast (Skill Lab ROLLED OFF, default SMALL BILLOW), no screen shake
+	void FallBlast(UWorld* W, const FVector& At)
+	{
+		if (!W) return;
+		const FName Id(TEXT("ev_fall"));
+		FLinearColor Col(1.f, 0.45f, 0.35f), Lc; if (ZoogiSkillLab::TintFor(Id, Lc)) Col = Lc;
+		const float Sz = ZoogiSkillLab::BlastSizeFor(Id);
+		AZoogiFX::Spawn(W, At, Col, 120.f * Sz, 0.5f, false, 5.f);
+		AZoogiFX::Niagara(W, TEXT("NS_Burst_Red"), At, FRotator::ZeroRotator, 0.7f * Sz);
+		const TCHAR* Bx = ZoogiSkillLab::BlastFor(Id); if (!Bx) Bx = TEXT("Mid_Explosion");
+		ZoogiFXSize::FPickScope Ps;
+		if (*Bx) AZoogiFX::Stylized(W, Bx, At, 0.4f * Sz);
+	}
+
+	void LabPreview(AZoogiGameMode* G, FName Id, const FVector& At)
+	{	// b431: the Skill Lab's event triggers, played on the rack spot
+		if (!G) return;
+		UWorld* W = G->GetWorld();
+		if (Id == FName(TEXT("ev_fall"))) FallBlast(W, At);
+		else if (Id == FName(TEXT("ev_stands")))
+		{
+			const TCHAR* Sb = ZoogiSkillLab::BlastFor(Id);
+			AZoogiFX::Spawn(W, At, FLinearColor(0.9f, 0.95f, 1.f), 300.f, 0.6f, true, 10.f);
+			AZoogiFX::Niagara(W, TEXT("NS_Burst_Gold"), At, FRotator::ZeroRotator, 1.3f);
+			if (!Sb) AZoogiFX::Stylized(W, TEXT("Smoke_v2"), At, 0.7f * ZoogiSkillLab::BlastSizeFor(Id));
+			else if (*Sb) { ZoogiFXSize::FPickScope Ps; AZoogiFX::Stylized(W, Sb, At, 0.4f * ZoogiSkillLab::BlastSizeFor(Id)); }
+		}
+		else if (Id == FName(TEXT("ev_building")))
+		{
+			ZoogiFXSize::FPickScope Ps; const TCHAR* Bb = ZoogiSkillLab::BlastFor(Id); if (!Bb) Bb = TEXT("Mid_Explosion_v2");
+			if (*Bb) AZoogiFX::Stylized(W, Bb, At, 0.55f * ZoogiSkillLab::BlastSizeFor(Id));
+			AZoogiFX::Niagara(W, TEXT("NS_Burst_Gold"), At, FRotator::ZeroRotator, 1.6f);
+		}
+		else AZoogiFX::Stylized(W, TEXT("Big_Explosion_v2"), At, 1.0f); // ev_other: what any other big blast now becomes
+		ZoogiUtil::PlaySfx(G, TEXT("CritBoom"), 0.6f, 1.f);
 	}
 
 	void OrbOutBlast(UWorld* W, const FVector& At, bool bStar)
 	{
+		ZoogiFXSize::FKOScope KOs; // b359
 		if (!W) return;
 		FLinearColor Col = bStar ? FLinearColor(1.f, 0.75f, 0.2f) : FLinearColor(0.5f, 0.85f, 1.f), Lc;
 		if (ZoogiSkillLab::TintFor(KoOrbId, Lc)) Col = Lc;

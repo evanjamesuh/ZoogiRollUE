@@ -154,7 +154,50 @@ struct ZOOGIROLL_API FZoogiRoyalePlayer
 
 	bool IsIn() const { return Place == 0; }
 	bool IsAwake() const { return AwakenLeft > 0.f; }
+	// b300 BRAWL (story): GUARD shield + IMPULSE blast
+	float GuardLeft = 0.f, GuardCD = 0.f, ImpulseCD = 0.f;
+	float BrawlThink = 0.f;
+	// b309 BRAWL skills: DASH + 7 real-time skills
+	float DashCD = 0.f, DashAt = -100.f, SkillHitAt = -100.f, EdgeSaveLeft = 0.f, BuffLeft = 0.f;
+	// b312: self-stopping lunge, directional shield, frozen (stunned in place)
+	FVector2D DashFrom = FVector2D::ZeroVector; float DashLen = 0.f;
+	FVector2D ShieldDir = FVector2D(1.f, 0.f); float FrozenLeft = 0.f;
+	float GripLeft = 0.f; // b315: just after a lunge - rams barely move you
+	float SkillCD[8] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
 };
+
+/** b300 (Evan): BRAWL - the story's free-roam stops: no orbs, ball form only, top-down camera, GUARD + IMPULSE buttons. */
+namespace ZoogiBrawl
+{
+	ZOOGIROLL_API bool On();
+	ZOOGIROLL_API void SetOn(bool bOn);
+	constexpr float GuardSeconds = 4.f, GuardCooldown = 8.f, ShieldHalfAngle = 60.f, FreezeByHuman = 5.f, FreezeByCpu = 2.f, // b312 (cooldown counts from the press)
+	                GuardSecondsOld = 1.3f, ImpulseCooldown = 8.f, ImpulseRadius = 560.f, ImpulseSpeed = 1500.f;
+	// b309: DASH + the real-time SKILLS menu
+	constexpr float DashCooldown = 1.8f, GripSeconds = 0.7f, GripTaken = 0.35f; // b315
+	constexpr int32 NumSkills = 7;
+	ZOOGIROLL_API const TCHAR* SkillName(int32 i);
+	ZOOGIROLL_API float SkillCooldown(int32 i);
+	ZOOGIROLL_API bool& MenuOpen();
+	/** b310: the BRAWL right-hand controls (screen px) - raid / classic layout */
+	struct FHud
+	{
+		FVector2D GuardC = FVector2D::ZeroVector, StickC = FVector2D::ZeroVector, ImpC = FVector2D::ZeroVector, SkillC = FVector2D::ZeroVector;
+		float GuardR = 80.f, StickR = 80.f, ImpR = 60.f, SkillR = 60.f, U = 1.f;
+		TArray<FBox2D> Rows;
+	};
+	ZOOGIROLL_API FHud Hud(const FVector2D& View);
+	/** b311: where the P5 command menu fans out in a BRAWL (viewport px) - the SUPERPOWER spot, clamped like the classic menu */
+	ZOOGIROLL_API FVector2D MenuAnchorPx(const FVector2D& View);
+	/** dash aim drag (screen px) while the right thumb pulls back */
+	ZOOGIROLL_API bool& DashAim();
+	ZOOGIROLL_API FVector2D& DashBase();
+	ZOOGIROLL_API FVector2D& DashNow();
+	/** KNOCKOUT CAM: slow-mo + black and white for a moment after a ring-out (real seconds left) */
+	ZOOGIROLL_API void KOCam(UWorld* W);
+	ZOOGIROLL_API float KOCamLeft();
+	ZOOGIROLL_API void TickKOCam(UWorld* W);
+}
 
 /** A deferred knockback (applied on the next GameMode tick, outside the physics hit callback). */
 struct FZoogiRoyaleKick

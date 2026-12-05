@@ -1,5 +1,6 @@
 // arena-hud: see ZoogiArenaHUDWidget.h
 #include "ZoogiArenaHUDWidget.h"
+#include "ZoogiDrill.h" // b379
 #include "ZoogiRedirect.h"
 #include "ZoogiRaid.h"
 #include "ZoogiSkillLab.h"
@@ -71,9 +72,20 @@ namespace ZoogiArenaHUD
 	static TWeakObjectPtr<UWidget> GTacPlate;
 	static TWeakObjectPtr<UWidget> GAvatar[4];
 	static TWeakObjectPtr<UWidget> GMenuPlate; // b79
+	static TWeakObjectPtr<UWidget> GItemPlate; // b401
 	static TWeakObjectPtr<UZoogiArenaHUDWidget> GMenuOwner; // b81
 	bool PressMenuAt(const FVector2D& Abs)
 	{
+		if (const UWidget* Iw = GItemPlate.Get()) if (Iw->IsVisible() && Iw->GetCachedWidget().IsValid())
+		{	// b401: the ITEM button beside MENU
+			const FGeometry& Ig = Iw->GetCachedGeometry();
+			const FVector2D Ip = FVector2D(Ig.GetAbsolutePosition()), Is = FVector2D(Ig.GetAbsoluteSize());
+			if (Is.X > 4.f && Abs.X >= Ip.X - 10.f && Abs.Y >= Ip.Y - 10.f && Abs.X <= Ip.X + Is.X + 10.f && Abs.Y <= Ip.Y + Is.Y + 10.f)
+			{
+				if (UWorld* Iwd = Iw->GetWorld()) if (AZoogiGameMode* Igm = Iwd->GetAuthGameMode<AZoogiGameMode>()) ZoogiP5Cmd::OpenItems(Igm);
+				return true;
+			}
+		}
 		const UWidget* W = GMenuPlate.Get();
 		UZoogiArenaHUDWidget* O = GMenuOwner.Get();
 		if (!W || !O || !W->GetCachedWidget().IsValid()) return false;
@@ -100,6 +112,7 @@ namespace ZoogiArenaHUD
 			return S.X > 4.f && Abs.X >= P.X - Pad && Abs.Y >= P.Y - Pad && Abs.X <= P.X + S.X + Pad && Abs.Y <= P.Y + S.Y + Pad;
 		};
 		if (In(GMenuPlate.Get(), 14.f)) return true;
+		if (In(GItemPlate.Get(), 10.f)) return true; // b401
 		for (int32 i = 0; i < 4; ++i) if (In(GAvatar[i].Get(), 8.f)) return true;
 		return false;
 	}
@@ -647,17 +660,20 @@ void UZoogiArenaHUDWidget::BuildTopBar()
 		const int32 Team = G->Balls.Num() >= 4 ? AZoogiGameMode::TeamOfIndex(i) : (i == 0 ? 0 : 1);
 		const int32 USlot = G->Balls.Num() >= 4 ? (i % 2) : (i == 0 ? 0 : FMath::Clamp(i - 1, 0, 1));
 		const int32 UMark = Canvas->GetChildrenCount();
+		// b345 (Evan): HUD LAYOUT = ONLY YOU - just your card, in the right corner
+		const bool bSoloL = ZoogiScoringUI::SoloLayout() && G->Balls[i] && G->Balls.ContainsByPredicate([](const TObjectPtr<AZoogiBall>& Bb) { return Bb && !Bb->bCPU; });
+		if (bSoloL && G->Balls[i]->bCPU) continue;
 		if (bBigB)
 		{	// outer slot first; 1v1 / 3 players: the right side starts at its outer slot too
-			const bool bLeftSide = (Team == 0) != bMirror;
-			const bool bOuter = bLeftSide ? USlot == 0 : (G->Balls.Num() < 4 ? USlot == 0 : USlot == 1);
+			const bool bLeftSide = bSoloL ? false : (Team == 0) != bMirror;
+			const bool bOuter = bSoloL ? true : bLeftSide ? USlot == 0 : (G->Balls.Num() < 4 ? USlot == 0 : USlot == 1);
 			BuildBigBadge(i, bLeftSide ? (bOuter ? 16.f : 30.f + BigW) : (bOuter ? W - 16.f - BigW : W - 30.f - 2.f * BigW), BigTop, BigW, BigH);
 		}
 		else BuildUnit(i, Team == 0 ? CxA[USlot] : CxB[USlot], 14.f);
 		MarkSplit(UMark, FVector2D((bMirror ? (Team == 0 ? 1 : -1) : (Team == 0 ? -1 : 1)) * (PlateW + 40.f), 0.f));
 	}
 	// combo callout (left, under the plate): 2v2 team Resonance / classic chained scores (BuildComboBadge)
-	BuildComboBadge(0.f, PlateH + 210.f); // b269 (Evan: nothing covered): below the AWAKEN bar (PlateH + 34 sat on it)
+	BuildComboBadge(Design.X >= Design.Y ? 72.f : 0.f, PlateH + 210.f); // b401: clear of the iPhone edge // b269 (Evan: nothing covered): below the AWAKEN bar (PlateH + 34 sat on it)
 	// Settings cog + Tactical cam (right, under the plate) + match clock. Kind 2 cluster; no II bars; gap >= 14.
 	// (Oct 28, Evan: landscape positions stay as they are - only portrait moved the row under the round counter.)
 	{
@@ -675,6 +691,7 @@ void UZoogiArenaHUDWidget::BuildUnit(int32 Player, float Cx, float Top)
 	const AZoogiGameMode* G = GM();
 	const AZoogiBall* B = G && G->Balls.IsValidIndex(Player) ? G->Balls[Player].Get() : nullptr;
 	if (!B) return;
+	if (ZoogiDrill::HidesBadge(Player)) return; // b379
 	const int32 Team = G->Balls.Num() >= 4 ? AZoogiGameMode::TeamOfIndex(Player) : (Player == 0 ? 0 : 1);
 	const FLinearColor RingC = Team == 0 ? AHTeamA : AHTeamB;
 	FUnitRefs& U = Units[Player];
@@ -735,8 +752,10 @@ void UZoogiArenaHUDWidget::BuildBigBadge(int32 Player, float X, float Y, float W
 	const AZoogiGameMode* G = GM();
 	const AZoogiBall* B = G && G->Balls.IsValidIndex(Player) ? G->Balls[Player].Get() : nullptr;
 	if (!B) return;
+	if (ZoogiDrill::HidesBadge(Player)) return; // b379: the boulder / training posts are props, not players - no card
 	FUnitRefs& U = Units[Player];
 	U.bBig = true;
+	U.BadgeFrom = Canvas->GetChildrenCount(); U.BadgeX = X; U.SoloState = -1; // b343: this card's widgets, for the menu layout
 	const float k = Wd / 210.f;
 	const FLinearColor PC = ZoogiUtil::PlayerColor(Player);
 	U.Active = At(Box(FLinearColor::Transparent, ZCHex(TEXT("FFD35C")), 6.f * k, 22.f * k), X - 7.f * k, Y - 7.f * k, Wd + 14.f * k, Ht + 14.f * k);
@@ -774,11 +793,37 @@ void UZoogiArenaHUDWidget::BuildBigBadge(int32 Player, float X, float Y, float W
 	AvatarW.Add(U.Active); for (TWeakObjectPtr<UWidget>& Wx : U.ActiveExtra) AvatarW.Add(Wx);
 	DetailsBottomD = FMath::Max(DetailsBottomD, Y + Ht + 50.f * k);
 	BigBottom = FMath::Max(BigBottom, Y + Ht + 50.f * k);
+	U.BadgeTo = Canvas->GetChildrenCount();
+	U.BadgeWs.Reset(); for (int32 c = U.BadgeFrom; c < U.BadgeTo; ++c) if (UWidget* Cw = Canvas->GetChildAt(c)) U.BadgeWs.Add(Cw); // b345
 }
 
 void UZoogiArenaHUDWidget::SyncBigBadge(AZoogiGameMode* G, FUnitRefs& U, int32 i)
 {
 	if (!U.bBig || !G) return;
+	{	// b343 (Evan: "in the menu, the HUD hides the other opponents, only shows yours and moves it to the right"): while the command menu is up
+		static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoMenuSoloHud"));
+		int32 Hum = -1; for (const AZoogiBall* B : G->Balls) if (B && !B->bCPU) { Hum = B->PlayerIndex; break; }
+		float Rx = U.BadgeX; for (const FUnitRefs& O : Units) if (O.bBig) Rx = FMath::Max(Rx, O.BadgeX);
+		const bool bSolo = false && !bOff && Hum >= 0; // b345c: ONLY YOU is done at build time now (the HUD is rebuilt with just your card) // b345: the HUD LAYOUT setting (not the command menu)
+		const int32 St = !bSolo ? 0 : (i == Hum ? 1 : 2);
+		const bool bRange = U.BadgeWs.Num() > 0;
+		if (bRange && St != U.SoloState)
+		{	// b344: move your card with its canvas slot (the HUD's own animations use render translation); restore on the way out
+			const float Dx = Rx - U.BadgeX;
+			const int32 Was = U.SoloState; U.SoloState = St;
+			for (TWeakObjectPtr<UWidget>& Bw : U.BadgeWs) if (UWidget* Cw = Bw.Get())
+			{
+				if (UCanvasPanelSlot* Sl = Cast<UCanvasPanelSlot>(Cw->Slot))
+				{
+					if (St == 1 && Was != 1) Sl->SetPosition(Sl->GetPosition() + FVector2D(Dx, 0.f));
+					if (Was == 1 && St != 1) Sl->SetPosition(Sl->GetPosition() - FVector2D(Dx, 0.f));
+				}
+			}
+			if (Was == 2 && St != 2) { for (auto& Sv : U.SoloSaved) if (UWidget* Wv = Sv.Key.Get()) Wv->SetVisibility(Sv.Value); U.SoloSaved.Reset(); } // b345: back as they were
+			UE_LOG(LogZoogi, Log, TEXT("HUD menu layout: P%d %s"), i + 1, St == 1 ? TEXT("moved right") : St == 2 ? TEXT("hidden") : TEXT("back"));
+		}
+		// (b345: the hiding happens at the end of this function, after the per-frame visibility updates)
+	}
 	const bool bAct = G->ActivePlayer == i && G->Phase != EZoogiPhase::GameOver;
 	if (U.Active.IsValid()) { const ESlateVisibility V = bAct ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed; if (U.Active->GetVisibility() != V) U.Active->SetVisibility(V); }
 	for (TWeakObjectPtr<UWidget>& Wd : U.ActiveExtra)
@@ -793,6 +838,20 @@ void UZoogiArenaHUDWidget::SyncBigBadge(AZoogiGameMode* G, FUnitRefs& U, int32 i
 	for (int32 k = 0; k < U.Pips.Num(); ++k)
 		if (UBorder* Bd = Cast<UBorder>(U.Pips[k].Get())) Bd->SetBrushColor(k < Charge ? (Charge >= AZoogiGameMode::AwakenChargeMax ? ZCHex(TEXT("FFD35C")) : ZCHex(TEXT("BE5AFF"))) : ZCHex(TEXT("37324A")));
 	if (UTextBlock* T = U.CrysN.Get()) { const FString Cs = FString::Printf(TEXT("x%d"), FMath::Max(0, Charge)); if (!T->GetText().ToString().Equals(Cs)) T->SetText(FText::FromString(Cs)); }
+	if (U.SoloState == 2)
+	{	// b345: ONLY YOU - every widget of this rival card is hidden (saved once, restored when the layout changes)
+		TArray<UWidget*> Ws;
+		for (TWeakObjectPtr<UWidget>& Bw : U.BadgeWs) if (UWidget* Cw = Bw.Get()) Ws.Add(Cw);
+		for (UWidget* Xw : { U.Ring.Get(), U.Active.Get(), (UWidget*)U.Avi.Get(), (UWidget*)U.Score.Get(), (UWidget*)U.CrysN.Get() }) if (Xw) Ws.AddUnique(Xw);
+		for (TWeakObjectPtr<UWidget>& Ex : U.ActiveExtra) if (Ex.IsValid()) Ws.AddUnique(Ex.Get());
+		for (TWeakObjectPtr<UWidget>& Wo : U.Wolves) if (Wo.IsValid()) Ws.AddUnique(Wo.Get());
+		for (UWidget* Wv : Ws)
+		{
+			bool bHave = false; for (auto& Sv : U.SoloSaved) if (Sv.Key.Get() == Wv) { bHave = true; Sv.Value = Wv->GetVisibility() == ESlateVisibility::Hidden ? Sv.Value : Wv->GetVisibility(); }
+			if (!bHave) U.SoloSaved.Add({ Wv, Wv->GetVisibility() });
+			if (Wv->GetVisibility() != ESlateVisibility::Hidden) Wv->SetVisibility(ESlateVisibility::Hidden);
+		}
+	}
 }
 
 // b69 (Evan: "Add SP and remaining SP to the profile above the crystal counter"): "SP left / per turn" (cards on), else hidden
@@ -1052,7 +1111,10 @@ void UZoogiArenaHUDWidget::BuildChromeCluster(float SettingsX, float SettingsY, 
 	if (!bOldChrome)
 	{
 		// b81 (Evan: "make MENU selectable no matter what, straight, label not tilted"): no tilt, never part of the profile fade
-		const float MW = 150.f, MH = 62.f, MX = CogX + Sz - MW, MY = CogY + (Sz - MH) * 0.5f;
+		static const bool bMenuTop = FParse::Param(FCommandLine::Get(), TEXT("ZoogiMenuTopRight"));
+		const bool bLand = Design.X >= Design.Y && !bMenuTop; // b345 (Evan: "put gameplay menu buttons most bottom left corner"): the MENU button
+		static float MenuSafeX = [](){ float v = 96.f; FParse::Value(FCommandLine::Get(), TEXT("ZoogiMenuSafeX="), v); return v; }();
+		const float MW = 150.f, MH = 62.f, MX = bLand ? MenuSafeX /* b401 (Evan): clear of the iPhone's rounded corner */ : CogX + Sz - MW, MY = bLand ? Design.Y - MH - 24.f : CogY + (Sz - MH) * 0.5f;
 		At(Box(ZCHex(TEXT("0A0A0C")), FLinearColor::Transparent, 0.f, 0.f), MX + 6.f, MY + 6.f, MW, MH);
 		At(Box(FLinearColor::White, FLinearColor::Transparent, 0.f, 0.f), MX - 4.f, MY - 4.f, MW + 8.f, MH + 8.f);
 		UWidget* Plate = At(Box(ZCHex(TEXT("E0101E")), FLinearColor::Transparent, 0.f, 0.f), MX, MY, MW, MH);
@@ -1060,6 +1122,19 @@ void UZoogiArenaHUDWidget::BuildChromeCluster(float SettingsX, float SettingsY, 
 		ZoogiArenaHUD::GMenuPlate = Plate;
 		ZoogiArenaHUD::GMenuOwner = this;
 		Hit(MX - HitPad, MY - HitPad, MW + HitPad * 2.f, MH + HitPad * 2.f, [this]() { SetPaused(!bPaused); });
+		ItemBtnW.Reset();
+		if (bLand)
+		{	// b401 (Evan: "move item button ... beside the lower left menu in the same rectangular button shape"): shown on your aim turn when the stop / loadout has items
+			const float IX = MX + MW + 28.f;
+			ItemBtnW.Add(At(Box(ZCHex(TEXT("0A0A0C")), FLinearColor::Transparent, 0.f, 0.f), IX + 6.f, MY + 6.f, MW, MH));
+			ItemBtnW.Add(At(Box(ZCHex(TEXT("FFC83C")), FLinearColor::Transparent, 0.f, 0.f), IX - 4.f, MY - 4.f, MW + 8.f, MH + 8.f)); // b402 (Evan): purple and gold
+			UWidget* IPlate = At(Box(ZCHex(TEXT("6A2BC4")), FLinearColor::Transparent, 0.f, 0.f), IX, MY, MW, MH);
+			ItemBtnW.Add(IPlate);
+			if (UTextBlock* ITx = Text(TEXT("ITEM"), IX, MY - 2.f, MW, MH, 34.f, ZCHex(TEXT("FFD95A")), 2.f, 1)) ItemBtnW.Add(ITx->GetParent());
+			ItemBtnW.Add(Hit(IX - HitPad, MY - HitPad, MW + HitPad * 2.f, MH + HitPad * 2.f, [this]() { if (UWorld* Wd = GetWorld()) if (AZoogiGameMode* Gm = Wd->GetAuthGameMode<AZoogiGameMode>()) ZoogiP5Cmd::OpenItems(Gm); }));
+			ZoogiArenaHUD::GItemPlate = IPlate;
+			for (TWeakObjectPtr<UWidget>& Iw : ItemBtnW) if (UWidget* Ix = Iw.Get()) Ix->SetVisibility(ESlateVisibility::Collapsed);
+		}
 		if (bMark) MarkSplit(Mark, FVector2D::ZeroVector, 2);
 		(void)TacX; (void)TacY;
 		return;
@@ -1168,10 +1243,10 @@ void UZoogiArenaHUDWidget::BuildPauseP5()
 	AudioRow(TEXT("MASTER"), TEXT("ClashMaster"), 50);
 	AudioRow(TEXT("SFX"), TEXT("ClashSfx"), 50);
 	AudioRow(TEXT("MUSIC"), TEXT("ClashMusic"), 50);
-	const bool bMir = ZoogiScoringUI::MirrorLayout();
-	Tilt(At(Box(bMir ? Red : Blk, Wht, 2.f, 0.f), SX, Y + 6.f, SW, 58.f), -3.f);
-	Tilt(Text(bMir ? TEXT("HUD LAYOUT: MIRRORED (L/R)") : TEXT("HUD LAYOUT: DEFAULT"), SX, Y + 6.f, SW, 58.f, 22.f, Wht, 0.f), -3.f);
-	Hit(SX, Y + 6.f, SW, 58.f, [this, bMir]() { ZoogiScoringUI::SetMirrorLayout(!bMir); BuiltSize = FVector2D::ZeroVector; });
+	const bool bMir = ZoogiScoringUI::MirrorLayout(), bSoloL = ZoogiScoringUI::SoloLayout(); // b345 (Evan): DEFAULT -> MIRRORED -> ONLY YOU
+	Tilt(At(Box((bMir || bSoloL) ? Red : Blk, Wht, 2.f, 0.f), SX, Y + 6.f, SW, 58.f), -3.f);
+	Tilt(Text(bSoloL ? TEXT("HUD LAYOUT: ONLY YOU (RIGHT)") : bMir ? TEXT("HUD LAYOUT: MIRRORED (L/R)") : TEXT("HUD LAYOUT: DEFAULT"), SX, Y + 6.f, SW, 58.f, 22.f, Wht, 0.f), -3.f);
+	Hit(SX, Y + 6.f, SW, 58.f, [this, bMir, bSoloL]() { if (bSoloL) { ZoogiScoringUI::SetSoloLayout(false); ZoogiScoringUI::SetMirrorLayout(false); } else if (bMir) { ZoogiScoringUI::SetMirrorLayout(false); ZoogiScoringUI::SetSoloLayout(true); } else ZoogiScoringUI::SetMirrorLayout(true); BuiltSize = FVector2D::ZeroVector; });
 }
 
 void UZoogiArenaHUDWidget::BuildPause()
@@ -1235,12 +1310,12 @@ void UZoogiArenaHUDWidget::BuildPause()
 		AudioRow(TEXT("SFX"), TEXT("ClashSfx"), 50);
 		AudioRow(TEXT("MUSIC"), TEXT("ClashMusic"), 50);
 		// #37 battle HUD L/R mirror toggle
-		const bool bMir = ZoogiScoringUI::MirrorLayout();
-		Stone(SX, SY + 4.f, SW, 56.f, 16.f, bMir ? AHSapphire : ZCHex(TEXT("2A2D34")), true);
-		Text(bMir ? TEXT("HUD LAYOUT: MIRRORED (L/R)") : TEXT("HUD LAYOUT: DEFAULT"), SX, SY + 4.f, SW, 56.f, 20.f, FLinearColor::White, 2.f);
-		Hit(SX, SY + 4.f, SW, 56.f, [this, bMir]()
+		const bool bMir = ZoogiScoringUI::MirrorLayout(), bSoloL = ZoogiScoringUI::SoloLayout(); // b345
+		Stone(SX, SY + 4.f, SW, 56.f, 16.f, (bMir || bSoloL) ? AHSapphire : ZCHex(TEXT("2A2D34")), true);
+		Text(bSoloL ? TEXT("HUD LAYOUT: ONLY YOU (RIGHT)") : bMir ? TEXT("HUD LAYOUT: MIRRORED (L/R)") : TEXT("HUD LAYOUT: DEFAULT"), SX, SY + 4.f, SW, 56.f, 20.f, FLinearColor::White, 2.f);
+		Hit(SX, SY + 4.f, SW, 56.f, [this, bMir, bSoloL]()
 		{
-			ZoogiScoringUI::SetMirrorLayout(!bMir);
+			if (bSoloL) { ZoogiScoringUI::SetSoloLayout(false); ZoogiScoringUI::SetMirrorLayout(false); } else if (bMir) { ZoogiScoringUI::SetMirrorLayout(false); ZoogiScoringUI::SetSoloLayout(true); } else ZoogiScoringUI::SetMirrorLayout(true);
 			BuiltSize = FVector2D::ZeroVector; // force rebuild so CxA/CxB swap
 		});
 	}
@@ -1307,6 +1382,16 @@ void UZoogiArenaHUDWidget::NativeTick(const FGeometry& Geo, float Dt)
 	// never collapse this widget itself: a collapsed UserWidget stops ticking and would never see the match start (menu -> match).
 	// Only the content canvas hides.
 	if (Canvas) Canvas->SetVisibility(bOn ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (ItemBtnW.Num())
+	{	// b401: the ITEM button
+		AZoogiGameMode* Gi = GetWorld() ? GetWorld()->GetAuthGameMode<AZoogiGameMode>() : nullptr;
+		const int32 St = (bOn && Gi && !bPaused) ? ZoogiP5Cmd::ItemButtonState(Gi) : 0;
+		for (TWeakObjectPtr<UWidget>& Iw : ItemBtnW) if (UWidget* Ix = Iw.Get())
+		{
+			Ix->SetVisibility(St > 0 ? (Ix->IsA<UButton>() ? ESlateVisibility::Visible : ESlateVisibility::HitTestInvisible) : ESlateVisibility::Collapsed);
+			Ix->SetRenderOpacity(St == 2 ? 1.f : 0.45f);
+		}
+	}
 	if (!bOn) { if (bPaused) SetPaused(false); MatchClock = 0.f; BuiltSize = FVector2D::ZeroVector; TopOnT = -1.f; return; }
 	const FVector2D Px = Geo.GetLocalSize();
 	if (Px.X < 10.f || Px.Y < 10.f) return;
@@ -1663,8 +1748,10 @@ void UZoogiArenaHUDWidget::BuildBoard()
 				const float BW = 206.f, BH = 304.f, Gp = 12.f, M0 = FMath::Max(8.f, (W - 4.f * BW - 3.f * Gp) * 0.5f);
 				const FMargin SafeB = ZoogiFramed::SafeInsets(FVector2D(W * S, H * S));
 				const float BT = FMath::Max(SafeB.Top / FMath::Max(S, 0.001f) + 10.f, 60.f);
-				const bool bLeftSide = (Team == 0) != bMirror;
-				const bool bOuter = bLeftSide ? USlot == 0 : (G->Balls.Num() < 4 ? USlot == 0 : USlot == 1);
+				const bool bSoloL = ZoogiScoringUI::SoloLayout() && G->Balls.ContainsByPredicate([](const TObjectPtr<AZoogiBall>& Bb) { return Bb && !Bb->bCPU; }); // b345: ONLY YOU
+				if (bSoloL && G->Balls[i] && G->Balls[i]->bCPU) { EpTxt[i] = nullptr; continue; }
+				const bool bLeftSide = bSoloL ? false : (Team == 0) != bMirror;
+				const bool bOuter = bSoloL ? true : bLeftSide ? USlot == 0 : (G->Balls.Num() < 4 ? USlot == 0 : USlot == 1);
 				const float BX = bLeftSide ? (bOuter ? M0 : M0 + BW + Gp) : (bOuter ? W - M0 - BW : W - M0 - 2.f * BW - Gp);
 				BuildBigBadge(i, BX, BT, BW, BH);
 				MarkSplit(PMark, FVector2D(BX + BW * 0.5f < W * 0.5f ? -(BX + BW + 40.f) : (W - BX + 40.f), 0.f));
@@ -1723,7 +1810,7 @@ void UZoogiArenaHUDWidget::BuildBoard()
 		BuildChromeRow(W * 0.5f, EpY + 38.f); // Oct 28: DEV / TAC / settings under ROUND, only with the profiles
 	}
 	// Oct 29 (build 19): the big slanted COMBO + number, left, under the profile row
-	BuildComboBadge(0.f, BigBottom > 0.f ? BigBottom + 270.f : 492.f); // b267 (Evan: nothing covered): below the AWAKEN bar (it sat on it)
+	BuildComboBadge(Design.X >= Design.Y ? 72.f : 0.f, BigBottom > 0.f ? BigBottom + 270.f : 492.f); // b267 (Evan: nothing covered): below the AWAKEN bar (it sat on it)
 }
 
 // Oct 29 (Evan, build 19: "bring back the larger stylized combo text"): the big slanted COMBO + gold number. It used to show

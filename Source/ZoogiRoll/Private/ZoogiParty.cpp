@@ -41,7 +41,7 @@ namespace ZoogiParty
 		// and a Zoogi that ends its turn in or near the ring raises its own wall between itself and the nearest rival (2 walls each).
 		// Breaking a wall someone else built (or the fort) = +5. Off: -ZoogiKothNoFort
 		struct FKWall { TWeakObjectPtr<AZoogiIceWall> W; int32 Owner = -1; int32 Slot = -1; bool bPaid = false; };
-		TArray<FKWall> KWalls; int32 KLastTurn = -1, KTurnPlayer = -1, KFortRound = -1; int64 KEff = 860000;
+		TArray<FKWall> KWalls; int32 KLastTurn = -1, KTurnPlayer = -1, KFortRound = -1, KScoreTurn = -1; int64 KEff = 860000;
 		const FLinearColor Gold(1.f, 0.8f, 0.25f), Red(1.f, 0.25f, 0.15f);
 		FVector Ctr(AZoogiGameMode* G) { return G->Arena ? G->Arena->GetActorLocation() : FVector::ZeroVector; }
 		float KR(AZoogiGameMode* G) { return G->Arena ? G->Arena->GetKnockoffRadius() : 1800.f; }
@@ -75,11 +75,13 @@ namespace ZoogiParty
 		GKind = K; GG = G; bSeenPlay = false; bIntro = false; LastRound = -1; LastTurn = -1; PrevPhase = -1; T0 = -1.0; Next = 0.0;
 		Bomb.Reset(); Fuse = 0; bTimeUp = false; LastCall = -1; Target.Reset(); Hole = -1; Shots = 0; TotalShots = 0;
 		Stage = 0; Carry = -1; // a new pick from the menu always starts at titan 1
-		KWalls.Reset(); KLastTurn = -1; KTurnPlayer = -1; KFortRound = -1;
+		KWalls.Reset(); KLastTurn = -1; KTurnPlayer = -1; KFortRound = -1; KScoreTurn = -1;
 		UE_LOG(LogZoogi, Log, TEXT("PARTY armed: mode %d"), (int32)K);
 	}
 	EKind Kind() { return GKind; }
 	int32 CarryLives() { return GKind == EKind::BossRush ? Carry : -1; }
+	AZoogiOrb* CpuBomb(int32& OutFuse) { OutFuse = Fuse; return GKind == EKind::HotOrb ? Bomb.Get() : nullptr; } // b288
+	AZoogiOrb* CpuTrick(FVector& OutHole) { OutHole = HoleP; return GKind == EKind::TrickCourse ? Target.Get() : nullptr; } // b288
 
 	bool BossRushNext(AZoogiGameMode* G, bool bWin, int32 LivesLeft)
 	{
@@ -116,7 +118,7 @@ namespace ZoogiParty
 		if (!bIntro)
 		{
 			bIntro = true; T0 = Now; LastRound = G->RoundNumber; LastTurn = G->TurnCounter;
-			if (GKind == EKind::Koth) Callout(G, TEXT("KING OF THE HILL"), TEXT("BREAK INTO THE FORT - HOLD THE RING = +10 - BUILD WALLS"), Gold);
+			if (GKind == EKind::Koth) Callout(G, TEXT("KING OF THE HILL"), TEXT("BREAK INTO THE FORT - +5 EVERY TURN IN THE RING - BUILD WALLS"), Gold);
 			else if (GKind == EKind::HotOrb) Callout(G, TEXT("HOT ORB"), TEXT("THE RED ORB BLOWS UP IN 4 TURNS - DON'T TOUCH IT LAST"), Red);
 			else if (GKind == EKind::OrbStorm) Callout(G, TEXT("ORB STORM"), TEXT("90 SECONDS - ORBS KEEP RAINING IN"), FLinearColor(0.5f, 0.85f, 1.f));
 			else if (GKind == EKind::BossRush && Stage == 0) Callout(G, TEXT("BOSS RUSH: TITAN 1 / 3"), TEXT("THREE TITANS, ONE POOL OF TEAM LIVES"), Gold);
@@ -126,6 +128,20 @@ namespace ZoogiParty
 		{
 			const float ZoneR = R * 0.3f;
 			if (Now > Next) { Next = Now + 1.4; AZoogiFX::SpawnMark(W, C + FVector(0, 0, 5.f), Gold, ZoneR, 1.3f); }
+			// b287 (Evan: "took too long to gain points - points start to accumulate while in the ring"): every turn that ends,
+			// each Zoogi sitting in the ring scores +5 (the +10 at the end of a round stays on top)
+			if (G->TurnCounter != KScoreTurn)
+			{
+				const bool bFirst = KScoreTurn < 0; KScoreTurn = G->TurnCounter;
+				if (!bFirst)
+					for (AZoogiBall* B : G->Balls)
+					{
+						if (!B || B->bOut || FVector::Dist2D(B->BallLocation(), C) > ZoneR) continue;
+						B->Score += 5;
+						G->PublicPopup(TEXT("+5 HOLDING"), B->BallLocation() + FVector(0, 0, 170.f), Gold);
+						UE_LOG(LogZoogi, Log, TEXT("PARTY KOTH: P%d holds the ring this turn (+5, score %d)"), B->PlayerIndex + 1, B->Score);
+					}
+			}
 			static const bool bNoFort = FParse::Param(FCommandLine::Get(), TEXT("ZoogiKothNoFort"));
 			if (!bNoFort)
 			{

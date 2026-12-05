@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 
 class AZoogiGameMode;
+class AZoogiOrb; // b288
 
 namespace ZoogiParty
 {
@@ -21,4 +22,7 @@ namespace ZoogiParty
 	ZOOGIROLL_API bool BossRushNext(AZoogiGameMode* G, bool bWin, int32 LivesLeft);
 	/** BOSS RUSH: team lives the next raid starts with (-1 = the raid's own count). */
 	ZOOGIROLL_API int32 CarryLives();
+	/** b288 CPU planner: HOT ORB's bomb (and turns left on its fuse), TRICK COURSE's marked orb (and the hole). */
+	ZOOGIROLL_API AZoogiOrb* CpuBomb(int32& OutFuse);
+	ZOOGIROLL_API AZoogiOrb* CpuTrick(FVector& OutHole);
 }

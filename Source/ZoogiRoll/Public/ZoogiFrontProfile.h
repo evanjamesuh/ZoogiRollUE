@@ -157,6 +157,10 @@ struct ZOOGIROLL_API FZoogiFrontProfileData
 	// Nov 1 Wolf Pack 2.0 (ZoogiWolfPack.h): pack XP (levels 1-5), pack skins, badges
 	int32 PackXP = 0;
 	FName EquippedPackSkin;       // ZoogiWolf::Skins() id; None = frost
+	FName DuelSkill;              // b360 (Evan): the DUEL slot - None = CRESCENT SLASH once unlocked, "off" = empty
+	FName GuardSkill;             // b338 (Evan): the GUARD slot; b409: hex_shield (None) or wood_shield
+	FName WallSkill;              // b409 (Evan): the WALL slot - ice_wall (None) or sapphire_wall
+	int32 RadioTrack = 0;         // b412 home RADIO: 0 = shuffle, 1..3 = that Zoogi Roll Arena song everywhere
 	FName EquippedWeapon;         // b120: gatling / grenade / sword / staff / disc (the robot form's weapon); None = gatling
 	TMap<FName, int32> ItemCounts; // b137: the item collection (weapons / grenades) - classic ITEM uses spend it, unused pickups add to it
 	TArray<FName> SelWeapons;     // b137: the weapons that ride along in the ITEM list (WEAPON tab, up to 3)

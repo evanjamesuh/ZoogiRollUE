@@ -1,6 +1,10 @@
 #include "ZoogiPlayerController.h"
+#include "ZoogiWyrmCine.h" // b421
+#include "ZoogiDrill.h" // b379
 #include "ZoogiWallCine.h" // b230
 #include "ZoogiGattling.h"
+#include "ZoogiMapCritters.h" // b390
+#include "ZoogiFaceOff.h" // b400
 #include "ZoogiGuide.h"
 #include "ZoogiDemoReel.h" // b213
 #include "ZoogiSkills.h"
@@ -103,6 +107,7 @@
 #include "ZoogiPauseOrbit.h"
 #include "ZoogiShowtime.h"
 #include "ZoogiEpisodeCameraDirector.h" // b187 CAMGUARD
+#include "ZoogiBrawlClassic.h" // b300
 
 void AZoogiPlayerController::RestoreMatchCam(float Blend) { AActor* MatchCam = Cam.Get(); if (MatchCam && GetViewTarget() != MatchCam) SetViewTargetWithBlend(MatchCam, Blend); } // b98b
 static float GDragCamYaw = 0.f; // Nov 1 b53: camera yaw at the slingshot press (drag-anywhere aim)
@@ -1283,7 +1288,7 @@ void AZoogiPlayerController::OnAnimeStarted(const FZoogiCombatEvent& E)
 	AnimeDistMul = (E.Event == TEXT("Guard") || E.Event == TEXT("GuardBlock")) ? 1.7f : 1.f; // the guard bubble is big: frame it from outside
 
 	bAnimeCam = AnimeFocus.IsValid();
-	if (bAnimeCam && ZoogiCelebPip::Enabled()) { ZoogiCelebPip::Start(GetWorld(), AnimeFocus.Get(), AnimeYaw, AnimeDistMul); bAnimeCam = false; } // b74 (Evan): the close-up plays in a small window, the game view stays
+	if (bAnimeCam && ZoogiCelebPip::Enabled()) { ZoogiCelebPip::Start(GetWorld(), AnimeFocus.Get(), AnimeYaw, AnimeDistMul, E.Event); bAnimeCam = false; } // b74 (Evan): the close-up plays in a small window, the game view stays
 
 	EndSlowMo();
 
@@ -1387,7 +1392,7 @@ void AZoogiPlayerController::PlayerTick(float DeltaTime)
 	{
 		// Oct 31 b41: Apple on-screen controller while a Battle Royale fight runs (ZoogiApplePad.h)
 		const AZoogiGameMode* AG = GM();
-		ZoogiApplePad::Want(AG && AG->IsRoyaleMatch() && AG->Phase != EZoogiPhase::GameOver && !AG->bRoyaleMarble && AG->Royale.Step == EZoogiRoyaleStep::Fight && !ZoogiFront::RoyalePauseOpen());
+		ZoogiApplePad::Want(AG && AG->IsRoyaleMatch() && AG->Phase != EZoogiPhase::GameOver && !AG->bRoyaleMarble && AG->Royale.Step == EZoogiRoyaleStep::Fight && !ZoogiFront::RoyalePauseOpen() && !ZoogiBrawl::On()); // b309: BRAWL uses its own buttons
 	}
 	if (bUiTest) UpdateUiTest(Dt);
 
@@ -1406,6 +1411,21 @@ void AZoogiPlayerController::PlayerTick(float DeltaTime)
 	UpdateCamera(Dt);
 
 	ZoogiQualityCam::Tick(this, GM(), Dt);
+	if (AZoogiGameMode* Gb = GM(); Cam && ZoogiBrawlC::InPlay(Gb) && GetViewTarget() == Cam) // b300 (Evan): BRAWL is played from the top view only
+	{
+		const AZoogiBall* Fb = Gb->GetActiveBall();
+		const FVector F = Fb ? Fb->BallLocation() * 0.45f : FVector::ZeroVector; // between the shooter and the middle
+		static FVector GBrPiv = FVector::ZeroVector;
+		GBrPiv = FMath::VInterpTo(GBrPiv, F, Dt, 2.5f);
+		int32 VX = 1920, VY = 1080; GetViewportSize(VX, VY);
+		const bool bP = VY > VX;
+		const float KR = Gb->Arena ? Gb->Arena->GetKnockoffRadius() : 1500.f;
+		const float H = KR * (bP ? 2.1f : 1.45f);
+		const float BrYaw = Cam->GetActorRotation().Yaw;
+		const FVector Fwd = FRotator(0.f, BrYaw, 0.f).Vector();
+		Cam->SetActorLocationAndRotation(FVector(GBrPiv.X, GBrPiv.Y, 0.f) + FVector(0.f, 0.f, H) - Fwd * H * 0.22f, FRotator(-78.f, BrYaw, 0.f));
+		Cam->GetCameraComponent()->SetFieldOfView(bP ? 78.f : 70.f);
+	}
 	ZoogiOcclusionFade::Tick(this, GM(), Dt); // Evan Oct 23: see-through walls/objects between camera and active Zoogi
 
 	UpdateMarkers();
@@ -2399,12 +2419,14 @@ void AZoogiPlayerController::HandleInput(float Dt)
 	if (ZoogiSkills::RapidActive() || (ZoogiSkills::DashActive() && G->Phase == EZoogiPhase::Rolling)) { HoverTarget.Reset(); return; } // b224: only while rolling - aiming / launching stays normal // b197: GATTLING RAPID owns the taps (b223: the dash taps too)
 	if (bPtrPress && ZoogiGattling::TryButton(G, Ptr)) { HoverTarget.Reset(); return; }
 	// b63: a skill target pick owns the pointer (area circle / line / taps / FIRE / CANCEL)
+	if (ZoogiGuide::BlocksField()) { HoverTarget.Reset(); return; } // b377: guide steps own the taps (no accidental aim / launch)
 	if (ZoogiSkillLab::Open()) { ZoogiSkillLab::Input(G, this, Ptr, bPtrPress, bPtrDown, bPtrRelease); HoverTarget.Reset(); return; } // b107
 	// b120 (Evan: "button taps should never count as a target tap on field"): a press that belongs to a button never reaches a pick
 	static bool bPickPressOk = true;
 	const bool bBtnOwned = ZoogiClassicPad::PointerOwned() || ZoogiP5Cmd::InputBlocked() || (Hud && Hud->UIConsumedClick());
 	if (bPtrPress) bPickPressOk = !bBtnOwned;
 	const bool bPickPtr = bPickPressOk && !bBtnOwned;
+	if (ZoogiWyrmCine::Active()) { if (bPtrPress) ZoogiWyrmCine::Tap(); HoverTarget.Reset(); return; } // b421: the WATER CANNON plate takes the tap, nothing aims under the finisher
 	if (ZoogiSkills::Picking()) { if (bPickPtr || (!bPtrPress && !bPtrDown && !bPtrRelease)) ZoogiSkills::Input(G, this, Ptr, bPtrPress, bPtrDown, bPtrRelease); HoverTarget.Reset(); return; }
 	if (ZoogiShowtime::Picking()) { if (bPtrPress && bPickPtr) ZoogiShowtime::Tap(G, this, Ptr); HoverTarget.Reset(); return; } // b122: SHOWTIME - tap your target
 	if (ZoogiRedirect::Picking()) { if (bPickPtr || (!bPtrPress && !bPtrDown && !bPtrRelease)) ZoogiRedirect::Input(G, this, Ptr, bPtrPress, bPtrDown, bPtrRelease); HoverTarget.Reset(); return; } // b66
@@ -5615,7 +5637,7 @@ void AZoogiPlayerController::UpdateCamera(float Dt)
 		static TWeakObjectPtr<AActor> StuckVT; static FTransform StuckXf; static float StuckT = 0.f;
 		AActor* VTs = GetViewTarget();
 		const bool bPlayPh = G->Phase == EZoogiPhase::Aiming || G->Phase == EZoogiPhase::Rolling || G->Phase == EZoogiPhase::Resolving;
-		const bool bOwner = bSpecialV || ZoogiEdgeHang::Active() || ZoogiArcCam::Active() || ZoogiSkyDiveCam::Active() || ZoogiBossAttack::CamActive() || G->bCinematicCam || G->bRoyaleMode || G->bComboMode;
+		const bool bOwner = bSpecialV || ZoogiEdgeHang::Active() || ZoogiArcCam::Active() || ZoogiSkyDiveCam::Active() || ZoogiBossAttack::CamActive() || ZoogiDrill::CamActive() || ZoogiMapCritters::CamActive() || ZoogiFaceOff::CamActive() || G->bCinematicCam || G->bRoyaleMode || G->bComboMode;
 		if (Cam && VTs && VTs != Cam && bPlayPh && !bOwner)
 		{
 			if (VTs != StuckVT.Get()) { StuckVT = VTs; StuckXf = VTs->GetActorTransform(); StuckT = 0.f; }

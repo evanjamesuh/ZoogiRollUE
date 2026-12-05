@@ -15,6 +15,7 @@
 		{ "Name": "PythonScriptPlugin", "Enabled": true },
 		{ "Name": "Niagara", "Enabled": true },
 		{ "Name": "ProceduralMeshComponent", "Enabled": true },
+		{ "Name": "CableComponent", "Enabled": true },
 		{ "Name": "EditorScriptingUtilities", "Enabled": true },
 		{ "Name": "Interchange", "Enabled": true, "SupportedTargetPlatforms": [ "Win64", "Linux", "Mac" ] },
 		{ "Name": "InterchangeEditor", "Enabled": true, "SupportedTargetPlatforms": [ "Win64", "Linux", "Mac" ] },

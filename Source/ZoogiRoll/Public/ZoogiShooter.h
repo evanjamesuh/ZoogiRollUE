@@ -31,4 +31,6 @@ namespace ZoogiShooter
 	ZOOGIROLL_API bool AllowTransform(AZoogiGameMode* G, int32 Idx, bool bToBall);
 	/** for the raid crew in HOLD THE LINE: the enemy to shoot at, -1 none */
 	ZOOGIROLL_API int32 CrewTarget(const AZoogiGameMode* G, const FVector& From);
+	/** b306 BOSS HUNT (kind 4): a bolt segment From..From+Step - true = it hit the boss (the bolt is spent) */
+	ZOOGIROLL_API bool BossHit(AZoogiGameMode* G, const FVector& From, const FVector& Step, int32 Owner, float Power);
 }

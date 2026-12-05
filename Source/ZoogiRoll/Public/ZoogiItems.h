@@ -22,6 +22,8 @@ namespace ZoogiItems
 	ZOOGIROLL_API int32 Count(AZoogiGameMode* G, int32 Player, FName Id);
 	/** spends one (false if none, or an item was already used this turn) */
 	ZOOGIROLL_API bool Take(AZoogiGameMode* G, int32 Player, FName Id);
+	/** b338: a field pickup stored in the human's ITEM (Rune Seal). */
+	ZOOGIROLL_API void Give(AZoogiGameMode* G, int32 Player, FName Id, int32 N = 1);
 	ZOOGIROLL_API bool UsedThisTurn(AZoogiGameMode* G, int32 Player);
 	ZOOGIROLL_API void MarkUsed(AZoogiGameMode* G, int32 Player);
 	/** writes the human's remaining items back to the profile (match over / menu) */

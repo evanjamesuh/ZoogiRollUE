@@ -497,6 +497,8 @@ public:
 	bool CanUsePower() const;
 	/** SPACE / E / HUD button: arm, disarm or fire the active Zoogi's power. Returns true if something happened. */
 	bool TryPower();
+	/** b327 SIGNATURE POWER (ZoogiSignature.h): arm (armed kinds, aiming) or fire the Zoogi's own superpower now - no charge / artifact gate. */
+	bool SignatureFire(AZoogiBall* B);
 	// Oct 27 Phase 3 (Evan's spec, build 9): the royale buttons in classic. TRANSFORM = SUPERPOWER (the Zoogi's Awaken when
 	// charged, else its classic power), JUMP = REACTION (a hop while the shot rolls, once per shot, no delay).
 	bool ClassicButtonsOn() const;
@@ -738,6 +740,13 @@ public:
 	void RoyaleTick(float Dt);
 	/** Transform (Awaken) a Zoogi: needs a full charge; heavier, faster, harder hits for AwakenSeconds + a shockwave burst. */
 	bool RoyaleAwaken(int32 PlayerIdx, const TCHAR* Who);
+	/** b300 BRAWL: GUARD (shield, attackers bounce off) and IMPULSE (push blast) */
+	bool RoyaleBrawlGuard(int32 PlayerIdx, const TCHAR* Who);
+	bool RoyaleBrawlImpulse(int32 PlayerIdx, const TCHAR* Who);
+	/** b309 BRAWL: slingshot DASH and the real-time skills (ZoogiBrawl::SkillName) */
+	bool RoyaleBrawlDash(int32 PlayerIdx, const FVector2D& WorldDir, float Frac, const TCHAR* Who);
+	bool RoyaleBrawlSkill(int32 PlayerIdx, int32 Skill, const TCHAR* Who);
+	void RoyaleBrawlTick(float Dt);
 	/** Controller -> the human's drive this frame (world XY, length <= 1). */
 	void RoyaleSetHumanMove(const FVector2D& WorldMove) { Royale.HumanMove = WorldMove.GetClampedToMaxSize(1.f); }
 	/** AZoogiBall::OnSphereHit in a royale match: knockback boost + ring-out credit (orbs: credit only). */

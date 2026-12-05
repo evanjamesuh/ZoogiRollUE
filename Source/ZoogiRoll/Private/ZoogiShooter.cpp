@@ -9,6 +9,9 @@
 #include "ZoogiMorph.h"
 #include "ZoogiTypes.h"
 #include "ZoogiFX.h"
+#include "ZoogiCosmosBoss.h" // b306
+#include "ZoogiArena.h" // b306
+#include "ZoogiDragonBoss.h" // b306
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -29,12 +32,13 @@ namespace ZoogiShooter
 			TWeakObjectPtr<AZoogiGameMode> G;
 			int32 Wave = 1, MaxWave = 5, TeamKO[2] = { 0, 0 }, TeamGoal = 20;
 			bool bOver = false;
+			float BossHP = 100.f, AtkT = 6.f, AtkWarn = -1.f, BotFire = 0.f; FVector AtkSpot = FVector::ZeroVector; bool bBossDown = false; // b306 BOSS HUNT
 			int32 OrbsSeen = 0, Crystals = 0; float BallLeft = 0.f; int32 Ammo = 30; float ReloadUntil = -1.f; // b237 magazine
  // b236: the human's crystals / ball dash
 			TArray<FVis> Vis;
 		};
 		FState S;
-		const TCHAR* KindName(int32 K) { return K == 1 ? TEXT("HOLD THE LINE") : K == 2 ? TEXT("SHOOTER ROYALE") : K == 3 ? TEXT("TEAM DEATHMATCH") : TEXT(""); }
+		const TCHAR* KindName(int32 K) { return K == 1 ? TEXT("HOLD THE LINE") : K == 2 ? TEXT("SHOOTER ROYALE") : K == 3 ? TEXT("TEAM DEATHMATCH") : K == 4 ? TEXT("BOSS HUNT") : TEXT(""); }
 		bool Bot(const AZoogiGameMode* G, int32 i) { return i != G->Royale.HumanIndex; }
 		void Clear()
 		{
@@ -69,10 +73,10 @@ namespace ZoogiShooter
 
 	int32 Kind()
 	{
-		if (GKind < 0) { GKind = 0; FParse::Value(FCommandLine::Get(), TEXT("ZoogiShooter="), GKind); GKind = FMath::Clamp(GKind, 0, 3); }
+		if (GKind < 0) { GKind = 0; FParse::Value(FCommandLine::Get(), TEXT("ZoogiShooter="), GKind); GKind = FMath::Clamp(GKind, 0, 4); }
 		return GKind;
 	}
-	void SetKind(int32 K) { Kind(); GKind = FMath::Clamp(K, 0, 3); UE_LOG(LogZoogi, Log, TEXT("SHOOTER mode: %s"), GKind ? KindName(GKind) : TEXT("off")); }
+	void SetKind(int32 K) { Kind(); GKind = FMath::Clamp(K, 0, 4); UE_LOG(LogZoogi, Log, TEXT("SHOOTER mode: %s"), GKind ? KindName(GKind) : TEXT("off")); }
 	bool On(const AZoogiGameMode* G) { return G && G->bRoyaleMode && !G->bRoyaleTraining && Kind() > 0; }
 
 	int32 Team(const AZoogiGameMode* G, int32 Idx)
@@ -80,6 +84,7 @@ namespace ZoogiShooter
 		if (!On(G)) return Idx;
 		if (Kind() == 1) return Idx == G->Royale.HumanIndex ? 0 : 1;
 		if (Kind() == 3) return Idx < 2 ? 0 : 1;
+		if (Kind() == 4) return 0; // b306: everyone against the boss
 		return Idx;
 	}
 	bool Allies(const AZoogiGameMode* G, int32 A, int32 B)
@@ -101,6 +106,7 @@ namespace ZoogiShooter
 		{
 			if (Kind() == 1) R.P[i].Lives = Bot(G, i) ? 1 : 5; /* b236: 3 went too fast */       // a wave = 3 soldiers with one life each; you have 3
 			else if (Kind() == 3) R.P[i].Lives = 99;
+			else if (Kind() == 4) R.P[i].Lives = Bot(G, i) ? 99 : 4; // b306
 		}
 		// the Voyager soldiers for the bots (the human is ZoogiRoyaleHero's Voyager hero)
 		S.Vis.SetNum(G->Balls.Num());
@@ -131,6 +137,13 @@ namespace ZoogiShooter
 			S.Vis[i].A = A; S.Vis[i].Yaw = G->Royale.P.IsValidIndex(i) ? G->Royale.P[i].FacingYaw : 0.f;
 		}
 		Announce(G, KindName(Kind()), FLinearColor(1.f, 0.78f, 0.2f));
+		if (Kind() == 4)
+		{	// b306: the arena's boss joins the fight (Frozen Ring = Dracoria)
+			ZoogiCosmosBoss::OnMatchStart(G);
+			float Hp = 100.f; FParse::Value(FCommandLine::Get(), TEXT("ZoogiBossHP="), Hp);
+			S.BossHP = Hp; S.AtkT = 7.f; S.AtkWarn = -1.f; S.bBossDown = false;
+			Announce(G, FString::Printf(TEXT("BOSS HUNT\n%s"), *ZoogiCosmosBoss::Name()), FLinearColor(0.55f, 0.85f, 1.f));
+		}
 		UE_LOG(LogZoogi, Log, TEXT("SHOOTER %s: %d soldiers%s"), KindName(Kind()), G->Balls.Num(), Kind() == 1 ? *FString::Printf(TEXT(", %d waves"), S.MaxWave) : Kind() == 3 ? *FString::Printf(TEXT(", first team to %d"), S.TeamGoal) : TEXT(""));
 	}
 
@@ -233,9 +246,11 @@ namespace ZoogiShooter
 		return true;
 	}
 
+	static void BossTick(AZoogiGameMode* G, float Dt); // b306
 	void Tick(AZoogiGameMode* G, float Dt)
 	{
 		if (S.G.Get() != G || !On(G)) return;
+		BossTick(G, Dt); // b306
 		{	// b236 (Evan: "collect crystals and transform into a ball to move fast"): every orb you pick up is a crystal; the ball dash runs out
 			const int32 Hi = G->Royale.HumanIndex;
 			if (G->Royale.P.IsValidIndex(Hi) && G->Balls.IsValidIndex(Hi) && G->Balls[Hi])
@@ -285,6 +300,86 @@ namespace ZoogiShooter
 		}
 	}
 
+	static bool BossPoint(const AZoogiGameMode* G, FVector& Out)
+	{
+		if (ZoogiDragon::Active()) { Out = ZoogiDragon::HeadLoc(); return true; }
+		float Hh = 0.f; if (ZoogiCosmosBoss::TitanFocus(Out, Hh)) return true;
+		if (ZoogiCosmosBoss::HeadPoint(Out)) return true; // b409: the puppet titan / golem (Season 2 boss hunts)
+		return false;
+	}
+	bool BossHit(AZoogiGameMode* G, const FVector& From, const FVector& Step, int32 Owner, float Power)
+	{
+		if (!On(G) || Kind() != 4 || S.bBossDown) return false;
+		FVector Bp; if (!BossPoint(G, Bp)) return false;
+		const float L2 = FMath::Max(Step.SizeSquared(), 1.f);
+		const float t = FMath::Clamp(FVector::DotProduct(Bp - From, Step) / L2, 0.f, 1.f);
+		if (FVector::Dist(From + Step * t, Bp) > 480.f) return false;
+		const FVector At = From + Step * t;
+		const bool bHuman = Owner == G->Royale.HumanIndex;
+		S.BossHP -= (bHuman ? 0.9f : 0.35f) * FMath::Max(0.5f, Power);
+		AZoogiFX::Spawn(G->GetWorld(), At, FLinearColor(1.f, 0.85f, 0.35f), 90.f, 0.15f, false, 12.f);
+		static double LastPop = 0.0; const double Nw = FPlatformTime::Seconds();
+		if (bHuman && Nw - LastPop > 0.6) { LastPop = Nw; G->PublicPopup(FString::Printf(TEXT("%d%%"), FMath::Max(0, FMath::CeilToInt(S.BossHP))), At, FLinearColor(1.f, 0.9f, 0.4f)); ZoogiDragon::Event(TEXT("Hit")); ZoogiCosmosBoss::Flinch(); }
+		if (S.BossHP <= 0.f)
+		{
+			S.bBossDown = true;
+			ZoogiDragon::Event(TEXT("Death")); ZoogiCosmosBoss::Defeat();
+			FZoogiRoyale& R = G->Royale;
+			for (int32 i = 0; i < R.P.Num(); ++i) if (i != R.HumanIndex) { R.P[i].Place = 2; R.P[i].Lives = 0; }
+			G->RoyaleFinish();
+			Announce(G, FString::Printf(TEXT("%s DOWN!"), *ZoogiCosmosBoss::Name()), FLinearColor(1.f, 0.82f, 0.25f));
+			UE_LOG(LogZoogi, Log, TEXT("SHOOTER BOSS HUNT won: %s down"), *ZoogiCosmosBoss::Name());
+		}
+		return true;
+	}
+	static void BossTick(AZoogiGameMode* G, float Dt)
+	{
+		if (Kind() != 4 || S.bBossDown || G->Royale.Step != EZoogiRoyaleStep::Fight) return;
+		FZoogiRoyale& R = G->Royale;
+		const int32 Hi = R.HumanIndex;
+		// the ally Voyagers shoot the boss too
+		S.BotFire -= Dt;
+		FVector Bp;
+		if (S.BotFire <= 0.f && BossPoint(G, Bp))
+		{
+			S.BotFire = 0.45f;
+			for (int32 i = 0; i < R.P.Num() && i < G->Balls.Num(); ++i)
+				if (i != Hi && G->Balls[i] && !G->Balls[i]->bOut && R.P[i].IsIn() && R.P[i].RespawnIn < 0.f && R.P[i].bRobot)
+				{ R.P[i].AimPoint = Bp + FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-80.f, 80.f)); R.P[i].FacingYaw = (Bp - G->Balls[i]->BallLocation()).Rotation().Yaw; G->RoyaleFire(i); }
+		}
+		// the boss attack: a marked spot under you, then ICE BREATH / a slam lands there
+		if (!R.P.IsValidIndex(Hi) || !G->Balls.IsValidIndex(Hi) || !G->Balls[Hi]) return;
+		const FVector C = G->Arena ? G->Arena->GetActorLocation() : FVector::ZeroVector;
+		if (S.AtkWarn < 0.f)
+		{
+			S.AtkT -= Dt;
+			if (S.AtkT <= 0.f)
+			{
+				S.AtkSpot = G->Balls[Hi]->BallLocation(); S.AtkWarn = 1.6f;
+				AZoogiFX::Spawn(G->GetWorld(), FVector(S.AtkSpot.X, S.AtkSpot.Y, G->RoyaleFloorZ + 4.f), FLinearColor(1.f, 0.15f, 0.1f), 380.f, 1.6f, true, 8.f);
+				G->PublicPopup(TEXT("MOVE!"), S.AtkSpot + FVector(0, 0, 220.f), FLinearColor(1.f, 0.3f, 0.25f));
+				const float Ang = FMath::RadiansToDegrees(FMath::Atan2(S.AtkSpot.Y - C.Y, S.AtkSpot.X - C.X));
+				ZoogiDragon::Event(TEXT("Roar")); ZoogiCosmosBoss::Sweep(true, Ang);
+			}
+			return;
+		}
+		S.AtkWarn -= Dt;
+		if (S.AtkWarn > 0.f) return;
+		S.AtkWarn = -1.f; S.AtkT = FMath::FRandRange(5.5f, 8.f) * (S.BossHP < 40.f ? 0.7f : 1.f); // faster when it is hurt
+		const float Ang = FMath::RadiansToDegrees(FMath::Atan2(S.AtkSpot.Y - C.Y, S.AtkSpot.X - C.X));
+		ZoogiCosmosBoss::Sweep(false, Ang);
+		AZoogiFX::Spawn(G->GetWorld(), FVector(S.AtkSpot.X, S.AtkSpot.Y, G->RoyaleFloorZ + 4.f), FLinearColor(0.55f, 0.85f, 1.f), 420.f, 0.6f, true, 14.f);
+		AZoogiFX::ShockwaveByMag(G->GetWorld(), S.AtkSpot, 26000.f, nullptr, false, false);
+		for (int32 i = 0; i < R.P.Num() && i < G->Balls.Num(); ++i)
+		{
+			AZoogiBall* B = G->Balls[i];
+			if (!B || B->bOut || !R.P[i].IsIn() || R.P[i].RespawnIn >= 0.f) continue;
+			FVector D = B->BallLocation() - S.AtkSpot; D.Z = 0.f;
+			if (D.Size() > 400.f) continue;
+			G->RoyaleDamage(i, i, i == Hi ? 260 : 120, false, B->BallLocation());
+			FZoogiRoyaleKick K; K.Victim = i; K.DeltaV = (D.IsNearlyZero() ? FVector(1, 0, 0) : D.GetSafeNormal()) * 900.f + FVector(0, 0, 300.f); R.Kicks.Add(K);
+		}
+	}
 	static FString HudMode(const AZoogiGameMode* G);
 	FString Hud(const AZoogiGameMode* G)
 	{
@@ -302,6 +397,7 @@ namespace ZoogiShooter
 			return FString::Printf(TEXT("HOLD THE LINE  -  WAVE %d / %d  -  %d LEFT"), S.Wave, S.MaxWave, Left);
 		}
 		if (Kind() == 3) return FString::Printf(TEXT("BLUE %d  -  %d RED   (FIRST TO %d)"), S.TeamKO[0], S.TeamKO[1], S.TeamGoal);
+		if (Kind() == 4) return FString::Printf(TEXT("%s  %d%%  -  SHOOT THE HEAD"), *ZoogiCosmosBoss::Name(), FMath::Max(0, FMath::CeilToInt(S.BossHP))); // b306
 		return FString::Printf(TEXT("SHOOTER ROYALE  -  %d LEFT"), G->Royale.NumIn());
 	}
 

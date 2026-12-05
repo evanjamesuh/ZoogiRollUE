@@ -5,6 +5,8 @@
 // Built on the power clash (fighters, finisher, loser flung + crash clip). Stages: 0 intro, 1 action menu, 2 move + timing ring,
 // 3 the rival's response, then FinishClash / EndClash as before. -ZoogiDuelTest picks SKILL and taps on time automatically.
 #include "ZoogiActionFun.h"
+#include "ZoogiStory.h" // b360
+#include "ZoogiRoyale.h" // b317
 #include "ZoogiFilm.h"
 #include "ZoogiEpic.h"
 #include "ZoogiRoll.h"
@@ -78,6 +80,8 @@ namespace ZoogiDuelV2 { bool On(); }
 void UZoogiFunSys::StartDuel(AZoogiGameMode* G, AZoogiBall* Att, AZoogiBall* Def)
 {
 	if (!G || !Att || !Def || Clash.bOn) return;
+	static const bool bPvp = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPvpDuel"));
+	if ((!bPvp && !ZoogiStory::DuelStop() /* b360: Chapter 1 stop 4 - the critical-strike duel vs Vex */) || ZoogiBrawl::On()) { UE_LOG(LogZoogi, Log, TEXT("DUEL skipped (player vs player duels are off - the titan duel only)")); return; } // b317/b319 (Evan)
 	if (UZoogiAnimeSubsystem* An0 = G->GetWorld()->GetSubsystem<UZoogiAnimeSubsystem>()) if (An0->CrashOn()) { UE_LOG(LogZoogi, Log, TEXT("DUEL skipped (a clip is playing)")); return; }
 	StartClash(G, Att, Def);
 	if (!Clash.bOn) return;

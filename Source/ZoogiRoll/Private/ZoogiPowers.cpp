@@ -1,5 +1,7 @@
 // Zoogi powers (abilities from ZOOGI_ROSTER), implemented on AZoogiGameMode.
 #include "ZoogiGameMode.h"
+#include "ZoogiScreenSmash.h" // b433
+#include "ZoogiStormCombo.h" // b435
 #include "ZoogiGattling.h"
 #include "ZoogiBounty.h"
 #include "ZoogiShowtime.h"
@@ -22,6 +24,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ZoogiWolfPack.h"
+#include "ZoogiSignature.h" // b327
+#include "ZoogiP5Command.h" // b400 Chapter 9 skill list
 
 namespace
 {
@@ -48,6 +52,7 @@ namespace
 		case EZoogiPower::BandageBind: return FLinearColor(0.9f, 0.78f, 0.55f);
 		case EZoogiPower::ShadowStun: return FLinearColor(0.45f, 0.15f, 0.95f);
 		case EZoogiPower::RuneSeal: return FLinearColor(0.62f, 0.8f, 1.f);
+		case EZoogiPower::BoltBalls: return FLinearColor(0.62f, 0.32f, 1.f); // b328
 		}
 		return FLinearColor::White;
 	}
@@ -128,6 +133,27 @@ bool AZoogiGameMode::TryPower()
 	return true;
 }
 
+namespace ZoogiSkills { bool BoltFireAt(AZoogiGameMode* G, AZoogiBall* B, const FVector& From, AActor* Prefer, const FVector* AimPt); } // b328: Bolt Balls (ZoogiSkills.cpp)
+
+bool AZoogiGameMode::SignatureFire(AZoogiBall* B)
+{	// b327 (Evan: one unique skill per Zoogi = its superpower) - called by ZoogiSignature::Use after the SP is spent
+	if (!B || B->bOut || bPowerUsed || bPowerArmed) return false;
+	const EZoogiPower P = B->Def.PowerKind;
+	B->Charges = FMath::Max(B->Charges, 1);
+	if (ZoogiUtil::IsArmedPower(P))
+	{
+		if (Phase != EZoogiPhase::Aiming) return false;
+		bPowerArmed = true; // OnArmedShot spends it when the shot leaves
+		ZoogiUtil::PlaySfx(this, TEXT("Arm"), 0.85f, 1.f);
+		AZoogiFX::Spawn(GetWorld(), B->BallLocation(), PowerColor(P), 130.f, 0.5f, true, 5.f, B);
+		AddPopup(B->Def.Ability.ToUpper() + TEXT(" READY!"), B->BallLocation() + FVector(0, 0, 150.f), PowerColor(P));
+		return true;
+	}
+	if (Phase != EZoogiPhase::Aiming && Phase != EZoogiPhase::Rolling) return false;
+	FireInstantPower(B);
+	return true;
+}
+
 namespace { bool GWolfSkillFire = false; } // b77: FireWolfSkill -> the Wolf Pack branch for any Zoogi, no charge spent
 
 void AZoogiGameMode::FireWolfSkill(AZoogiBall* Ball)
@@ -155,6 +181,16 @@ void AZoogiGameMode::FireInstantPower(AZoogiBall* Ball)
 
 	switch (P)
 	{
+	case EZoogiPower::BoltBalls:
+	{	// b328 (Evan: Bolt Balls assigned to Bolt, every power instant): three bolts at once, one per target - rivals first, then orbs
+		TArray<AActor*> Ts = LiveTargets(Ball);
+		Ts.Sort([&](const AActor& A, const AActor& Bb) { const float Ka = Cast<AZoogiBall>(&A) ? 0.7f : 1.f, Kb = Cast<AZoogiBall>(&Bb) ? 0.7f : 1.f; return FVector::Dist2D(ActorPos(&A), L) * Ka < FVector::Dist2D(ActorPos(&Bb), L) * Kb; });
+		int32 Nb = 0;
+		for (int32 k = 0; k < 3; ++k) if (ZoogiSkills::BoltFireAt(this, Ball, L, Ts.Num() ? Ts[k % Ts.Num()] : nullptr, nullptr)) ++Nb;
+		AZoogiFX::Stylized(GetWorld(), TEXT("ElectricShock"), L, 1.2f);
+		UE_LOG(LogZoogi, Log, TEXT("%s BOLT BALLS: %d bolts at %d target(s)"), *Ball->Def.Name, Nb, FMath::Min(3, Ts.Num()));
+		break;
+	}
 	case EZoogiPower::Explosion:
 	{
 		AZoogiFX::Spawn(GetWorld(), L, C, ExplosionRadius, 0.7f, false, 16.f);
@@ -224,7 +260,8 @@ void AZoogiGameMode::FireInstantPower(AZoogiBall* Ball)
 	case EZoogiPower::WolfPack:
 	{
 		// Nov 1: Wolf Pack 2.0 (howl summon, paint targets, Alpha, formation ... ZoogiWolfPack.h); -ZoogiOldWolfPack = below
-		if (!GWolfSkillFire && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiWolfSuperpower"))) { UE_LOG(LogZoogi, Log, TEXT("WOLF PACK power ignored (b66: it is a skill now)")); break; }
+		if (!GWolfSkillFire && !ZoogiSignature::On() && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiWolfSuperpower"))) { // b328: Wolf Pack is Wolfgang's / Tavi's power again
+			 UE_LOG(LogZoogi, Log, TEXT("WOLF PACK power ignored (b66: it is a skill now)")); break; }
 		if (ZoogiWolf::On()) if (UZoogiWolfPackSys* WP = UZoogiWolfPackSys::Get(this)) { WP->BeginSummon(this, Ball); break; }
 		TArray<AActor*> Targets = LiveTargets(Ball);
 		Targets.Sort([&L](const AActor& A, const AActor& B) { return FVector::DistSquared2D(ActorPos(&A), L) < FVector::DistSquared2D(ActorPos(&B), L); });
@@ -322,6 +359,9 @@ void AZoogiGameMode::OnShooterContact(AZoogiBall* Shooter, AActor* Other)
 	if (IsAlly(Shooter, Other)) return; // 2v2: friendly contact is a redirect (Ally Bump), never an attack
 	ZoogiBounty::OnContact(this, Shooter, Other); // b179
 	ZoogiGattling::OnContact(this, Shooter, Other); // b182: SHOWTIME meter
+	if (Phase == EZoogiPhase::Rolling && Shooter) if (AZoogiBall* PwV = Cast<AZoogiBall>(Other)) ZoogiScreenSmash::OnPowerHit(this, Shooter, PwV, ShotSpeed); // b433
+	if (Shooter) if (AZoogiBall* StV = Cast<AZoogiBall>(Other)) ZoogiStormCombo::OnContact(this, Shooter, StV, ShotSpeed); // b435: Dark Bolt takes damage
+	// (b433): a 60%+ hit on a rival (any contact in the shot, not only the first) into the landmark side
 	// First contact of the shot: impact flash in the shooter's colour, hit-stop and camera kick.
 	if (Phase == EZoogiPhase::Rolling && Shooter && Other && !bShotImpacted)
 	{
@@ -334,6 +374,25 @@ void AZoogiGameMode::OnShooterContact(AZoogiBall* Shooter, AActor* Other)
 		if (S > 0.6f) AddPopup(TEXT("SMASH!"), Mid + FVector(0, 0, 150.f), PC);
 		if (AZoogiPlayerController* PCtl = Cast<AZoogiPlayerController>(GetWorld()->GetFirstPlayerController())) PCtl->OnImpact(S);
 		ZoogiShow::NoteImpact(GetWorld(), Mid, Other, S); // Oct 29 (build 20): action cameras + crowd gasp
+		// b326 (Evan: "full power into opponent it didn't move and I fit out of bounds" / "like the actual anime"): ANIME SMASH -
+		// a strong, square first hit on a Zoogi sends the rival flying along the hit line and the attacker stops dead (no flying off after it).
+		static const bool bNoSmash = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoAnimeSmash"));
+		AZoogiBall* VB = Cast<AZoogiBall>(Other);
+		if (!bNoSmash && VB && !VB->bOut && S > 0.5f && !IsRoyaleMatch())
+		{
+			FVector Dir = VB->BallLocation() - Shooter->BallLocation(); Dir.Z = 0.f; Dir = Dir.GetSafeNormal();
+			const FVector SV = Shooter->GetBallVelocity();
+			const FVector In = FVector(SV.X, SV.Y, 0.f).GetSafeNormal();
+			const float Align = In.IsNearlyZero() ? 1.f : FMath::Clamp(FVector::DotProduct(In, Dir), 0.f, 1.f);
+			if (!Dir.IsNearlyZero() && Align > 0.35f)
+			{
+				const float Out = FMath::Max(VB->GetBallVelocity().Size2D(), ShotSpeed * (0.75f + 0.3f * S) * Align);
+				VB->SetPlanarVelocity(Dir * Out, 90.f * S);
+				VB->LastHitPlayer = Shooter->PlayerIndex;
+				Shooter->SetPlanarVelocity(FVector(SV.X, SV.Y, 0.f) * FMath::Lerp(0.45f, 0.2f, S));
+				UE_LOG(LogZoogi, Log, TEXT("ANIME SMASH P%d -> P%d: power %.2f, align %.2f, rival out %.0f cm/s, attacker braked"), Shooter->PlayerIndex + 1, VB->PlayerIndex + 1, S, Align, Out);
+			}
+		}
 	}
 	if (Phase == EZoogiPhase::Rolling && Shooter && Other) ApplyInfuseImpact(Shooter, Other);
 	if (Phase != EZoogiPhase::Rolling || !Shooter || !Other || !bPowerUsed) return;
@@ -574,6 +633,8 @@ bool AZoogiGameMode::ClassicSuperpowerReady() const
 	if (ZoogiShowtime::Armed(this, B->PlayerIndex)) return true; // b142: the armed Awaken
 	if (UZoogiFunSys* Fun = UZoogiFunSys::Get(this)) if (Fun->UltimateReady(this, B->PlayerIndex)) return true; // build 25: ultimate ready
 	if (UZoogiWolfPackSys* WP = UZoogiWolfPackSys::Get(this)) if (WP->HumanPackOut()) return true; // Nov 1: recall / charge the pack
+	if (ZoogiSignature::On() && Phase == EZoogiPhase::Aiming && ZoogiP5Cmd::Ch9HasSkills(const_cast<AZoogiGameMode*>(this))) return true; // b400 Chapter 9 skill list
+	if (ZoogiSignature::On()) return ZoogiSignature::Ready(this, B); // b332 (Evan): the SUPERPOWER button is the power - red when ready
 	if (WolfPackOnly()) return CanUsePower(); // Oct 28: the button is Wolf Pack only (classic / 2v2)
 	if (AwakenChargeOn() && B->Artifact && Phase == EZoogiPhase::Aiming && !bStandbyAwaken && (Stage == EZoogiStage::Awaken || IsAimStep()) && CardsAwakenReady(B->PlayerIndex)) return true;
 	return CanUsePower();
@@ -585,6 +646,8 @@ bool AZoogiGameMode::ClassicSuperpower()
 	if (!B || B->bCPU || bRoyaleMode) return false;
 	if (ZoogiShowtime::FireArmed(this)) return true; // b142: SHOWTIME armed the Awaken -> SUPERPOWER fires it
 	if (UZoogiWolfPackSys* WP = UZoogiWolfPackSys::Get(this)) if (WP->HumanPackOut()) { WP->OnPowerTap(); return true; } // Nov 1: tap again = RECALL
+	if (ZoogiSignature::On() && ZoogiP5Cmd::Ch9Superpower(this)) return true; // b400 Chapter 9: the skill list
+	if (ZoogiSignature::On()) return ZoogiSignature::Use(this, const_cast<AZoogiBall*>(B), TEXT("human superpower")); // b332: the baller's power
 	if (WolfPackOnly())
 	{
 		// Oct 28 (Evan): Wolf Pack (Wolfgang clones) is the only power in classic and 2v2 - tap it while your shot rolls
@@ -636,7 +699,8 @@ bool AZoogiGameMode::WolfPackOnly() const
 
 void AZoogiGameMode::ApplyWolfPackOnly(AZoogiBall* B)
 {
-	if (!B || !WolfPackOnly()) return;
+	if (B && ZoogiSignature::On()) { ZoogiSignature::ApplyDef(B); return; } // b330: the baller's own power name (Dark = Shadow Clones)
+	if (!B || !WolfPackOnly() || ZoogiSignature::On()) return; // b327: every Zoogi keeps its own superpower
 	B->Def.PowerKind = EZoogiPower::WolfPack;
 	B->Def.Ability = TEXT("Wolf Pack");
 	B->Def.AbilityDesc = TEXT("While rolling, send three Wolfgang clones that chase the nearest orbs or rivals");

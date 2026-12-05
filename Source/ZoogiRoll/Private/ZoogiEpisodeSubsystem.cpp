@@ -1,4 +1,5 @@
 #include "ZoogiEpisodeSubsystem.h"
+#include "ZoogiDrill.h" // b379
 #include "ZoogiEpisodeCalloutWidget.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiBall.h"
@@ -184,6 +185,7 @@ void UZoogiEpisodeSubsystem::BeginAction(AZoogiBall* Ball)
 	AZoogiGameMode* G = GM();
 	UWorld* W = GetWorld();
 	if (!G || !W) return;
+	if (ZoogiDrill::IsProp(Ball)) { if (bActive) FinalizeAction(TEXT("next_shot")); return; } // b379: the boulder's roll is no player shot - no trick-shot callouts
 	if (bActive) FinalizeAction(TEXT("next_shot"));
 	Truth = FZoogiGameplayTruthRecord();
 	Plan = FZoogiCinematicPlan();

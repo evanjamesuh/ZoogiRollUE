@@ -1,28 +1,27 @@
-# Nov 11 (Claude): Evan "Clear space" - measure what is big under C:\dev and C:\Games (no deleting here)
-import os, shutil
+import os, time
+out = r'C:\dev\ios\sizes.txt'
 def size(p):
     t = 0
-    for r, ds, fs in os.walk(p):
+    for r, ds, fs in os.walk(p, onerror=lambda e: None):
         for f in fs:
-            try: t += os.path.getsize(os.path.join(r, f))
-            except Exception: pass
+            try: t += os.lstat(os.path.join(r, f)).st_size
+            except OSError: pass
     return t
-out = []
-du = shutil.disk_usage('C:\\'); out.append('C: free %.1f GB of %.1f GB' % (du.free / 1e9, du.total / 1e9))
-rows = []
-for base in (r'C:\dev', r'C:\Games'):
-    if not os.path.isdir(base): continue
-    for n in os.listdir(base):
-        p = os.path.join(base, n)
-        if os.path.isdir(p): rows.append((size(p), p))
-        else:
-            try: rows.append((os.path.getsize(p), p))
-            except Exception: pass
-P5 = r'C:\dev\ZoogiRollUnreal-p5style'
-for sub in ('Saved\\Cooked', 'Saved\\StagedBuilds', 'Saved\\Logs', 'Intermediate', 'DerivedDataCache', 'Binaries', 'Content'):
-    p = os.path.join(P5, sub); rows.append((size(p), p + '  [inside p5style]'))
-for d in os.listdir(os.path.join(P5, 'Saved', 'Cooked')) if os.path.isdir(os.path.join(P5, 'Saved', 'Cooked')) else []:
-    p = os.path.join(P5, 'Saved', 'Cooked', d); rows.append((size(p), p + '  [cooked]'))
-rows.sort(reverse=True)
-for s, p in rows[:60]: out.append('%8.1f GB  %s' % (s / 1e9, p))
-open(r'C:\dev\ios\sizes.txt', 'w').write('\n'.join(out))
+roots = [r'C:\dev', r'C:\Users\skybi', r'C:\Users\skybi\AppData\Local', r'C:\Users\skybi\Videos', r'C:\Users\skybi\Downloads', r'C:\dev\ZoogiRollUnreal-p5style', r'C:\dev\proofs', r'C:\dev\ZoogiRollUnreal-p5style\Saved']
+with open(out, 'w') as f:
+    f.write('START %s\n' % time.strftime('%H:%M:%S')); f.flush()
+    for R in roots:
+        try: names = os.listdir(R)
+        except OSError: continue
+        res = []
+        for n in names:
+            p = os.path.join(R, n)
+            if os.path.islink(p): continue
+            try: s = size(p) if os.path.isdir(p) else os.path.getsize(p)
+            except OSError: continue
+            res.append((s, p))
+        res.sort(reverse=True)
+        for s, p in res[:25]:
+            if s > 300 * 2**20: f.write('%7.1f GB  %s\n' % (s / 2**30, p))
+        f.write('--\n'); f.flush()
+    f.write('DONE %s\n' % time.strftime('%H:%M:%S'))

@@ -136,6 +136,10 @@ FString FZoogiFrontProfileData::ToJsonString() const
 	J->SetNumberField(TEXT("pack_xp"), PackXP);
 	J->SetStringField(TEXT("pack_skin"), EquippedPackSkin.IsNone() ? FString() : EquippedPackSkin.ToString());
 	J->SetStringField(TEXT("weapon"), EquippedWeapon.IsNone() ? FString() : EquippedWeapon.ToString());
+	J->SetStringField(TEXT("guard_skill"), GuardSkill.IsNone() ? FString() : GuardSkill.ToString()); // b338
+	J->SetStringField(TEXT("wall_skill"), WallSkill.IsNone() ? FString() : WallSkill.ToString()); // b409
+	J->SetNumberField(TEXT("radio_track"), RadioTrack); // b412
+	J->SetStringField(TEXT("duel_skill"), DuelSkill.IsNone() ? FString() : DuelSkill.ToString()); // b360
 	{ TSharedRef<FJsonObject> It = MakeShared<FJsonObject>(); for (const TPair<FName, int32>& Kv : ItemCounts) It->SetNumberField(Kv.Key.ToString(), Kv.Value); J->SetObjectField(TEXT("items"), It); } // b137
 	J->SetArrayField(TEXT("sel_weapons"), ZFNames(SelWeapons));
 	J->SetBoolField(TEXT("items_seeded"), bItemsSeeded);
@@ -265,6 +269,10 @@ bool FZoogiFrontProfileData::FromJsonString(const FString& S, FString& OutError)
 	N.PackXP = FMath::Max(0, ZFInt(J, TEXT("pack_xp")));
 	{ FString Ps; J->TryGetStringField(TEXT("pack_skin"), Ps); N.EquippedPackSkin = Ps.IsEmpty() ? NAME_None : FName(*Ps); }
 	{ FString Wp; J->TryGetStringField(TEXT("weapon"), Wp); N.EquippedWeapon = Wp.IsEmpty() ? NAME_None : FName(*Wp); }
+	{ FString Gs; J->TryGetStringField(TEXT("guard_skill"), Gs); N.GuardSkill = Gs.IsEmpty() ? NAME_None : FName(*Gs); } // b338
+	{ FString Ws; J->TryGetStringField(TEXT("wall_skill"), Ws); N.WallSkill = Ws.IsEmpty() ? NAME_None : FName(*Ws); } // b409
+	N.RadioTrack = FMath::Clamp(ZFInt(J, TEXT("radio_track")), 0, 3); // b412
+	{ FString Ds; J->TryGetStringField(TEXT("duel_skill"), Ds); N.DuelSkill = Ds.IsEmpty() ? NAME_None : FName(*Ds); } // b360
 	{	// b137: the item collection
 		const TSharedPtr<FJsonObject>* It = nullptr;
 		if (J->TryGetObjectField(TEXT("items"), It) && It && It->IsValid()) for (const TPair<FString, TSharedPtr<FJsonValue>>& Kv : (*It)->Values) if (Kv.Value.IsValid()) N.ItemCounts.Add(FName(*Kv.Key), FMath::Max(0, (int32)Kv.Value->AsNumber()));
@@ -809,7 +817,7 @@ TArray<FZoogiFrontReward> UZoogiFrontProfileSubsystem::RollChest(FName Type, FRa
 		Got.FindOrAdd(Id) += 1;
 	}
 	{	// b228 (Evan: "items have counters" / "chests drop items"): wooden 1, royal 2, epic 3 items (+1 each, carry up to 5; a full one pays 25 gold)
-		static const TCHAR* Its[] = { TEXT("gatling"), TEXT("grenade"), TEXT("sword"), TEXT("staff"), TEXT("disc"), TEXT("apple") };
+		static const TCHAR* Its[] = { TEXT("gatling"), TEXT("grenade"), TEXT("sword"), TEXT("staff"), TEXT("disc"), TEXT("apple"), TEXT("bounce_pad"), TEXT("decoy") }; // b338
 		const int32 Ni = Type == FName(TEXT("epic")) ? 3 : Type == FName(TEXT("royal")) ? 2 : 1;
 		TMap<FName, int32> GotI; int32 Full = 0;
 		if (!D.bItemsSeeded)
@@ -835,7 +843,7 @@ TArray<FZoogiFrontReward> UZoogiFrontProfileSubsystem::RollChest(FName Type, FRa
 		IsCardOwned(NAME_None); // make sure the starters exist
 		const float Chance = Type == FName(TEXT("epic")) ? 1.f : Type == FName(TEXT("royal")) ? 0.7f : 0.35f;
 		TArray<FName> Locked;
-		for (const FZoogiCardDef& Cd : CardDefs()) if (!D.EarnedSkills.Contains(Cd.Id) && Cd.Id != FName(TEXT("bank_strike")) && Cd.Id != FName(TEXT("orb_relay")) && Cd.Id != FName(TEXT("recovery_roll")) && Cd.Id != FName(TEXT("fire_meteors"))) Locked.Add(Cd.Id);
+		for (const FZoogiCardDef& Cd : CardDefs()) if (!D.EarnedSkills.Contains(Cd.Id)) Locked.Add(Cd.Id); // b322: every skill can drop
 		if (Locked.Num() && R.FRand() < Chance)
 		{
 			const FName New = Locked[R.RandRange(0, Locked.Num() - 1)];

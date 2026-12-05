@@ -21,4 +21,6 @@ namespace ZoogiBanter
 	/** Draws the running lines (slot 0 / 1 under each other, starting below a callout bubble when one shows). */
 	ZOOGIROLL_API void Draw(AZoogiGameMode* G, UCanvas* C, float Wd, float Ht, float U, bool bTopTaken);
 	ZOOGIROLL_API void Reset();
+	/** b435: a scripted story line (comic pop-up) after Delay seconds */
+	ZOOGIROLL_API void Script(const FString& Name, const FString& Text, const FLinearColor& Col, float Delay, float Life = 3.f);
 }

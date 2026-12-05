@@ -93,7 +93,7 @@ namespace ZoogiRoyaleMix
 		}
 	}
 
-	bool Enabled() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRoyaleOld")); return !bOld && ZoogiShooter::Kind() == 0; } // b234: no classic rounds in a SHOOTER match
+	bool Enabled() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRoyaleOld")); return !bOld && ZoogiShooter::Kind() == 0 && !ZoogiBrawl::On(); } // b304: a story BRAWL round 2 is the pure real-time brawl // b234: no classic rounds in a SHOOTER match
 	bool Active() { return M.bOn; }
 	bool ActionRound() { return M.bOn && M.bAction; }
 	float ActionSeconds() { return ActionSecondsI(); }

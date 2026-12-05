@@ -7,6 +7,12 @@
 // stingers / impacts (Dialogue.csv); the place's own arena theme plays under the scenes and its battle stem under the VS screen.
 
 #include "ZoogiStory.h"
+#include "ZoogiDrill.h" // b373
+#include "ZoogiMapCritters.h" // b390
+#include "UObject/UObjectIterator.h" // b373 diag
+#include "Camera/PlayerCameraManager.h"
+#include "Components/PrimitiveComponent.h"
+#include "ZoogiFrontProfile.h" // b360
 #include "ZoogiGameMode.h"
 #include "ZoogiMusicSubsystem.h"
 #include "ZoogiProgression.h"
@@ -34,13 +40,13 @@ namespace ZoogiStoryData
 	struct FSpot { FString Chapter, Id, Label, Sub, Scene, Mission; EZoogiArena Env = EZoogiArena::Meadow; bool bUnder = false; }; // b178e: env=Underrealm
 	struct FMission
 	{
-		FString Id, Title, Mode, Tier, WinScene, LoseWho, LoseLine, Reward; bool bUnder = false; // b178e
+		FString Id, Title, Mode, Tier, WinScene, LoseWho, LoseLine, Reward, Skill, Goal, Critter; /* b390 */ TArray<FString> Skills; /* b378: skill = a+b+c - every power this stop allows */ int32 Stage = -1; bool bUnder = false; // b292: Stage = ZoogiUnlocks stage for this stop (0 aim only .. 4 everything), -1 = normal // b178e; b289: Skill = the card the stop teaches (put in your hand every turn)
 		TArray<FString> Players;
 		TArray<bool> CPU;
 		EZoogiArena Env = EZoogiArena::Meadow;
 		int32 Rounds = 3;
 	};
-	struct FLine { FString Who, Text, Fx, Sfx; };
+	struct FLine { FString Who, Text, Fx, Sfx, Face; }; // b396: Face = an expression (Faces/story_<who>_<face>.png)
 	struct FDB
 	{
 		TArray<FChapter> Chapters;
@@ -98,6 +104,8 @@ namespace ZoogiStoryData
 			FChapter C;
 			C.Id = X.FindRef(TEXT("id")); C.Ep = X.FindRef(TEXT("ep")); C.Title = X.FindRef(TEXT("title")); C.Sub = X.FindRef(TEXT("subtitle"));
 			C.Element = X.FindRef(TEXT("element")); C.Bg = X.FindRef(TEXT("bg")); C.Hero = X.FindRef(TEXT("hero")); C.Film = X.FindRef(TEXT("film"));
+			static const bool bOldEps = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldEpisodes"));
+			if (!bOldEps && C.Id.StartsWith(TEXT("ep"))) continue; // b294 (Evan: "hide old episodes"): the anime chapters are the story; -ZoogiOldEpisodes brings them back
 			GDB.Chapters.Add(C);
 		}
 		R.Reset();
@@ -106,6 +114,7 @@ namespace ZoogiStoryData
 		{
 			FSpot S;
 			S.Chapter = X.FindRef(TEXT("chapter")); S.Id = X.FindRef(TEXT("id")); S.Label = X.FindRef(TEXT("label")); S.Sub = X.FindRef(TEXT("sub"));
+			if (!GDB.Chapters.ContainsByPredicate([&](const FChapter& Ch) { return Ch.Id == S.Chapter; })) continue; // b294: stops of hidden chapters
 			S.Env = ArenaOf(X.FindRef(TEXT("env"))); S.bUnder = X.FindRef(TEXT("env")).Equals(TEXT("Underrealm"), ESearchCase::IgnoreCase); S.Scene = X.FindRef(TEXT("scene")); S.Mission = X.FindRef(TEXT("mission"));
 			GDB.Spots.Add(S);
 		}
@@ -116,6 +125,11 @@ namespace ZoogiStoryData
 			FMission M;
 			M.Id = X.FindRef(TEXT("id")); M.Title = X.FindRef(TEXT("title")); M.Mode = X.FindRef(TEXT("mode")).ToLower(); M.Env = ArenaOf(X.FindRef(TEXT("env"))); M.bUnder = X.FindRef(TEXT("env")).Equals(TEXT("Underrealm"), ESearchCase::IgnoreCase);
 			M.Tier = X.FindRef(TEXT("tier")); M.Rounds = FMath::Clamp(FCString::Atoi(*X.FindRef(TEXT("rounds"))), 1, 30);
+			M.Skill = X.FindRef(TEXT("skill")).TrimStartAndEnd().ToLower(); // b289
+			M.Skill.ParseIntoArray(M.Skills, TEXT("+"), true); for (FString& Sk : M.Skills) Sk = Sk.TrimStartAndEnd(); M.Skill = M.Skills.Num() ? M.Skills[0] : FString(); // b378
+			M.Goal = X.FindRef(TEXT("goal")).TrimStartAndEnd(); // b293
+			M.Critter = X.FindRef(TEXT("critter")).TrimStartAndEnd().ToLower(); // b390
+			{ const FString St = X.FindRef(TEXT("stage")).TrimStartAndEnd(); M.Stage = St.IsEmpty() ? -1 : FMath::Clamp(FCString::Atoi(*St), 0, 4); } // b292
 			M.WinScene = X.FindRef(TEXT("win_scene")); M.LoseWho = X.FindRef(TEXT("lose_speaker")); M.LoseLine = X.FindRef(TEXT("lose_line")); M.Reward = X.FindRef(TEXT("reward"));
 			TArray<FString> P;
 			X.FindRef(TEXT("players")).ParseIntoArray(P, TEXT(","), true);
@@ -134,7 +148,7 @@ namespace ZoogiStoryData
 		for (const TMap<FString, FString>& X : R)
 		{
 			FLine L;
-			L.Who = X.FindRef(TEXT("who")).ToLower(); L.Text = X.FindRef(TEXT("line")); L.Fx = X.FindRef(TEXT("fx")).ToLower(); L.Sfx = X.FindRef(TEXT("sfx"));
+			L.Who = X.FindRef(TEXT("who")).ToLower(); L.Text = X.FindRef(TEXT("line")); L.Fx = X.FindRef(TEXT("fx")).ToLower(); L.Sfx = X.FindRef(TEXT("sfx")); L.Face = X.FindRef(TEXT("face")).ToLower().Replace(TEXT(" "), TEXT("_")).Replace(TEXT("/"), TEXT("_"));
 			GDB.Scenes.FindOrAdd(X.FindRef(TEXT("scene"))).Add(L);
 		}
 		UE_LOG(LogZoogi, Log, TEXT("STORY data: %d episodes, %d stops, %d missions, %d scenes"), GDB.Chapters.Num(), GDB.Spots.Num(), GDB.Missions.Num(), GDB.Scenes.Num());
@@ -183,7 +197,14 @@ namespace ZoogiStoryData
 	static FLinearColor WhoCol(const FString& Id) { const FWho* W = Who(Id); return W ? FLinearColor::FromSRGBColor(W->Col) : Accent(); }
 	/** Oct 30 (Evan's full renders): Data/MenuArt/Faces/story_<key>.png head shots (Frosti / Lumi / Vex / Hotstreak) first */
 	static UTexture2D* StoryArt(const FString& K) { if (UTexture2D* T = Portrait(TEXT("story_") + K)) return T; return Portrait(K); }
-	static UTexture2D* Face(const FString& Id) { const FWho* W = Who(Id); return StoryArt(W ? FString(W->Art) : Id); }
+	// b396 (Evan: "put these into the game ... the avi and story avi"): a speaker shows the expression of their latest line
+	static TMap<FString, FString> GFaceNow;
+	static UTexture2D* Face(const FString& Id)
+	{
+		const FWho* W = Who(Id); const FString Art = W ? FString(W->Art) : Id;
+		if (const FString* E = GFaceNow.Find(Id)) if (!E->IsEmpty()) if (UTexture2D* T = Portrait(TEXT("story_") + Art + TEXT("_") + *E)) return T;
+		return StoryArt(Art);
+	}
 	static FString WhoName(const FString& Id) { const FWho* W = Who(Id); return W ? FString(W->Name) : Id.ToUpper(); }
 
 	static FLinearColor ElemCol(const FString& E)
@@ -209,7 +230,7 @@ namespace ZoogiStorySave
 	static TSet<FString> GClear;
 	static bool bLoaded = false;
 	static bool Test() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryTest")); return b; }
-	static bool All() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryAll")); return b; }
+	static bool All() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryAll")) || !FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryLocked")); return b; } // b289 (Evan: "unlock all story for me for testing"): every chapter and stop open; -ZoogiStoryLocked = normal progression
 	static FString Path() { return FPaths::ProjectSavedDir() / TEXT("SaveGames") / FString(Test() ? TEXT("ZoogiStoryTest.txt") : TEXT("ZoogiStory.txt")); }
 	static void Load()
 	{
@@ -234,7 +255,7 @@ namespace ZoogiStorySave
 	static bool Cleared(int32 Si) { return ZoogiStoryData::GDB.Spots.IsValidIndex(Si) && GClear.Contains(ZoogiStoryData::GDB.Spots[Si].Id); }
 	static int32 Done(int32 Ci) { int32 N = 0; for (int32 s : ZoogiStoryData::ChapterSpots(Ci)) N += Cleared(s) ? 1 : 0; return N; }
 	static int32 Total(int32 Ci) { return ZoogiStoryData::ChapterSpots(Ci).Num(); }
-	static bool ChapterOpen(int32 Ci) { return Ci <= 0 || All() || (Total(Ci - 1) > 0 && Done(Ci - 1) >= Total(Ci - 1)); }
+	static bool ChapterOpen(int32 Ci) { const auto& Cs = ZoogiStoryData::GDB.Chapters; if (Cs.IsValidIndex(Ci) && Cs[Ci].Ep.StartsWith(TEXT("SEASON 2")) && (Ci == 0 || !Cs[Ci - 1].Ep.StartsWith(TEXT("SEASON 2")))) return true; /* b409: Season 2 starts open */ return Ci <= 0 || All() || (Total(Ci - 1) == 0 ? ChapterOpen(Ci - 1) : Done(Ci - 1) >= Total(Ci - 1)); } // b296: a film-only chapter passes through
 	static bool SpotOpen(int32 Si)
 	{
 		const int32 Ci = ZoogiStoryData::ChapterOfSpot(Si);
@@ -261,11 +282,13 @@ namespace ZoogiStoryDir
 		int32 Chapter = 0;
 		int32 Spot = -1;            // where Blue's token stands (index into GDB.Spots)
 		bool bPanel = false;        // MAP: arrived, the ROLL OUT panel is up
+		int32 HubSeason = 0;        // b356 (Evan: "consolidate season 1 chapters under one card and s2 under these cards"): 0 = the two season cards, 1 = Season 1's chapters
 		int32 GuidePick = -1;       // b67: the first stop's GUIDE toggle (-1 = default: ON until played once)
 		FString Mission, Scene, Place;
 		int32 Line = 0;
 		TFunction<void()> After;    // what plays when the scene ends
 		bool bWon = false, bOverPending = false, bChapterDone = false, bJustCleared = false;
+		int32 BrawlStage = 0; bool bBrawlR1Won = false; // b303: BRAWL round 1 (turns) -> round 2 (real time)
 		float MissionT = 0.f, Clock = 0.f, NextBattleShot = 3.f;
 		bool bTest = false, bTestFinished = false, bTestActed = false, bTestQuit = false, bTestFilmDone = false;
 		int32 TestRound = 0;
@@ -318,6 +341,8 @@ namespace ZoogiStoryDir
 	}
 	static void PlayMusic(EZoogiArena A, const TCHAR* Part)
 	{
+		static const bool bStoryMusic = FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryMusic"));
+		if (!bStoryMusic) { StopMusic(0.3f); return; } // b291 (Evan: "in story mode disable the music track so we can hear the anime audio")
 		const FZoogiArenaMusicDef* Def = ZoogiMusic::DefFor(A);
 		UWorld* Wd = GS.World.Get();
 		if (!Def || !Def->Slug || !Wd || ZoogiUtil::GetMusicVolume() <= 0.001f) return; // no theme for this place: keep what plays
@@ -335,6 +360,88 @@ namespace ZoogiStoryDir
 	}
 
 	static void Go(EScr S);
+	// ---- b435 (Evan Dec 4: "During this part of the story darken the light and show dark tornadoes ... for the background, not in the game
+	// but like you're selecting"): the Chapter 7 (THE MEADOW STORM) map screen - the arena behind it goes dark and stormy (dim purple-grey
+	// sun, low sky light, thick fog), three dark tornadoes twist on the horizon and a storm wind blows. Back to normal off the map.
+	// -ZoogiNoStormMap = off.
+	struct FStormMood
+	{
+		bool bOn = false; TWeakObjectPtr<AActor> Arena; float SunI = 0.f, SkyI = 0.f, FogD = 0.f; FLinearColor SunC = FLinearColor::White, FogC = FLinearColor::White;
+		TArray<TWeakObjectPtr<AActor>> Twisters; TArray<float> Spin, Phase, Orbit; float T = 0.f; TWeakObjectPtr<UAudioComponent> Wind; float Bolt = -1.f;
+	};
+	static FStormMood GStorm;
+	static bool StormChapter() { return GDB.Chapters.IsValidIndex(GS.Chapter) && GDB.Chapters[GS.Chapter].Id == TEXT("ch7"); }
+	static void StormMood(bool bWant, float Dt)
+	{
+		static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoStormMap"));
+		AZoogiGameMode* G = GM(); AZoogiArena* Ar = G ? G->Arena.Get() : nullptr;
+		if (bOff) bWant = false;
+		if (GStorm.bOn && (!bWant || GStorm.Arena.Get() != Ar))
+		{	// back to the normal light
+			if (AZoogiArena* Old = Cast<AZoogiArena>(GStorm.Arena.Get()))
+			{
+				if (Old->Sun) { Old->Sun->SetIntensity(GStorm.SunI); Old->Sun->SetLightColor(GStorm.SunC); }
+				if (Old->SkyLight) Old->SkyLight->SetIntensity(GStorm.SkyI);
+				if (Old->Fog) { Old->Fog->SetFogDensity(GStorm.FogD); Old->Fog->SetFogInscatteringColor(GStorm.FogC); }
+			}
+			for (const TWeakObjectPtr<AActor>& Tw : GStorm.Twisters) if (AActor* X = Tw.Get()) X->Destroy();
+			if (UAudioComponent* Wc = GStorm.Wind.Get()) Wc->FadeOut(0.8f, 0.f);
+			GStorm = FStormMood();
+			UE_LOG(LogZoogi, Log, TEXT("STORY storm map: off"));
+		}
+		if (!bWant || !Ar || !Ar->GetWorld()) return;
+		UWorld* W = Ar->GetWorld();
+		if (!GStorm.bOn)
+		{
+			GStorm.bOn = true; GStorm.Arena = Ar; GStorm.T = 0.f;
+			if (Ar->Sun) { GStorm.SunI = Ar->Sun->Intensity; GStorm.SunC = Ar->Sun->GetLightColor(); Ar->Sun->SetIntensity(GStorm.SunI * 0.22f); Ar->Sun->SetLightColor(FLinearColor(0.55f, 0.5f, 0.75f)); }
+			if (Ar->SkyLight) { GStorm.SkyI = Ar->SkyLight->Intensity; Ar->SkyLight->SetIntensity(GStorm.SkyI * 0.3f); }
+			if (Ar->Fog) { GStorm.FogD = Ar->Fog->FogDensity; GStorm.FogC = Ar->Fog->FogInscatteringLuminance; Ar->Fog->SetFogDensity(FMath::Max(GStorm.FogD * 3.f, 0.02f)); Ar->Fog->SetFogInscatteringColor(FLinearColor(0.08f, 0.07f, 0.12f)); }
+			UStaticMesh* Tm = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/VFX/KriptoFX/Effect11/Meshes/SM_Tornado.SM_Tornado"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			UMaterialInterface* Tmat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/VFX/KriptoFX/Effect11/Materials/MI_KFX_Effect11_StaticblendTornadomat.MI_KFX_Effect11_StaticblendTornadomat"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			const FVector C = Ar->GetActorLocation(); const float R = Ar->GetKnockoffRadius();
+			const float Yaw0 = [&]() { if (APlayerController* Pc = W->GetFirstPlayerController()) if (Pc->PlayerCameraManager) return (float)Pc->PlayerCameraManager->GetCameraRotation().Yaw; return 0.f; }();
+			for (int32 i = 0; i < 3 && Tm; ++i)
+			{	// on the horizon past the stands, in front of the map camera: dark, tall, slowly crossing
+				FActorSpawnParameters Sp; Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				AActor* A = W->SpawnActor<AActor>(AActor::StaticClass(), FTransform(C), Sp); if (!A) continue;
+				USceneComponent* Root = NewObject<USceneComponent>(A); Root->SetMobility(EComponentMobility::Movable); A->SetRootComponent(Root); Root->RegisterComponent();
+				const FBox Bx = Tm->GetBoundingBox(); const float Hm = FMath::Max(1.f, (float)Bx.GetSize().Z);
+				const float H = (2600.f + 700.f * i) / Hm; // b435b: 26-40 m tall, inside the map shot
+				for (int32 L = 0; L < 2; ++L)
+				{	// a dark core and a paler outer funnel, spinning against each other
+					UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(A); M->SetStaticMesh(Tm); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
+					M->SetupAttachment(Root); M->RegisterComponent();
+					M->SetRelativeScale3D(FVector(H * (L ? 1.25f : 0.9f), H * (L ? 1.25f : 0.9f), H)); M->SetRelativeLocation(FVector(0.f, 0.f, -(float)Bx.Min.Z * H));
+					if (L == 0) M->SetMaterial(0, ZoogiUtil::SurfaceMID(M, FLinearColor(0.035f, 0.03f, 0.05f), 0.9f, FLinearColor(0.25f, 0.1f, 0.45f), 0.25f)); // b435b: a solid dark funnel (the KFX material is additive - tinted dark it vanished, tinted light it read white)
+					else if (Tmat) { UMaterialInstanceDynamic* Md = UMaterialInstanceDynamic::Create(Tmat, M); Md->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.3f, 0.26f, 0.38f, 0.5f)); M->SetMaterial(0, Md); }
+				}
+				GStorm.Twisters.Add(A); GStorm.Spin.Add(140.f + 60.f * i); GStorm.Phase.Add(FMath::FRandRange(0.f, 6.f));
+				GStorm.Orbit.Add(Yaw0 + (i - 1) * 32.f); // spread across the view
+				A->Tags.Add(TEXT("StormTwister"));
+			}
+			if (USoundBase* Ws = LoadObject<USoundBase>(nullptr, TEXT("/Game/VFX/KriptoFX/Effect11/Audio/S_Tornado.S_Tornado"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+				if (UAudioComponent* Ac = UGameplayStatics::CreateSound2D(W, Ws, 0.45f * ZoogiUtil::GetSfxVolume(), 0.7f, 0.f, nullptr, true)) { Ac->bIsUISound = true; Ac->Play(); Ac->FadeIn(1.2f, 0.45f * ZoogiUtil::GetSfxVolume()); GStorm.Wind = Ac; }
+			UE_LOG(LogZoogi, Log, TEXT("STORY storm map: on (%d dark tornadoes, sun %.1f -> %.1f)"), GStorm.Twisters.Num(), GStorm.SunI, GStorm.SunI * 0.22f);
+		}
+		GStorm.T += Dt;
+		const FVector C = Ar->GetActorLocation(); const float R = Ar->GetKnockoffRadius();
+		FVector Fw(1.f, 0.f, 0.f);
+		if (APlayerController* Pc = W->GetFirstPlayerController()) if (Pc->PlayerCameraManager) { Fw = Pc->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D(); if (Fw.IsNearlyZero()) Fw = FVector(1.f, 0.f, 0.f); }
+		const FVector Rt = FVector::CrossProduct(FVector::UpVector, Fw).GetSafeNormal();
+		for (int32 i = 0; i < GStorm.Twisters.Num(); ++i) if (AActor* A = GStorm.Twisters[i].Get())
+		{	// b435b: just past the far rim of the arena, spread across the map shot (the map camera looks down at the court), wandering and spinning
+			const float Side = (i - 1) * R * 0.85f + 260.f * FMath::Sin(GStorm.T * 0.18f + GStorm.Phase[i]);
+			const FVector P = C + Fw * (R * 1.25f + 380.f * (i % 2) + 120.f * FMath::Cos(GStorm.T * 0.15f + GStorm.Phase[i])) + Rt * Side + FVector(0.f, 0.f, -150.f);
+			A->SetActorLocationAndRotation(P, FRotator(4.f * FMath::Sin(GStorm.T * 0.7f + GStorm.Phase[i]), GStorm.T * GStorm.Spin[i], 3.f * FMath::Cos(GStorm.T * 0.5f + i)));
+		}
+		// now and then the sky flickers (lightning inside the storm)
+		if (AZoogiArena* Ar2 = Cast<AZoogiArena>(GStorm.Arena.Get())) if (Ar2->SkyLight)
+		{
+			if (GStorm.Bolt < 0.f && FMath::FRand() < Dt * 0.25f) { GStorm.Bolt = 0.f; ZoogiUtil::PlaySfx(W, TEXT("Rumble"), 0.5f, 0.8f); }
+			if (GStorm.Bolt >= 0.f) { GStorm.Bolt += Dt; const float F = GStorm.Bolt < 0.08f || (GStorm.Bolt > 0.16f && GStorm.Bolt < 0.22f) ? 2.2f : 0.3f; Ar2->SkyLight->SetIntensity(GStorm.SkyI * F); if (GStorm.Bolt > 0.3f) { GStorm.Bolt = -1.f; Ar2->SkyLight->SetIntensity(GStorm.SkyI * 0.3f); } }
+		}
+	}
 	static void SetEnv(EZoogiArena A, bool bUnder = false)
 	{
 		AZoogiGameMode* G = GM();
@@ -365,7 +472,17 @@ namespace ZoogiStoryDir
 		bool bOn = false, bFull = false, bStarted = false;
 	};
 	static FFilm GFilm;
-	static FString FilmPath(const FString& Id) { return FPaths::ProjectContentDir() / TEXT("Anime/Movies") / (Id + TEXT(".mp4")); }
+	static FString FilmFile(const FString& Id) { return FPaths::ProjectContentDir() / TEXT("Anime/Movies") / (Id + TEXT(".mp4")); }
+	// b299: VOICE switch - <id>.mp4 = Japanese voices + English subtitles (default), <id>_EN.mp4 = English voices; a missing one falls back to the other
+	static FString VoicePath() { return FPaths::ProjectSavedDir() / TEXT("SaveGames") / TEXT("ZoogiStoryVoice.txt"); }
+	static bool& VoiceEN() { static bool b = [] { FString S; return FFileHelper::LoadFileToString(S, *VoicePath()) && S.TrimStartAndEnd() == TEXT("EN"); }(); return b; }
+	static void SetVoiceEN(bool bEN) { VoiceEN() = bEN; FFileHelper::SaveStringToFile(bEN ? TEXT("EN") : TEXT("JP"), *VoicePath()); UE_LOG(LogZoogi, Log, TEXT("STORY voice -> %s"), bEN ? TEXT("EN") : TEXT("JP")); }
+	static FString FilmPath(const FString& Id)
+	{
+		const FString Jp = FilmFile(Id), En = FilmFile(Id + TEXT("_EN"));
+		if (VoiceEN()) return FPaths::FileExists(En) ? En : Jp;
+		return FPaths::FileExists(Jp) ? Jp : En;
+	}
 	static bool FilmExists(const FString& Id) { return !Id.IsEmpty() && FPaths::FileExists(FilmPath(Id)); }
 	static void StopFilm()
 	{
@@ -405,6 +522,7 @@ namespace ZoogiStoryDir
 		if (!GFilm.Player->OpenSource(GFilm.Src.Get())) { StopFilm(); return false; }
 		GFilm.Id = Id; GFilm.bOn = true; GFilm.bFull = bFull; GFilm.T = 0.f; GFilm.bStarted = false;
 		StopMusic(0.3f);
+		if (UZoogiMusicSubsystem* Mu = UZoogiMusicSubsystem::Get(GS.World.Get())) { Mu->StopMenuTheme(0.3f); Mu->Stop(0.3f); } // b294: no music at all under a film (also after a battle)
 		UE_LOG(LogZoogi, Log, TEXT("STORY film: %s%s"), *Id, bFull ? TEXT(" (full episode)") : TEXT(""));
 		return true;
 	}
@@ -418,7 +536,7 @@ namespace ZoogiStoryDir
 		if (P->IsPlaying()) GFilm.bStarted = true;
 		if (!GFilm.bStarted) return GFilm.T > 8.f;
 		const FTimespan D = P->GetDuration();
-		return !P->IsReady() || (D > FTimespan::Zero() && P->GetTime() >= D - FTimespan::FromSeconds(0.15)) || GFilm.T > 900.f;
+		return !P->IsReady() || (D > FTimespan::Zero() && P->GetTime() >= D - FTimespan::FromSeconds(0.15)) || GFilm.T > 3600.f;
 	}
 
 	// flow (defined below the widget)
@@ -481,7 +599,7 @@ public:
 		TravelT = PanelT = DenyT = FlashT = ShakeT = LeftIn = RightIn = -10.f;
 		TravelFrom = TravelTo = DenySpot = -1;
 		bBlack = bRed = bCold = bCrack = false;
-		if (ZoogiStoryDir::GS.Scr == ZoogiStoryDir::EScr::Dialogue) { LeftWho.Reset(); RightWho.Reset(); StartLine(); }
+		if (ZoogiStoryDir::GS.Scr == ZoogiStoryDir::EScr::Dialogue) { LeftWho.Reset(); RightWho.Reset(); ZoogiStoryData::GFaceNow.Reset(); StartLine(); }
 	}
 	bool Cross(float X) const { return PrevT < X && T >= X; }
 
@@ -500,7 +618,7 @@ public:
 		bBlack = bRed = bCold = bCrack = false;
 		if (!L) return;
 		ZoogiAnimeCues::OnStoryLine(GS.World.Get(), GS.Scene, GS.Line); // b164: a director cue placed before this line
-		if (L->Who == TEXT("film") && ZoogiAnimeCues::StoryOwnsFilms()) { Shown = L->Text.Len(); return; } // b164: the director's cues replace the film rows
+		if (L->Who == TEXT("film") && ZoogiAnimeCues::StoryOwnsFilms() && !L->Text.StartsWith(TEXT("Story_C"))) { Shown = L->Text.Len(); return; } // b164: the director's cues replace the film rows (b289: not the anime chapter clips)
 		if (L->Who == TEXT("film")) { Shown = L->Text.Len(); StartFilm(L->Text, false); return; } // a missing part is skipped next tick
 		TArray<FString> Fx;
 		L->Fx.ParseIntoArray(Fx, TEXT(","), true);
@@ -517,6 +635,7 @@ public:
 		}
 		if (IsSpeaker(L->Who))
 		{
+			ZoogiStoryData::GFaceNow.Add(L->Who, L->Face); // b396
 			const ZoogiStoryData::FWho* W = ZoogiStoryData::Who(L->Who);
 			const bool bRight = W && W->bRight;
 			FString& Slot = bRight ? RightWho : LeftWho;
@@ -542,7 +661,7 @@ public:
 		if (!L) return;
 		if (ZoogiAnimeCues::Busy()) return; // b164: the story waits while a director cue plays
 		LineT += Dt;
-		if (L->Who == TEXT("film") && ZoogiAnimeCues::StoryOwnsFilms()) { Advance(); return; } // b164
+		if (L->Who == TEXT("film") && ZoogiAnimeCues::StoryOwnsFilms() && !L->Text.StartsWith(TEXT("Story_C"))) { Advance(); return; } // b164
 		if (L->Who == TEXT("film")) { if (!ZoogiStoryDir::GFilm.bOn || ZoogiStoryDir::TickFilm(Dt) || (bTest && LineT > 4.f)) Advance(); return; }
 		const int32 Len = L->Text.Len();
 		const float Cps = L->Who == TEXT("narrator") ? 34.f : 44.f;
@@ -579,9 +698,15 @@ public:
 		switch (GS.Scr)
 		{
 		case EScr::Hub:
-			if (Kind == 4) Back();
+			if (Kind == 11)
+			{	// b356: the season cards
+				if (Arg == 1) { GS.HubSeason = 1; T = 0.f; PrevT = 0.f; Sfx(TEXT("UiConfirm"), 0.9f); }
+				else { GS.HubSeason = 2; T = 0.f; PrevT = 0.f; Sfx(TEXT("UiConfirm"), 0.9f); } // b409 (Evan): Season 2's own chapter list - CH 1 VOYAGER (the anime) + CH 2 MOMENTUM
+			}
+			else if (Kind == 4) Back();
+			else if (Kind == 10) { ZoogiStoryDir::SetVoiceEN(!ZoogiStoryDir::VoiceEN()); Sfx(TEXT("Clack"), 0.9f, ZoogiStoryDir::VoiceEN() ? 1.2f : 0.9f); } // b299
 			else if (Kind == 8) { if (GDB.Chapters.IsValidIndex(Arg) && StartFilm(GDB.Chapters[Arg].Film, true)) Sfx(TEXT("UiConfirm"), 0.9f); }
-			else if (Kind == 1) PickChapter(Arg);
+			else if (Kind == 1) { if (ZoogiStorySave::Total(Arg) == 0 && GDB.Chapters.IsValidIndex(Arg)) { if (StartFilm(GDB.Chapters[Arg].Film, true)) Sfx(TEXT("UiConfirm"), 0.9f); } else PickChapter(Arg); } // b296: a film-only chapter plays its film
 			break;
 		case EScr::Card: GoMap(); break;
 		case EScr::Map:
@@ -617,6 +742,7 @@ public:
 		T += Step;
 		++Frame;
 		if (GFilm.bOn && GFilm.bFull) { if (TickFilm(Step)) StopFilm(); return; }
+		StormMood((GS.Scr == EScr::Map || GS.Scr == EScr::Card) && StormChapter(), Step); // b435
 		switch (GS.Scr)
 		{
 		case EScr::Hub:
@@ -816,33 +942,58 @@ public:
 			Text(Out, G, L + 5, Tl, F, C, -3.f, Wht);
 		}
 		L += 8;
-		const int32 N = GDB.Chapters.Num();
+		static const bool bNoSeasons = FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryNoSeasons"));
+		const bool bPicker = !bNoSeasons && ZoogiStoryDir::GS.HubSeason == 0;
+		auto IsS2 = [](const FChapter& Cx) { return Cx.Ep.StartsWith(TEXT("SEASON 2")); };
+		if (bPicker)
+		{	// b356: SEASON 1 AWAKEN (the chapters) and SEASON 2 VOYAGER - Evan's card art (Data/MenuArt/story_season1/2)
+			const float Ch = bPortrait ? 900.f : FMath::Min(DH - 300.f, 760.f);
+			for (int32 k = 0; k < 2; ++k)
+			{
+				UTexture2D* Img = Portrait(k == 0 ? TEXT("story_season1") : TEXT("story_season2"));
+				const float Ar = Img ? (float)Img->GetSizeX() / FMath::Max(1, Img->GetSizeY()) : 0.7f;
+				FVector2D Sz(Ch * Ar, Ch);
+				if (bPortrait) Sz *= FMath::Min(1.f, 470.f / FMath::Max(1.f, Sz.X));
+				FVector2D C = bPortrait ? FVector2D(540.f + (k ? 260.f : -260.f), DH * 0.55f) : FVector2D(DW * 0.5f + (k ? 1.f : -1.f) * (Sz.X * 0.5f + 60.f), DH * 0.6f);
+				const float In = EaseOutBack((T - 0.12f - 0.12f * k) / 0.32f);
+				C.Y += (1.f - In) * DH + 8.f * FMath::Sin(T * 2.f + k * 1.7f);
+				const float Ang = (k ? 3.f : -3.f) + 0.6f * FMath::Sin(T * 1.6f + k);
+				if (Img) Tex(Out, G, L + 2 * k, Img, C, Sz, Ang, Wht);
+				else { Box(Out, G, L + 2 * k, C, Sz, Ang, Acc); Text(Out, G, L + 2 * k + 1, k ? TEXT("SEASON 2") : TEXT("SEASON 1"), Font(0, 80.f), C, Ang, Wht); }
+				Hits.Add({ FBox2D(C - Sz * 0.5f, C + Sz * 0.5f), 11, k + 1 });
+			}
+		}
+		TArray<int32> Vis; // b356: the Season 1 chapters (Season 2 lives on its own card)
+		if (!bPicker) for (int32 i = 0; i < GDB.Chapters.Num(); ++i) if (bNoSeasons || (ZoogiStoryDir::GS.HubSeason == 2) == IsS2(GDB.Chapters[i])) Vis.Add(i); // b409: Season 2 has its own list
+		const int32 N = Vis.Num();
 		int32 Current = -1;
-		for (int32 i = 0; i < N; ++i) if (ZoogiStorySave::ChapterOpen(i) && ZoogiStorySave::Done(i) < ZoogiStorySave::Total(i)) { Current = i; break; }
+		for (int32 i : Vis) if (ZoogiStorySave::ChapterOpen(i) && ZoogiStorySave::Done(i) < ZoogiStorySave::Total(i)) { Current = i; break; }
 		static const float Tilts[] = { -4.f, 3.f, -3.f, 4.f };
-		for (int32 i = 0; i < N; ++i)
+		for (int32 j = 0; j < N; ++j)
 		{
+			const int32 i = Vis[j];
 			const FChapter& Ch = GDB.Chapters[i];
 			const FLinearColor Col = ElemCol(Ch.Element);
 			FVector2D C, Sz;
 			if (bPortrait)
 			{
-				const float CH = FMath::Min(640.f, (DH - 560.f) * 0.5f - 50.f);
-				Sz = FVector2D(450.f, CH);
-				C = FVector2D(540.f + ((i % 2) ? 245.f : -245.f), 420.f + CH * 0.5f + (i / 2) * (CH + 70.f));
+				const int32 Cols = N > 6 ? 3 : 2; // b296: 9 chapters = a 3 x 3 grid
+				const float CH = FMath::Min(640.f, (DH - 560.f) / FMath::Max(2, (N + Cols - 1) / Cols) - 50.f); // b289: 6 chapters = 3 rows in portrait
+				Sz = FVector2D(Cols == 3 ? 300.f : 450.f, CH);
+				C = FVector2D(540.f + (Cols == 3 ? ((j % 3) - 1) * 340.f : ((j % 2) ? 245.f : -245.f)), 420.f + CH * 0.5f + (j / Cols) * (CH + 70.f));
 			}
 			else
 			{
 				const float Sp = FMath::Min(430.f, (DW - 100.f) / FMath::Max(1, N));
 				Sz = FVector2D(Sp - 46.f, FMath::Min(640.f, (Sp - 46.f) * 1.65f));
-				C = FVector2D(DW * 0.5f + (i - (N - 1) * 0.5f) * Sp, DH * 0.6f);
+				C = FVector2D(DW * 0.5f + (j - (N - 1) * 0.5f) * Sp, DH * 0.6f);
 			}
 			const bool bOpen = ZoogiStorySave::ChapterOpen(i);
 			const int32 Done = ZoogiStorySave::Done(i), Tot = ZoogiStorySave::Total(i);
 			const bool bCur = i == Current;
-			const float In = EaseOutBack((T - 0.12f - 0.07f * i) / 0.32f);
+			const float In = EaseOutBack((T - 0.12f - 0.07f * j) / 0.32f);
 			C.Y += (1.f - In) * DH;
-			const float Ang = Tilts[i % 4] + (bCur ? 0.8f * FMath::Sin(T * 9.f) : 0.f);
+			const float Ang = Tilts[j % 4] + (bCur ? 0.8f * FMath::Sin(T * 9.f) : 0.f);
 			if (bCur) Sz *= 1.04f + 0.015f * FMath::Sin(T * 4.f);
 			Box(Out, G, L, C + FVector2D(18.f, 20.f), Sz + FVector2D(26.f, 26.f), Ang, Blk);
 			Box(Out, G, L + 1, C + FVector2D(-12.f, -10.f), Sz + FVector2D(26.f, 26.f), Ang, bOpen ? Col : FLinearColor(0.2f, 0.2f, 0.22f));
@@ -850,13 +1001,13 @@ public:
 			TexCover(Out, G, L + 3, Portrait(Ch.Bg), C, Sz, Ang, bOpen ? Wht : FLinearColor(0.18f, 0.18f, 0.2f));
 			Box(Out, G, L + 4, C + Rot(Ang, FVector2D(0.f, Sz.Y * 0.3f)), FVector2D(Sz.X, Sz.Y * 0.42f), Ang, FLinearColor(0.f, 0.f, 0.f, 0.55f));
 			// the episode's face
-			const float FS = Sz.X * 0.62f;
+			const float FS = FMath::Min(Sz.X * 0.62f, Sz.Y * 0.5f);
 			const FVector2D FC = C + Rot(Ang, FVector2D(0.f, -Sz.Y * 0.06f));
 			if (bOpen) FaceCard(Out, G, L + 5, ZoogiStoryData::StoryArt(Ch.Hero), FC, FS, Ang + 4.f, Col, 1.f, false);
 			else FaceCard(Out, G, L + 5, ZoogiStoryData::StoryArt(Ch.Hero), FC, FS, Ang + 4.f, FLinearColor(0.3f, 0.3f, 0.32f), 0.6f, true);
 			// tags
 			PTag(Out, G, L + 10, Ch.Ep, C + Rot(Ang, FVector2D(-Sz.X * 0.18f, -Sz.Y * 0.44f)), 30.f, Ang - 5.f, Blk, bOpen ? Col : Wht, bOpen ? Col : Blk);
-			const FSlateFontInfo TF = Font(0, FMath::Min(60.f, Sz.X * 0.16f));
+			const FSlateFontInfo TF = Font(0, FMath::Min(60.f, Sz.X * 0.15f));
 			const TArray<FString> TL = Wrap(Ch.Title, TF, Sz.X - 40.f);
 			for (int32 k = 0; k < TL.Num(); ++k)
 			{
@@ -894,12 +1045,12 @@ public:
 				Text(Out, G, L + 18, TEXT("GO!"), Font(3, 56.f * P, 3.f), GC, -12.f, Wht);
 			}
 			Hits.Add({ FBox2D(C - Sz * 0.5f, C + Sz * 0.5f), 1, i });
-			if (Tot > 0 && Done >= Tot && ZoogiStoryDir::FilmExists(Ch.Film) && T > 0.5f)
-			{	// the full, unchopped episode film: unlocked by clearing the episode
-				const FVector2D BC = C + Rot(Ang, FVector2D(0.f, Sz.Y * 0.5f + (bPortrait ? 40.f : 62.f)));
+			if (bOpen && ZoogiStoryDir::FilmExists(Ch.Film) && T > 0.5f && (Tot == 0 || Done >= Tot || ZoogiStorySave::All() || IsS2(Ch) /* b409: the Season 2 anime is always there */))
+			{	// b296 (Evan): the chapter's whole anime film, seamless - on every open card while testing, film-only chapters always
+				const FVector2D BC = C + Rot(Ang, FVector2D(0.f, Sz.Y * 0.5f + (bPortrait ? 4.f : 62.f)));
 				const float P = 1.f + 0.05f * FMath::Sin(T * 7.f);
-				const FString Lb = TEXT("WATCH FULL EPISODE");
-				const FSlateFontInfo F = Font(0, 30.f * P);
+				const FString Lb = TEXT("WATCH FILM");
+				const FSlateFontInfo F = Font(0, (bPortrait ? 26.f : 30.f) * P);
 				const FVector2D Ts = Measure(Lb, F) + FVector2D(40.f, 16.f);
 				Box(Out, G, L + 18, BC + FVector2D(7.f, 7.f), Ts, Ang - 3.f, Blk);
 				Box(Out, G, L + 19, BC, Ts, Ang - 3.f, Acc);
@@ -909,7 +1060,17 @@ public:
 		}
 		L += 20;
 		BackTag(Out, G, L);
-		return L + 4;
+		{	// b299: VOICE switch (Japanese voices + English subtitles / English voices)
+			const FString Vl = ZoogiStoryDir::VoiceEN() ? TEXT("VOICE: ENGLISH") : TEXT("VOICE: JAPANESE");
+			const FVector2D VC(bPortrait ? 300.f : 260.f, DH - (bPortrait ? 150.f : 100.f));
+			const FSlateFontInfo VF = Font(0, 40.f);
+			const FVector2D Vs = Measure(Vl, VF) + FVector2D(44.f, 22.f);
+			Box(Out, G, L + 4, VC + FVector2D(8.f, 8.f), Vs, -4.f, Accent());
+			Box(Out, G, L + 5, VC, Vs, -4.f, FLinearColor::Black);
+			Text(Out, G, L + 6, Vl, VF, VC, -4.f, FLinearColor::White);
+			Hits.Add({ FBox2D(VC - Vs * 0.6f, VC + Vs * 0.6f), 10, 0 });
+		}
+		return L + 8;
 	}
 
 	// ---- CARD: the episode title card
@@ -1271,6 +1432,18 @@ public:
 		using namespace ZoogiStoryDir;
 		const FMission* M = GDB.Missions.Find(GS.Mission);
 		if (!M) return L;
+		static const bool bOldVS = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldVS"));
+		if (!bOldVS) if (UTexture2D* Art = Portrait(TEXT("vs_") + GS.Mission))
+		{	// b415 (Evan: "Chap 4 episode 1&2 swap the traditional vs to the new"): a full-scene VS card (Data/MenuArt/vs_<mission>.jpg -
+			// title, tags, VS and TAP TO ROLL are in the art): it punches in from 112% with a white flash, then breathes
+			const FVector2D Isz(Art->GetSizeX(), Art->GetSizeY());
+			const float Cover = FMath::Min(DW / FMath::Max(1.f, Isz.X), DH / FMath::Max(1.f, Isz.Y)) * 1.0f; // fit the whole card (iPhones: edge to edge); black bars on other shapes (Fill kept for reference)
+			const float In = FMath::Clamp(T / 0.35f, 0.f, 1.f), Zm = 1.12f - 0.12f * (1.f - FMath::Square(1.f - In)) + 0.008f * FMath::Sin(T * 2.2f);
+			Box(Out, G, L, FVector2D(DW, DH) * 0.5f, FVector2D(DW, DH) + FVector2D(80.f, 80.f), 0.f, FLinearColor::Black);
+			Tex(Out, G, L + 1, Art, FVector2D(DW, DH) * 0.5f, Isz * Cover * Zm, 0.f, FLinearColor::White);
+			if (T < 0.45f) Box(Out, G, L + 2, FVector2D(DW, DH) * 0.5f, FVector2D(DW, DH) + FVector2D(80.f, 80.f), 0.f, FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(1.f - T / 0.45f, 0.f, 1.f) * 0.85f));
+			return L + 4;
+		}
 		const FLinearColor Acc = Accent(), Blk = FLinearColor::Black, Wht = FLinearColor::White;
 		const FLinearColor ACol = FLinearColor::FromSRGBColor(FColor(20, 120, 230)), BCol = FLinearColor::FromSRGBColor(FColor(200, 14, 40));
 		TArray<FString> TA, TB;
@@ -1517,6 +1690,8 @@ namespace ZoogiStoryDir
 	static void Back()
 	{
 		Sfx(TEXT("UiCancel"), 0.8f);
+		static const bool bNoSeasons = FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryNoSeasons"));
+		if (GS.Scr == EScr::Hub && GS.HubSeason >= 1 && !bNoSeasons) { GS.HubSeason = 0; if (GS.W.IsValid()) { GS.W->T = 0.f; GS.W->PrevT = 0.f; } return; } // b356: back to the season cards
 		if (GS.Scr == EScr::Map) Wipe(TEXT("BACK!"), Accent(), []() { GoHub(); });
 		else Wipe(TEXT("BACK!"), Accent(), []() { Close(); });
 	}
@@ -1612,6 +1787,7 @@ namespace ZoogiStoryDir
 	static void GoVS()
 	{
 		if (const FMission* M = GDB.Missions.Find(GS.Mission)) { SetEnv(M->Env, M->bUnder); PlayMusic(M->Env, TEXT("Battle")); }
+		GS.BrawlStage = 0; GS.bBrawlR1Won = false; // b303
 		Go(EScr::VS);
 	}
 	static void StartMission()
@@ -1621,9 +1797,19 @@ namespace ZoogiStoryDir
 		if (!G || !M) { Go(EScr::Map); return; }
 		static const bool bOldCombo = FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryOldCombo"));
 		const bool bTeams = M->Mode == TEXT("combo") && !bOldCombo; // b166: 2v2 story fights on the classic turn flow
-		const int32 ShK = M->Mode == TEXT("shooter1") ? 1 : M->Mode == TEXT("shooter2") ? 2 : M->Mode == TEXT("shooter3") ? 3 : 0; // b235: EPISODE 5 missions
+		const int32 ShK = M->Mode == TEXT("shooter1") ? 1 : M->Mode == TEXT("shooter2") ? 2 : M->Mode == TEXT("shooter3") ? 3 : M->Mode == TEXT("bosshunt") ? 4 : 0; // b235: EPISODE 5 missions; b306 BOSS HUNT
 		ZoogiShooter::SetKind(ShK);
-		const int32 Mode = (M->Mode == TEXT("combo") && bOldCombo) ? 1 : ((M->Mode == TEXT("royale") || ShK > 0) ? 2 : 0);
+		ZoogiCrash::Crumb(FString::Printf(TEXT("story stop %s (%s)"), *M->Id, *M->Mode)); // b410
+		ZoogiDrill::Arm(M->Mode.StartsWith(TEXT("drill_")) ? FName(*M->Mode.Mid(6)) : FName(NAME_None)); // b373: skill drills (drill_shield ...)
+		ZoogiMapCritters::Arm(M->Critter.IsEmpty() ? FName(NAME_None) : FName(*M->Critter)); // b390: the map's creatures
+		static const bool bBrawlRules = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBrawlRules")); // b326 (Evan: "go back to our original playstyle"): brawl stops play as plain Classic - no GUARD (9x mass), no IMPULSE, orbs back
+		const bool bBrawl = M->Mode == TEXT("brawl") && bBrawlRules; // b300: free-roam top-view stops, GUARD + IMPULSE (now only with -ZoogiBrawlRules)
+		const bool bFlourish = M->Mode == TEXT("flourish"); // b408: SEASON 2 stops - the Momentum Flourish (rounds x 150 minions to knock out)
+		ZoogiFlourish::Arm(bFlourish ? FMath::Max(1, M->Rounds) * 150 : 0);
+		ZoogiBrawl::SetOn(bBrawl || bFlourish);
+		static const bool bBrawlRT = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBrawlRealTime")); // b317 (Evan): the brawl is turn-based every round
+		if (!bBrawl || !bBrawlRT) GS.BrawlStage = 0; else if (GS.BrawlStage != 2) GS.BrawlStage = 1; // b303: round 1 = turns, round 2 = real time
+		const int32 Mode = (M->Mode == TEXT("combo") && bOldCombo) ? 1 : ((M->Mode == TEXT("royale") || ShK > 0 || GS.BrawlStage == 2 || bFlourish) ? 2 : 0);
 		if (G->Phase != EZoogiPhase::Menu) G->MenuAction(TEXT("Menu"), 0);
 		G->MenuAction(TEXT("Mode"), Mode);
 		G->bClassicTeams = bTeams;
@@ -1632,11 +1818,15 @@ namespace ZoogiStoryDir
 		for (int32 i = 0; i < N; ++i)
 		{
 			G->MenuPlayers[i].ZoogiIndex = RosterIndex(M->Players.IsValidIndex(i) ? M->Players[i] : FString(TEXT("darkzoogy")));
-			G->MenuPlayers[i].bCPU = (M->CPU.IsValidIndex(i) && M->CPU[i]) || (i == 0 && GS.bTest && Mode != 2);
+			G->MenuPlayers[i].bCPU = (M->CPU.IsValidIndex(i) && M->CPU[i]) || (i == 0 && GS.bTest && Mode != 2 && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryHuman"))); // b378 test: -ZoogiStoryHuman keeps P1 a person
 		}
 		G->MenuNumPlayers = N;
-		G->MenuRounds = (GS.bTest && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryNoFinish"))) ? 1 : M->Rounds;
+		G->MenuRounds = (GS.bTest && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryNoFinish"))) || GS.BrawlStage == 1 ? 1 : M->Rounds; // b303: BRAWL round 1 = one turn round
 		if (G->MenuArena != M->Env) G->MenuAction(TEXT("Arena"), (int32)M->Env);
+		if (ZoogiDrill::On() && !GS.bTest) G->MenuRounds = FMath::Max(G->MenuRounds, ZoogiDrill::Kind() == FName(TEXT("slash")) ? 14 /* b401: + the raid round */ : 6); // b373: a drill ends on its own goal (3 blocks) - 6 rounds of chances
+		if (ZoogiDrill::On() && GS.bTest && FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryNoFinish"))) G->MenuRounds = ZoogiDrill::Kind() == FName(TEXT("slash")) ? 14 : 6;
+		ZoogiCosmosBoss::SetStoryName((M->Mode == TEXT("raid") || M->Mode == TEXT("bosshunt")) /* b409 */ ? (M->Title.StartsWith(TEXT("THE ")) ? M->Title.Mid(4) : M->Title) : FString()); // b323: THE DUNE WYRM -> DUNE WYRM
+		if (M->Mode == TEXT("raid")) { ZoogiRaid::Arm(G); UE_LOG(LogZoogi, Log, TEXT("STORY mission %s: RAID armed (%d rounds)"), *M->Id, G->MenuRounds); } // b319 (Evan): the Heart Titan is a raid
 		StopMusic(0.3f);
 		DuckMenuMusic(false);
 		GS.MissionT = 0.f;
@@ -1644,15 +1834,39 @@ namespace ZoogiStoryDir
 		GS.bOverPending = false;
 		GS.bTestFinished = false;
 		ZoogiGuide::Arm(FirstStop() && GuideOn() && !GS.bTest); // b67: the guided first turn, if the player said YES
+		ZoogiGuide::ArmStory(M->Id, GS.bTest); // b384: the stop's story narration (Guide.csv)
 		Go(EScr::Mission);
 		UE_LOG(LogZoogi, Log, TEXT("STORY mission %s: %s, %d players on %s, tier %s, cards %s"), *M->Id, *M->Mode, N, *ZoogiUtil::ArenaName(M->Env), *M->Tier, G->CardsOn() ? TEXT("on") : TEXT("off (config)"));
 		G->MenuAction(TEXT("Start"), 0);
+		if (GS.BrawlStage == 2)
+		{	// b303: round 2 is real time; winning round 1 earned an extra life
+			if (GS.bBrawlR1Won && G->Royale.P.IsValidIndex(G->Royale.HumanIndex)) ++G->Royale.P[G->Royale.HumanIndex].Lives;
+			G->BigText = GS.bBrawlR1Won ? TEXT("ROUND 2: REAL TIME!\n+1 LIFE") : TEXT("ROUND 2: REAL TIME!");
+			UE_LOG(LogZoogi, Log, TEXT("STORY brawl round 2 (real time), round 1 %s"), GS.bBrawlR1Won ? TEXT("won: +1 life") : TEXT("lost"));
+		}
 	}
 	static void MissionOver(AZoogiGameMode* G)
 	{
 		if (GS.bOverPending) return;
+		if (GS.BrawlStage == 1)
+		{	// b303: the turn round is over - roll straight into the real-time round
+			GS.bOverPending = true;
+			GS.bBrawlR1Won = G->WinnerIndex == 0;
+			GS.BrawlStage = 2;
+			UE_LOG(LogZoogi, Log, TEXT("STORY brawl round 1 over (winner %d) -> round 2 real time"), G->WinnerIndex);
+			Wipe(TEXT("ROUND 2"), Accent(), []() { GS.bOverPending = false; StartMission(); });
+			return;
+		}
+		GS.BrawlStage = 0;
 		GS.bOverPending = true;
-		GS.bWon = G->bComboMode ? G->ComboWinner == 0 : G->bClassicTeams ? (G->WinnerIndex >= 0 && AZoogiGameMode::TeamOfIndex(G->WinnerIndex) == 0) : G->WinnerIndex == 0; // b166: story teams
+		ZoogiCosmosBoss::SetStoryName(FString()); // b323
+		ZoogiBrawl::SetOn(false); // b300: BRAWL rules only for that stop
+		ZoogiFlourish::Arm(0); // b408
+		const FMission* Mo = GDB.Missions.Find(GS.Mission);
+		const bool bRaidM = Mo && Mo->Mode == TEXT("raid") && ZoogiRaid::HasResult(); // b319: a story raid is won by clearing the raid
+		GS.bWon = ZoogiDrill::On() ? ZoogiDrill::Result() > 0 : bRaidM ? ZoogiRaid::Cleared() : G->bComboMode ? G->ComboWinner == 0 : G->bClassicTeams ? (G->WinnerIndex >= 0 && AZoogiGameMode::TeamOfIndex(G->WinnerIndex) == 0) : G->WinnerIndex == 0; // b166: story teams
+		ZoogiDrill::Arm(NAME_None); // b373: the drill rules end with the mission
+		ZoogiMapCritters::Arm(NAME_None); // b390
 		UE_LOG(LogZoogi, Log, TEXT("STORY mission %s over: %s (winner %d, combo winner %d)"), *GS.Mission, GS.bWon ? TEXT("CLEAR") : TEXT("FAILED"), G->WinnerIndex, G->ComboWinner);
 		Wipe(GS.bWon ? TEXT("FINISH!") : TEXT("GAME OVER"), GS.bWon ? Accent() : FLinearColor(0.5f, 0.f, 0.05f), []()
 		{
@@ -1764,7 +1978,7 @@ namespace ZoogiStoryDir
 					{
 						GS.Spot = s; GS.Chapter = ChapterOfSpot(s); GS.Mission = Want; GS.Place = GDB.Spots[s].Label;
 						UE_LOG(LogZoogi, Log, TEXT("STORY test: jumping into mission %s"), *Want);
-						StartMission();
+						if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryVS"))) { Go(EScr::VS); GS.bTestActed = false; } else StartMission(); // b415: -ZoogiStoryVS = its VS card first
 						break;
 					}
 					break;
@@ -1772,7 +1986,7 @@ namespace ZoogiStoryDir
 			}
 			if (!GS.bTestFilmDone && FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryFilm")))
 			{	// -ZoogiStoryFilm: the film player (picture + sound) for ~6 s before the run carries on
-				if (!GFilm.bOn) { if (W.T > 1.f && !StartFilm(TEXT("Story_EP1_P2"), true)) GS.bTestFilmDone = true; }
+				if (!GFilm.bOn) { FString FId = TEXT("Story_EP1_P2"); FParse::Value(FCommandLine::Get(), TEXT("ZoogiStoryFilmId="), FId); /* b364 */ if (W.T > 1.f && !StartFilm(FId, true)) GS.bTestFilmDone = true; }
 				else
 				{
 					if (W.Frame % 24 == 0) TestShot(FString::Printf(TEXT("story_film_%03d"), W.Frame));
@@ -1780,10 +1994,28 @@ namespace ZoogiStoryDir
 				}
 				break;
 			}
-			if (!GS.bTestActed && W.T > 1.7f) { GS.bTestActed = true; PickChapter(0); }
+			if (!GS.bTestActed && W.T > 1.7f) { GS.bTestActed = true; int32 Tc = 0; FParse::Value(FCommandLine::Get(), TEXT("ZoogiStoryTestChapter="), Tc); PickChapter(Tc); } // b373: -ZoogiStoryTestChapter=N
 			break;
 		case EScr::Map:
 			if (W.TravelT > 0.f && W.Frame % 3 == 0) TestShot(FString::Printf(TEXT("%s_travel_%03d"), *Pre, W.Frame));
+			if (W.Frame == 58 && FParse::Param(FCommandLine::Get(), TEXT("ZoogiMapNearDiag")))
+				if (APlayerController* Pc = G->GetWorld()->GetFirstPlayerController())
+					if (Pc->PlayerCameraManager)
+					{	// b373 diag: what big things sit near the map camera
+						const FVector Cl = Pc->PlayerCameraManager->GetCameraLocation(); const FRotator Cr = Pc->PlayerCameraManager->GetCameraRotation();
+						UE_LOG(LogZoogi, Log, TEXT("MAPDIAG cam (%.0f, %.0f, %.0f) rot (%.0f, %.0f) fov %.0f"), Cl.X, Cl.Y, Cl.Z, Cr.Pitch, Cr.Yaw, Pc->PlayerCameraManager->GetFOVAngle());
+						for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+						{
+							UPrimitiveComponent* Pm = *It;
+							if (!Pm || Pm->GetWorld() != G->GetWorld() || !Pm->IsVisible() || !Pm->IsRegistered()) continue;
+							const FBoxSphereBounds Bd = Pm->Bounds;
+							if (Bd.SphereRadius < 1500.f) continue;
+							const FVector D = Bd.Origin - Cl; const float Dist = D.Size();
+							if (Dist - Bd.SphereRadius > 6000.f) continue;
+							const float Fwd = FVector::DotProduct(D.GetSafeNormal(), Cr.Vector());
+							UE_LOG(LogZoogi, Log, TEXT("MAPDIAG near %s / %s (%s) r %.0f dist %.0f fwd %.2f ctr (%.0f, %.0f, %.0f)"), Pm->GetOwner() ? *Pm->GetOwner()->GetName() : TEXT("-"), *Pm->GetName(), *Pm->GetClass()->GetName(), Bd.SphereRadius, Dist, Fwd, Bd.Origin.X, Bd.Origin.Y, Bd.Origin.Z);
+						}
+					}
 			if (GS.TestRound >= 1)
 			{
 				if (W.Frame == 50) TestShot(Pre + TEXT("_end"));
@@ -1802,6 +2034,7 @@ namespace ZoogiStoryDir
 			if (W.Frame % 12 == 0) TestShot(FString::Printf(TEXT("%s_%s_%02d_%03d"), *Pre, *GS.Scene, GS.Line, W.Frame));
 			break;
 		case EScr::VS:
+			{ static FString VsShot; if (W.T > 1.2f && VsShot != GS.Mission) { VsShot = GS.Mission; TestShot(TEXT("vs_") + GS.Mission); } } // b415
 			if (!GS.bTestActed && W.T > 2.2f) { GS.bTestActed = true; W.StartMissionWipe(); }
 			break;
 		case EScr::Results:
@@ -1824,11 +2057,19 @@ namespace ZoogiStoryDir
 			else if (G->Phase == EZoogiPhase::Menu && GS.MissionT > 2.f && !GS.bOverPending)
 			{	// left the battle from the pause menu: back on the map
 				UE_LOG(LogZoogi, Log, TEXT("STORY mission abandoned -> map"));
+				ZoogiDrill::Arm(NAME_None); // b373
+				ZoogiMapCritters::Arm(NAME_None); // b390
+				GS.BrawlStage = 0; ZoogiBrawl::SetOn(false); // b303
 				GS.bPanel = false;
 				Go(EScr::Map);
 			}
 		}
-		else if (G->Phase == EZoogiPhase::Menu) DuckMenuMusic(GS.Music.IsValid()); // a place theme is playing: the menu loop steps aside
+		else if (G->Phase == EZoogiPhase::Menu)
+		{	// b432 (Evan: "Home Screen music should carry over to the menu"): the home theme keeps playing on the story menus (seasons, chapter cards,
+			// the map); it still stops for the anime (films, dialogue scenes, the VS card) so the voices are heard (b291 / b294)
+			if (ZoogiStory::QuietScreen()) { DuckMenuMusic(true); if (UZoogiMusicSubsystem* Mu = UZoogiMusicSubsystem::Get(G)) { Mu->StopMenuTheme(0.4f); Mu->Stop(0.4f); } }
+			else if (UZoogiMusicSubsystem* Mu = UZoogiMusicSubsystem::Get(G)) Mu->PlayMenuTheme();
+		} // // b294: the menu THEME (music subsystem) was still playing under the anime // b291: no music anywhere in story mode (was: duck only under a place theme), so the anime clips' audio is clear
 		TickTest(Dt);
 		return true;
 	}
@@ -1838,6 +2079,16 @@ namespace ZoogiStoryDir
 namespace ZoogiStory
 {
 	using namespace ZoogiStoryDir;
+	void TestSeason(int32 Season) { ZoogiStoryDir::GS.HubSeason = Season; if (ZoogiStoryDir::GS.W.IsValid()) { ZoogiStoryDir::GS.W->T = 0.f; ZoogiStoryDir::GS.W->PrevT = 0.f; } }
+	static FString GOpenChapter; // b412
+	void SetOpenChapter(const FString& Id) { GOpenChapter = Id; }
+	void ChapterProgress(const FString& Id, int32& OutDone, int32& OutTotal, bool& bOutOpen)
+	{
+		OutDone = OutTotal = 0; bOutOpen = false;
+		ZoogiStoryData::Load(); ZoogiStorySave::Load();
+		for (int32 c = 0; c < ZoogiStoryData::GDB.Chapters.Num(); ++c)
+			if (ZoogiStoryData::GDB.Chapters[c].Id == Id) { OutDone = ZoogiStorySave::Done(c); OutTotal = ZoogiStorySave::Total(c); bOutOpen = ZoogiStorySave::ChapterOpen(c); return; }
+	}
 	void Open(UWorld* World)
 	{
 		UGameViewportClient* VC = World ? World->GetGameViewport() : nullptr;
@@ -1855,10 +2106,101 @@ namespace ZoogiStory
 		GS.Tick = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickDir));
 		Sfx(TEXT("UiConfirm"), 0.9f);
 		Go(EScr::Hub);
+		if (!GOpenChapter.IsEmpty())
+		{	// b412: the home EVENT card's GO! - straight into the chapter
+			const FString Want = GOpenChapter; GOpenChapter.Reset();
+			for (int32 c = 0; c < GDB.Chapters.Num(); ++c)
+				if (GDB.Chapters[c].Id == Want) { GS.HubSeason = GDB.Chapters[c].Ep.StartsWith(TEXT("SEASON 2")) ? 2 : 1; PickChapter(c); UE_LOG(LogZoogi, Log, TEXT("STORY open at chapter %s"), *Want); break; }
+		}
 		UE_LOG(LogZoogi, Log, TEXT("STORY opened (%d stops cleared)"), ZoogiStorySave::GClear.Num());
 	}
 	bool IsOpen() { return GS.Scr != EScr::None; }
+	bool QuietScreen() { return GS.Scr != EScr::None && (GFilm.bOn || GS.Scr == EScr::Dialogue || GS.Scr == EScr::VS || GS.Scr == EScr::Mission || GS.Scr == EScr::Results); } // b432
 	bool InMission() { return GS.Scr == EScr::Mission || GS.Scr == EScr::Results; }
+	bool DuelStop() { return InMission() && GS.Mission == TEXT("c1_m4"); }
+	int32 DuelCrescentState(const UObject* Ctx)
+	{	// b360 (Evan: "Crescent slash ... only appears during a duel"): the DUEL slot; Chapter 1 stop 4 (c1_m4) teaches it
+		if (InMission() && GS.Mission == TEXT("c1_m4")) return 2;
+		if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiCrescentTest"))) return 2;
+		const UZoogiFrontProfileSubsystem* P = Ctx ? UZoogiFrontProfileSubsystem::Get(Ctx) : nullptr;
+		ZoogiStorySave::Load();
+		const bool bHave = ZoogiStorySave::GClear.Contains(TEXT("ch1_d")) || (P && P->IsCardOwned(FName(TEXT("crescent_slash"))));
+		if (!bHave) return 0;
+		return (P && P->Data().DuelSkill == FName(TEXT("off"))) ? 1 : 2;
+	}
+	bool BeforeReaction() { return (GS.Scr == EScr::Mission || GS.Scr == EScr::Results) && GS.Mission == TEXT("c1_m1"); }
+	static bool GSkillListMode = false, GSkillListFree = false;
+	void SetSkillListMode(bool bOn, bool bFree) { if (GSkillListMode != bOn || GSkillListFree != bFree) UE_LOG(LogZoogi, Log, TEXT("STORY skill list mode %d (free %d)"), bOn ? 1 : 0, bFree ? 1 : 0); GSkillListMode = bOn; GSkillListFree = bOn && bFree; }
+	bool Chapter9Cleared()
+	{
+		static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiCh9Cleared"));
+		if (bTest) return true;
+		ZoogiStoryData::Load(); ZoogiStorySave::Load();
+		for (int32 c = 0; c < ZoogiStoryData::GDB.Chapters.Num(); ++c) if (ZoogiStoryData::GDB.Chapters[c].Id == TEXT("ch9")) { const int32 T = ZoogiStorySave::Total(c); return T > 0 && ZoogiStorySave::Done(c) >= T; }
+		return false;
+	}
+	bool SkillListOn()
+	{
+		if (InChapter9()) return true;
+		static const bool bTestMode = FParse::Param(FCommandLine::Get(), TEXT("ZoogiSkillListMode")), bTestFree = FParse::Param(FCommandLine::Get(), TEXT("ZoogiSkillListFree"));
+		if (MissionStage() < 0 && (GSkillListFree || bTestFree)) return true; // b406 (Evan): Multiplayer + Party modes have it from the start
+		return MissionStage() < 0 && (GSkillListMode || bTestMode) && Chapter9Cleared();
+	}
+	bool InChapter9() { return GS.Scr == EScr::Mission && GS.Mission.StartsWith(TEXT("c9_")); } // b400
+	bool InFirstStop() { return GS.Scr == EScr::Mission && GS.Mission == TEXT("c1_m1"); } // b404
+	bool InChapter1() { return (GS.Scr == EScr::Mission || GS.Scr == EScr::Results) && GS.Mission.StartsWith(TEXT("c1_")); }
+	int32 MissionStage()
+	{	// b292: what this story stop has unlocked so far (menu buttons appear chapter by chapter)
+		if (GS.Scr != EScr::Mission && GS.Scr != EScr::Results) return -1;
+		const ZoogiStoryData::FMission* M = ZoogiStoryData::GDB.Missions.Find(GS.Mission);
+		return M ? M->Stage : -1;
+	}
+	bool SkillUnlocked(FName Id)
+	{	// b292: a skill is open in a story battle once its stop (this one or an earlier one, in story order) teaches it
+		if (MissionStage() < 0) return true; // old episodes / not in a story battle: no limit
+		const FString K = Id.ToString().ToLower();
+		for (const ZoogiStoryData::FSpot& Sp : ZoogiStoryData::GDB.Spots)
+		{
+			const ZoogiStoryData::FMission* M = ZoogiStoryData::GDB.Missions.Find(Sp.Mission);
+			if (M && M->Skills.Contains(K)) return true;
+			if (Sp.Mission == GS.Mission) break;
+		}
+		return false;
+	}
+	FString MissionGoal()
+	{	// b293: what this stop trains (Missions.csv goal) - shown in place of the TURN CHALLENGE card
+		if (GS.Scr != EScr::Mission) return FString();
+		const ZoogiStoryData::FMission* M = ZoogiStoryData::GDB.Missions.Find(GS.Mission);
+		return M ? M->Goal : FString();
+	}
+	bool SkillOffered(FName Id)
+	{	// b293: a skill stop lists only its own skill; other stops (titans) list every skill taught so far
+		if (MissionStage() < 0) return true;
+		if (InChapter9()) return true; // b400 (Evan): Chapter 9 brings back the skill list - everything is taught by now
+		const ZoogiStoryData::FMission* M = ZoogiStoryData::GDB.Missions.Find(GS.Mission);
+		// b378 (Evan: "only that specific power or superpowers ... can work"): a stop allows exactly the powers its anime scene uses
+		// (Missions.csv skill = a+b+c); a stop with none allows none
+		return M && M->Skills.Contains(Id.ToString().ToLower());
+	}
+	FString MissionId() { return GS.Scr == EScr::Mission ? FString(GS.Mission) : FString(); } // b422
+	FName MissionSkill()
+	{	// b289: the skill this story stop teaches, while its battle is on
+		if (GS.Scr != EScr::Mission) return NAME_None;
+		const ZoogiStoryData::FMission* M = ZoogiStoryData::GDB.Missions.Find(GS.Mission);
+		return (M && !M->Skill.IsEmpty()) ? FName(*M->Skill) : NAME_None;
+	}
+	void MissionSkills(TArray<FName>& Out)
+	{
+		Out.Reset();
+		if (GS.Scr != EScr::Mission) return;
+		if (const ZoogiStoryData::FMission* M = ZoogiStoryData::GDB.Missions.Find(GS.Mission)) for (const FString& Sk : M->Skills) Out.Add(FName(*Sk));
+	}
+	bool BossStop()
+	{	// b378: the map titan only shows up (and attacks) at the stops whose anime scene has it
+		const ZoogiStoryData::FMission* M = (GS.Scr == EScr::Mission || GS.Scr == EScr::Results) ? ZoogiStoryData::GDB.Missions.Find(GS.Mission) : nullptr;
+		return M && (M->Mode == TEXT("raid") || M->Mode == TEXT("bosshunt"));
+	}
+	bool ShowtimeOpen() { return GS.Mission == TEXT("c9_m2") || GS.Mission == TEXT("c9_m3"); } // b378: SHOWTIME is taught in Chapter 9
 	bool BlocksHud(const AZoogiGameMode* G)
 	{
 		if (GS.Scr == EScr::None) return false;

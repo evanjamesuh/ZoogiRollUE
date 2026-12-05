@@ -1,5 +1,6 @@
 // b238: the round award banner (option 1, hanging stadium banner) - see ZoogiAwardBanner.h
 #include "ZoogiAwardBanner.h"
+#include "ZoogiDrill.h" // b379
 #include "ZoogiWallCine.h" // b239
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
@@ -62,7 +63,7 @@ namespace ZoogiAwardBanner
 		int32 BestKO = -1, BestSc = -1;
 		for (int32 i = 0; i < G->Balls.Num() && i < 8; ++i)
 		{
-			const AZoogiBall* B = G->Balls[i]; if (!B) continue;
+			const AZoogiBall* B = G->Balls[i]; if (!B || ZoogiDrill::IsProp(B)) continue; // b379: props win no awards
 			const int32 dK = B->KnockOuts - S.KO0[i], dS = B->Score - S.Sc0[i];
 			if (dK > 0 && (BestKO < 0 || dK > G->Balls[BestKO]->KnockOuts - S.KO0[BestKO] || (dK == G->Balls[BestKO]->KnockOuts - S.KO0[BestKO] && dS > G->Balls[BestKO]->Score - S.Sc0[BestKO]))) BestKO = i;
 			if (dS > 0 && (BestSc < 0 || dS > G->Balls[BestSc]->Score - S.Sc0[BestSc])) BestSc = i;

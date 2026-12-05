@@ -1,5 +1,6 @@
 // Nov 2 b66: see ZoogiGuide.h
 #include "ZoogiGuide.h"
+#include "Framework/Application/SlateApplication.h" // b377 test
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiBall.h"
@@ -17,6 +18,8 @@
 #include "ZoogiSkills.h"
 #include "ZoogiOrb.h"
 #include "ZoogiP5Style.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 void ZoogiFunCanvasText(UCanvas* C, const FString& S, float X, float Y, float Px, const FLinearColor& Col, int32 Align, int32 Which);
 void ZoogiFunCanvasQuad(UCanvas* C, const FVector2D& Ctr, float Len, float Hgt, float AngDeg, float Skew, const FLinearColor& Col);
@@ -50,10 +53,125 @@ namespace ZoogiGuide
 		float Hold2(int32 V) { switch (V) { case G2Intro: return 4.5f; case G2BoltTalk: return 5.f; case G2BoltSee: return 3.5f; case G2WallTalk: return 5.f; case G2WallSee: return 3.f; case G2BlockTalk: return 5.5f; case G2ShotTalk: return 3.5f; default: return 0.f; } }
 	}
 
+	static bool GGuideHeld = false; // b377: a press that advanced the guide stays the guide's until it lifts
+
+	namespace
+	{	// ---- b384 story narration (Evan: "the chapter 1 episode 1 guide - narrator text, tap next - for each episode, but it goes with the story")
+		// Data/Story/Guide.csv: mission|who|head|line - shown box by box on your first aim in that stop; a tap goes to the next box.
+		struct FSgLine { FString Who, Head, Line; };
+		TArray<FSgLine> SgLines; int32 SgIdx = -1; bool bSgArmed = false, bSgTest = false; double SgAt = 0.0;
+		bool SgOn() { return SgIdx >= 0 && SgIdx < SgLines.Num(); }
+		FString SgName(const FString& W)
+		{
+			if (W == TEXT("orin")) return TEXT("MASTER ORIN");
+			if (W == TEXT("luma")) return TEXT("LUMI");
+			if (W == TEXT("blue")) return TEXT("BLUE");
+			if (W == TEXT("narrator")) return TEXT("NARRATOR");
+			return W.ToUpper();
+		}
+	}
+	void ArmStory(const FString& MissionId, bool bTest)
+	{
+		SgLines.Reset(); SgIdx = -1; bSgArmed = false; bSgTest = bTest;
+		if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoStoryGuide"))) return;
+		if (bTest && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiStoryGuideTest"))) return;
+		FString Txt;
+		if (!FFileHelper::LoadFileToString(Txt, *(FPaths::ProjectContentDir() / TEXT("Data/Story/Guide.csv")))) { UE_LOG(LogZoogi, Warning, TEXT("STORY GUIDE: no Guide.csv")); return; }
+		TArray<FString> Rows; Txt.ParseIntoArrayLines(Rows, false);
+		bool bHead = true;
+		for (FString Rw : Rows)
+		{
+			Rw.TrimStartAndEndInline();
+			if (Rw.IsEmpty() || Rw.StartsWith(TEXT("#"))) continue;
+			if (bHead) { bHead = false; continue; }
+			TArray<FString> Cs; Rw.ParseIntoArray(Cs, TEXT("|"), false);
+			if (Cs.Num() < 4) continue;
+			for (FString& Cc : Cs) Cc.TrimStartAndEndInline();
+			if (Cs[0] != MissionId) continue;
+			SgLines.Add({ Cs[1].ToLower(), Cs[2], Cs[3] });
+		}
+		bSgArmed = SgLines.Num() > 0;
+		UE_LOG(LogZoogi, Log, TEXT("STORY GUIDE %s: %d boxes"), *MissionId, SgLines.Num());
+	}
+	static void TickSg(AZoogiGameMode* G)
+	{
+		if (!bSgArmed && !SgOn()) return;
+		if (G->Phase == EZoogiPhase::Menu || G->Phase == EZoogiPhase::GameOver) { SgIdx = -1; bSgArmed = false; return; }
+		if (bSgArmed)
+		{
+			AZoogiBall* Ag = G->GetActiveBall();
+			if (Ag && (!Ag->bCPU || bSgTest) && G->Phase == EZoogiPhase::Aiming) { bSgArmed = false; SgIdx = 0; SgAt = Now(); UE_LOG(LogZoogi, Log, TEXT("STORY GUIDE box 1/%d"), SgLines.Num()); }
+			return;
+		}
+		static bool bSgWasDown = false;
+		bool bDn = false;
+		if (APlayerController* Pc = G->GetWorld() ? G->GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			float Tx = 0.f, Ty = 0.f; bool bT = false;
+			Pc->GetInputTouchState(ETouchIndex::Touch1, Tx, Ty, bT);
+			bDn = bT || Pc->IsInputKeyDown(EKeys::LeftMouseButton) || Pc->IsInputKeyDown(EKeys::SpaceBar) || Pc->IsInputKeyDown(EKeys::Enter);
+		}
+		const bool bTp = bDn && !bSgWasDown; bSgWasDown = bDn;
+		if (bTp) GGuideHeld = true;
+		const float Ts = (float)(Now() - SgAt);
+		static const bool bSgAuto = FParse::Param(FCommandLine::Get(), TEXT("ZoogiAuto")) || FParse::Param(FCommandLine::Get(), TEXT("ZoogiGuideAuto"));
+		if ((bSgTest || bSgAuto) ? Ts > 3.f : (Ts > 0.5f && bTp))
+		{
+			++SgIdx; SgAt = Now();
+			if (!SgOn()) { SgIdx = -1; UE_LOG(LogZoogi, Log, TEXT("STORY GUIDE done")); }
+			else UE_LOG(LogZoogi, Log, TEXT("STORY GUIDE box %d/%d"), SgIdx + 1, SgLines.Num());
+		}
+	}
+	static void DrawSg(UCanvas* C)
+	{
+		if (!SgOn()) return;
+		const FSgLine& Ln = SgLines[SgIdx];
+		const float Wd = C->ClipX, Ht = C->ClipY, U = FMath::Min(Wd, Ht) / 1080.f;
+		const bool bPort = Ht > Wd;
+		const float Ts = (float)(Now() - SgAt), In = FMath::Clamp(Ts / 0.2f, 0.f, 1.f);
+		const float M = 16.f * U, BoxH = (bPort ? 360.f : 260.f) * U, BoxY = Ht - BoxH - M - (bPort ? 30.f * U : 10.f * U);
+		const float ImgH = BoxH * (bPort ? 1.4f : 1.3f), ImgW = ImgH;
+		auto Rect = [&](float X, float Y, float W, float H, const FLinearColor& Cc) { FCanvasTileItem It(FVector2D(X, Y), FVector2D(W, H), Cc); It.BlendMode = SE_BLEND_Translucent; C->DrawItem(It); };
+		const FLinearColor Acc = Ln.Who == TEXT("narrator") ? FLinearColor(1.f, 0.82f, 0.25f, 1.f) : FLinearColor(0.47f, 0.78f, 1.f, 1.f);
+		Rect(M - 4.f * U, BoxY - 4.f * U, Wd - 2.f * M + 8.f * U, BoxH + 8.f * U, FLinearColor(Acc.R, Acc.G, Acc.B, 0.95f * In));
+		Rect(M, BoxY, Wd - 2.f * M, BoxH, FLinearColor(0.012f, 0.01f, 0.035f, 0.94f * In));
+		UTexture2D* Face = Ln.Who == TEXT("narrator") ? nullptr : ZoogiP5::Portrait(TEXT("story_") + Ln.Who);
+		if (!Face && Ln.Who != TEXT("narrator")) Face = ZoogiP5::Portrait(Ln.Who);
+		float TX = M + 40.f * U;
+		if (Face)
+		{
+			const float Bob = 5.f * U * FMath::Sin((float)Now() * 2.2f);
+			FCanvasTileItem Im(FVector2D(M - 20.f * U, BoxY + BoxH - ImgH + Bob), Face->GetResource(), FVector2D(ImgW, ImgH), FLinearColor(1.f, 1.f, 1.f, In)); Im.BlendMode = SE_BLEND_Translucent; C->DrawItem(Im);
+			TX = M - 20.f * U + ImgW + 18.f * U; // b384: the story portraits fill their square - text starts past it
+		}
+		const float TW = Wd - M - 24.f * U - TX;
+		const FString Nm = SgName(Ln.Who);
+		Rect(TX - 6.f * U, BoxY - 30.f * U, FMath::Max(260.f * U, ZoogiFunCanvasMeasure(Nm, 34.f * U, 0).X + 40.f * U), 48.f * U, FLinearColor(Acc.R * 0.5f, Acc.G * 0.75f, Acc.B, In));
+		ZoogiFunCanvasText(C, Nm, TX + 8.f * U, BoxY - 6.f * U, 34.f * U, FLinearColor::White, 0, 0);
+		ZoogiFunCanvasText(C, Ln.Head, TX, BoxY + 42.f * U, (bPort ? 34.f : 36.f) * U, FLinearColor(1.f, 0.84f, 0.f, In), 0, 0);
+		ZoogiFunCanvasText(C, FString::Printf(TEXT("%d / %d"), SgIdx + 1, SgLines.Num()), TX + TW, BoxY + 42.f * U, 26.f * U, FLinearColor(1.f, 1.f, 1.f, 0.6f * In), 2, 0);
+		const float Px = 30.f * U;
+		TArray<FString> Ws; Ln.Line.ParseIntoArray(Ws, TEXT(" "));
+		TArray<FString> Out; FString Cur;
+		for (const FString& Wq : Ws)
+		{
+			const FString Try = Cur.IsEmpty() ? Wq : Cur + TEXT(" ") + Wq;
+			if (ZoogiFunCanvasMeasure(Try, Px, 1).X > TW && !Cur.IsEmpty()) { Out.Add(Cur); Cur = Wq; } else Cur = Try;
+		}
+		if (!Cur.IsEmpty()) Out.Add(Cur);
+		for (int32 k = 0; k < Out.Num() && k < 5; ++k) ZoogiFunCanvasText(C, Out[k], TX, BoxY + (92.f + k * 40.f) * U, Px, FLinearColor(1.f, 1.f, 1.f, In), 0, 1);
+		if (Ts > 0.5f)
+		{
+			const float Bl = 0.55f + 0.45f * FMath::Sin((float)Now() * 5.f);
+			ZoogiFunCanvasText(C, SgIdx + 1 >= SgLines.Num() ? TEXT("TAP TO PLAY  >") : TEXT("TAP TO CONTINUE  >"), TX + TW, BoxY + BoxH - 40.f * U, 30.f * U, FLinearColor(Acc.R, Acc.G, Acc.B, Bl), 2, 0);
+		}
+	}
+
 	bool DoneBefore() { return GuideAlreadyDone(); }
 	void Arm(bool bOn) { bChecked = true; bWanted = bOn; Step = Off; GuideTurn = -1; UE_LOG(LogZoogi, Log, TEXT("GUIDE %s for the next match"), bOn ? TEXT("armed") : TEXT("off")); }
-	bool Active() { return OldGuide() ? (Step > Off && Step < Done) : (S2 > G2Off && S2 < G2Done); }
-	bool HideMenus() { return OldGuide() ? Step == Aim : (S2 > G2Off && S2 < G2ShotDo); }
+	bool Active() { return SgOn() || (OldGuide() ? (Step > Off && Step < Done) : (S2 > G2Off && S2 < G2Done)); }
+	bool HideMenus() { return SgOn() || (OldGuide() ? Step == Aim : (S2 > G2Off && S2 < G2ShotDo)); }
+	bool BlocksField() { return GGuideHeld || SgOn() || (!OldGuide() && S2 > G2Off && S2 < G2ShotDo); }
 	bool WantSlow() { return OldGuide() && Step == Rolling && Now() < SlowUntil; }
 
 	static void Tick2(AZoogiGameMode* G)
@@ -82,6 +200,22 @@ namespace ZoogiGuide
 		// b176d (Evan: "should not auto switch to the next ... game waits until screen is tapped"): a story step stays up until a tap;
 		// capture runs (-ZoogiAuto / -ZoogiGuideAuto) keep the timed steps
 		static const bool bAutoAdv = (FParse::Param(FCommandLine::Get(), TEXT("ZoogiAuto")) || FParse::Param(FCommandLine::Get(), TEXT("ZoogiGuideAuto"))) && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiGuideTap"));
+		{	// b377 test: real Slate clicks in the middle of the field while the guide talks (must only advance the guide)
+			static const bool bClk = FParse::Param(FCommandLine::Get(), TEXT("ZoogiGuideClickTest"));
+			static double NextClk = 0.0; static int32 ClkPhase = 0;
+			if (bClk && FSlateApplication::IsInitialized() && S2 > G2Off && S2 < G2ShotDo && Now() >= NextClk)
+			{
+				FSlateApplication& Sa = FSlateApplication::Get();
+				TSharedPtr<SWindow> Win = Sa.GetActiveTopLevelWindow();
+				if (Win.IsValid())
+				{
+					const FVector2D C = Win->GetPositionInScreen() + Win->GetSizeInScreen() * FVector2D(0.5f, 0.55f);
+					const TSet<FKey> NoKeys;
+					if (ClkPhase == 0) { Sa.ProcessMouseButtonDownEvent(Win->GetNativeWindow(), FPointerEvent(0, C, C, NoKeys, EKeys::LeftMouseButton, 0.f, FModifierKeysState())); ClkPhase = 1; NextClk = Now() + 0.15; }
+					else { Sa.ProcessMouseButtonUpEvent(FPointerEvent(0, C, C, NoKeys, EKeys::LeftMouseButton, 0.f, FModifierKeysState())); ClkPhase = 0; NextClk = Now() + 1.4; UE_LOG(LogZoogi, Log, TEXT("GUIDE2 test: field click at step %d"), S2); }
+				}
+			}
+		}
 		bool bTap = false;
 		{
 			static bool bWasDown = false;
@@ -93,6 +227,8 @@ namespace ZoogiGuide
 				bDown = bT || PC->IsInputKeyDown(EKeys::LeftMouseButton) || PC->IsInputKeyDown(EKeys::SpaceBar) || PC->IsInputKeyDown(EKeys::Enter);
 			}
 			bTap = bDown && !bWasDown; bWasDown = bDown;
+			if (bTap && S2 > G2Off && S2 < G2ShotDo) GGuideHeld = true;
+			if (!bDown) GGuideHeld = false;
 		}
 		auto Ready = [&]() { return bAutoAdv ? T > Hold2(S2) : (T > 0.5f && bTap); };
 		switch (S2)
@@ -192,6 +328,8 @@ namespace ZoogiGuide
 	void Tick(AZoogiGameMode* G, float RealDt)
 	{
 		if (!G) return;
+		TickSg(G); // b384
+		if (GGuideHeld && S2 <= G2Off) { APlayerController* Pq = G->GetWorld() ? G->GetWorld()->GetFirstPlayerController() : nullptr; float Qx = 0.f, Qy = 0.f; bool bQ = false; if (Pq) Pq->GetInputTouchState(ETouchIndex::Touch1, Qx, Qy, bQ); if (!Pq || !(bQ || Pq->IsInputKeyDown(EKeys::LeftMouseButton) || Pq->IsInputKeyDown(EKeys::SpaceBar) || Pq->IsInputKeyDown(EKeys::Enter))) GGuideHeld = false; }
 		if (!OldGuide()) { Tick2(G); return; } // b172e
 		if (G->Phase == EZoogiPhase::Menu || G->bRoyaleMode || G->bComboMode || G->bSoloTraining) { if (Step != Done) Step = Off; GuideTurn = -1; return; }
 		AZoogiBall* A = G->GetActiveBall();
@@ -222,6 +360,7 @@ namespace ZoogiGuide
 	void Draw(AZoogiGameMode* G, UCanvas* C, APlayerController* PC)
 	{
 		if (!Active() || !G || !C) return;
+		if (SgOn()) { DrawSg(C); return; } // b384
 		if (!OldGuide()) { Draw2(G, C); return; } // b172e
 		const float Wd = C->ClipX, Ht = C->ClipY, U = FMath::Min(Wd, Ht) / 1080.f;
 		const float T = (float)(Now() - StepAt);

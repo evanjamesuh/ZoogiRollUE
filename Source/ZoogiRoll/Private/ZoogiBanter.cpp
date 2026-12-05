@@ -1,5 +1,6 @@
 // Nov 2 b67: see ZoogiBanter.h
 #include "ZoogiBanter.h"
+#include "ZoogiDrill.h" // b375
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiBall.h"
@@ -15,7 +16,7 @@ namespace ZoogiBanter
 {
 	namespace
 	{
-		struct FLine { int32 Speaker = -1; FString Name, Text; float Delay = 0.f, Age = 0.f, Life = 2.6f; };
+		struct FLine { int32 Speaker = -1; FString Name, Text; float Delay = 0.f, Age = 0.f, Life = 2.6f; bool bCol = false; FLinearColor Col = FLinearColor::White; }; // b435: bCol = a scripted line
 		TArray<FLine> Lines;
 		double LastExchange = -100.0;
 		bool Off() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoBanter")); return b; }
@@ -53,6 +54,12 @@ namespace ZoogiBanter
 	}
 
 	bool Busy() { return Lines.Num() > 0; }
+	void Script(const FString& Name, const FString& Text, const FLinearColor& Col, float Delay, float Life)
+	{	// b435: a story line (comic pop-up) - queued with its own delay, shown whatever else is talking
+		FLine L; L.Name = Name; L.Text = Text; L.bCol = true; L.Col = Col; L.Delay = Delay; L.Life = Life;
+		Lines.Add(L);
+		UE_LOG(LogZoogi, Log, TEXT("BANTER (story) %s: %s"), *Name, *Text);
+	}
 	void Reset() { Lines.Reset(); LastExchange = -100.0; }
 
 	int32 RandomRival(AZoogiGameMode* G, int32 Player)
@@ -66,7 +73,9 @@ namespace ZoogiBanter
 	void Say(AZoogiGameMode* G, int32 Speaker, int32 About, EKind Kind)
 	{
 		if (Off() || !G || !G->Balls.IsValidIndex(Speaker) || !G->Balls[Speaker] || Lines.Num() >= 2) return;
+		if (ZoogiDrill::IsProp(G->Balls[Speaker])) return; // b375: posts and the boulder don't talk
 		FLine L; L.Speaker = Speaker; L.Name = NameOf(G, Speaker); L.Text = Pick(Kind, NameOf(G, About));
+		if (G->Balls.IsValidIndex(About) && ZoogiDrill::IsProp(G->Balls[About])) L.Text = ZoogiDrill::PropLine(G->Balls[About]);
 		Lines.Add(L);
 		UE_LOG(LogZoogi, Log, TEXT("BANTER %s: %s"), *L.Name, *L.Text);
 	}
@@ -79,6 +88,14 @@ namespace ZoogiBanter
 		LastExchange = Now();
 		FLine La; La.Speaker = A; La.Name = NameOf(G, A); La.Text = Pick(KindA, NameOf(G, B));
 		FLine Lb; Lb.Speaker = B; Lb.Name = NameOf(G, B); Lb.Text = Pick(KindB, NameOf(G, A)); Lb.Delay = 1.7f;
+		const bool bPa = ZoogiDrill::IsProp(G->Balls[A]), bPb = ZoogiDrill::IsProp(G->Balls[B]);
+		if (bPa || bPb)
+		{	// b375 (Evan: "custom interaction for the different looking players"): only the Zoogi speaks, about the post / boulder
+			FLine One = bPb ? La : Lb; One.Delay = 0.f; One.Text = ZoogiDrill::PropLine(G->Balls[bPb ? B : A]);
+			Lines.Add(One);
+			UE_LOG(LogZoogi, Log, TEXT("BANTER %s: %s"), *One.Name, *One.Text);
+			return;
+		}
 		Lines.Add(La); Lines.Add(Lb);
 		UE_LOG(LogZoogi, Log, TEXT("BANTER %s: %s  /  %s: %s"), *La.Name, *La.Text, *Lb.Name, *Lb.Text);
 	}
@@ -95,8 +112,9 @@ namespace ZoogiBanter
 		int32 Slot = bTopTaken ? 1 : 0;
 		for (const FLine& L : Lines)
 		{
-			if (L.Delay > 0.f) { ++Slot; continue; }
-			ZoogiFunCanvasBubble(C, Wd, Ht, U, ZoogiP5::Portrait(L.Name), L.Name.ToUpper(), L.Text, ZoogiUtil::PlayerColor(L.Speaker), L.Age, L.Life, Slot);
+			if (L.Delay > 0.f) { if (!L.bCol) ++Slot; continue; } // b435: a queued story line keeps no slot
+			ZoogiFunCanvasBubble(C, Wd, Ht, U, ZoogiP5::Portrait(L.Name.StartsWith(TEXT("Dark ")) ? L.Name.Mid(5) : L.Name), L.Name.ToUpper(), L.Text, L.bCol ? L.Col : ZoogiUtil::PlayerColor(L.Speaker), L.Age, L.Life, Slot);
+			if (Slot >= 1) break; // two on screen at most
 			++Slot;
 		}
 	}

@@ -25,6 +25,10 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "ZoogiCPUSim.h" // b288
+#include "ZoogiUnlocks.h" // b289
+#include "ZoogiStory.h" // b289
+#include "ZoogiSignature.h" // b327
 
 void UZoogiCardSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -126,14 +130,28 @@ void UZoogiCardSubsystem::EnsureMatch(AZoogiGameMode* G)
 			else LogS += FString::Printf(TEXT(" saved deck not legal (%s): default deck;"), *DeckErr);
 		}
 	}
+	static const bool bAnyHand = FParse::Param(FCommandLine::Get(), TEXT("ZoogiAnyHand")); // b321 (Evan): only the loadout's skills
+	if (!bAnyHand && !bHumanLoadout && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiAllSkills")))
+	{
+		HumanDeck.Reset(); bHumanLoadout = true;
+		LogS += TEXT(" no skills equipped in the loadout -> empty hand;");
+	}
 	if (!FParse::Param(FCommandLine::Get(), TEXT("ZoogiAllSkills")))
 		if (const UZoogiFrontProfileSubsystem* Fp = UZoogiFrontProfileSubsystem::Get(this))
 		{	// b137d (Evan: skills are earned): the hand holds only owned skills; nothing left = the owned ones
 			const int32 Was = HumanDeck.Num();
 			HumanDeck.RemoveAll([Fp](const FName& Id) { return !Fp->IsCardOwned(Id); });
-			if (HumanDeck.Num() < Tune.DeckSize) { for (const FZoogiCardDef& Cd : UZoogiFrontProfileSubsystem::CardDefs()) if (Fp->IsCardOwned(Cd.Id) && !HumanDeck.Contains(Cd.Id) && HumanDeck.Num() < Tune.DeckSize) HumanDeck.Add(Cd.Id); bHumanLoadout = true; } // b176c: retired originals leave gaps - top the hand up
+			if (bAnyHand && HumanDeck.Num() < Tune.DeckSize) { for (const FZoogiCardDef& Cd : UZoogiFrontProfileSubsystem::CardDefs()) if (Fp->IsCardOwned(Cd.Id) && !HumanDeck.Contains(Cd.Id) && HumanDeck.Num() < Tune.DeckSize) HumanDeck.Add(Cd.Id); bHumanLoadout = true; } // b176c: retired originals leave gaps - top the hand up
 			LogS += FString::Printf(TEXT(" owned-skills hand %d -> %d;"), Was, HumanDeck.Num());
 		}
+	if (ZoogiSignature::On() && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiAllSkills")) && ZoogiStory::SkillListOn() /* b403: + after Chapter 9 in Raid / Party / Multiplayer / Training */)
+	{	// b400 (Evan): Chapter 9 - the hand is your selected skills (Skills tab, up to 5); SUPERPOWER lists them
+		HumanDeck.Reset(); bHumanLoadout = true;
+		if (const UZoogiFrontProfileSubsystem* Fp9 = UZoogiFrontProfileSubsystem::Get(this))
+			for (const FName& Id : Fp9->Deck(Fp9->Data().ActiveDeck)) if (ZoogiSignature::PowerSkillOk(Id) && Fp9->IsCardOwned(Id) && Backend->FindDef(Id) && HumanDeck.Num() < UZoogiFrontProfileSubsystem::DeckSize) HumanDeck.AddUnique(Id);
+		LogS += FString::Printf(TEXT(" b400 chapter 9: hand = %d selected skills;"), HumanDeck.Num());
+	}
+	else if (ZoogiSignature::On() && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiAllSkills"))) { HumanDeck.Reset(); bHumanLoadout = true; LogS += TEXT(" b333 power mode: no card hand (the power skill fires from SUPERPOWER);"); } // b333 (Evan): no 5-card hand
 	{	// b111 test: -ZoogiTestHand=a,b,c = the human's inventory hand (capture runs never read the saved profile)
 		FString Th;
 		if (FParse::Value(FCommandLine::Get(), TEXT("ZoogiTestHand="), Th, false))
@@ -268,6 +286,18 @@ void UZoogiCardSubsystem::BeginStandby(AZoogiGameMode* G)
 		if (Def(ZoogiForcedCard())) { if (RulesV.ForceInHand(P, ZoogiForcedCard())) UE_LOG(LogZoogi, Log, TEXT("CARDS force card %s -> P%d hand (-ZoogiForceCard)"), *ZoogiForcedCard().ToString(), P + 1); }
 		else UE_LOG(LogZoogi, Warning, TEXT("CARDS -ZoogiForceCard=%s: unknown card id"), *ZoogiForcedCard().ToString());
 	}
+	{	// b289: a story stop teaches one skill - it is in your hand every turn of its battle
+		const FName Sk = ZoogiStory::MissionSkill();
+		const AZoogiBall* Hb = G ? G->GetActiveBall() : nullptr;
+		if (Sk != NAME_None && Hb && !Hb->bCPU && Def(Sk) && RulesV.ForceInHand(P, Sk)) UE_LOG(LogZoogi, Log, TEXT("CARDS story skill %s -> P%d hand"), *Sk.ToString(), P + 1);
+		TArray<FName> All; ZoogiStory::MissionSkills(All); // b378: multi-power stops - every allowed skill in hand, and the SP to cast them together
+		if (All.Num() > 1 && Hb && !Hb->bCPU)
+		{
+			int32 Need = 0;
+			for (const FName& S2 : All) if (const FZoogiCardDef* D2 = Def(S2)) { RulesV.ForceInHand(P, S2); Need += D2->Cost; }
+			if (const FZoogiCardPlayerState* Ps2 = RulesV.Player(P)) if (Ps2->Energy < Need) RulesV.AddEnergyNow(P, Need - Ps2->Energy);
+		}
+	}
 	const FZoogiCardPlayerState* S = RulesV.Player(P);
 	if (!S) { UE_LOG(LogZoogi, Warning, TEXT("CARDS standby P%d: no card state (skipped)"), P + 1); return; } // Oct 29: was a null deref (-ZoogiDev run)
 	FString Hand;
@@ -385,11 +415,20 @@ void UZoogiCardSubsystem::PlanCPU(AZoogiGameMode* G)
 		FRandomStream Nr(HashCombine(GetTypeHash(G->GameSeed ^ 0x3A11), GetTypeHash(P * 977 + S->Turn)));
 		struct FV { int32 I; float V; int32 C; FName Id; };
 		TArray<FV> Vs;
+		// b288 (Evan: "skills used on purpose"): how good is the best plain shot? Great = save SP, weak = spend it, risky = safety first
+		float FallRisk = 0.f; const float Plain = ZoogiCPUSim::On() ? ZoogiCPUSim::QuickBest(G, Me, &FallRisk) : 50.f;
+		auto IsSafety = [](FName Id) { const FString K = Id.ToString(); return K == TEXT("edge_save") || K == TEXT("decoy") || K == TEXT("wood_shield") || K == TEXT("ice_wall") || K == TEXT("energy_buff"); };
 		for (int32 i = 0; i < Hand.Num(); ++i)
 		{
 			const FZoogiCardDef* D = Def(Hand[i].CardId);
 			float V = ZoogiCPUSmart::CardValue(G, Me, Hand[i].CardId, Nr.FRandRange(-10.f, 10.f));
 			if (V < 0.f) V = D ? D->CPUWeight * 18.f + Nr.FRandRange(-6.f, 6.f) : 0.f;
+			if (ZoogiCPUSim::On())
+			{
+				if (IsSafety(Hand[i].CardId)) V += 40.f * FallRisk;
+				else if (Plain >= 100.f) V -= 22.f;      // the shot alone already scores big: keep the SP
+				else if (Plain < 40.f) V += 12.f;        // nothing good without help: a skill is worth it
+			}
 			Vs.Add({ i, V, D ? FMath::Max(1, D->Cost) : 99, Hand[i].CardId });
 		}
 		Vs.Sort([](const FV& A, const FV& Bv) { return A.V - 8.f * A.C > Bv.V - 8.f * Bv.C; });
@@ -404,7 +443,7 @@ void UZoogiCardSubsystem::PlanCPU(AZoogiGameMode* G)
 			Smart.Add(X.I); Took.Add(X.Id); E -= X.C;
 		}
 		Order = Smart;
-		UE_LOG(LogZoogi, Log, TEXT("CARDS cpu smart P%d (temper %.2f, %d SP): plays %d -%s"), P + 1, ZoogiCPUSmart::Aggression(G, P), S->Energy, Smart.Num(), *Why);
+		UE_LOG(LogZoogi, Log, TEXT("CARDS cpu smart P%d (temper %.2f, %d SP, best plain shot %.0f, fall risk %.0f%%): plays %d -%s"), P + 1, ZoogiCPUSmart::Aggression(G, P), S->Energy, Plain, FallRisk * 100.f, Smart.Num(), *Why);
 	}
 	const FZoogiCardContext Ctx = BuildContext(G);
 	// Oct 14 playtest fix: Crystal Collapse first when a breakable piece is within CPU range (the planner then aims at it).
@@ -422,6 +461,9 @@ void UZoogiCardSubsystem::PlanCPU(AZoogiGameMode* G)
 		const int32 FI = Hand.IndexOfByPredicate([](const FZoogiCardInstance& I) { return I.CardId == ZoogiForcedCard(); });
 		if (FI != INDEX_NONE) { Order.Remove(FI); Order.Insert(FI, 0); }
 	}
+	if (ZoogiStory::MissionStage() >= 0) Order.RemoveAll([&](int32 i) { return !Hand.IsValidIndex(i) || !ZoogiStory::SkillOffered(Hand[i].CardId); }); // b378: only the stop's own powers // b292: story CPUs only use skills the story has taught
+	if (ZoogiSignature::On()) Order.RemoveAll([&](int32 i) { return !Hand.IsValidIndex(i) || !Hand[i].CardId.ToString().Contains(TEXT("guard")); }); // b327: skills are gone (one superpower each) - the CPU only plans GUARD
+	if (ZoogiUnlocks::ClassicNoSkills(G)) { Order.Reset(); UE_LOG(LogZoogi, Log, TEXT("CARDS cpu P%d: Classic - no skills"), P + 1); } // b289 (Evan): skills aren't allowed in Classic
 	for (int32 i : Order) if (RulesV.Select(P, Hand[i].InstanceId, Ctx) == EZoogiCardResult::Ok) CovSelected.FindOrAdd(Hand[i].CardId)++;
 	FString Choice;
 	Commit(G, Choice);

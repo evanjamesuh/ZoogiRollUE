@@ -7,6 +7,7 @@
 class AZoogiBall;
 class AZoogiGameMode;
 class UMaterialInstanceDynamic;
+class UTexture; // b399
 
 /** Facial expressions. The value is the cell index in the character's 4x4 eye atlas (T_<Name>_EyesAtlas_BC/E, row-major from top-left). */
 UENUM(BlueprintType)
@@ -48,12 +49,19 @@ public:
 
 	/** Called by AZoogiBall::InitZoogi once the mesh is set: finds the Eyes / Core material slots and the persona. */
 	void Setup();
+	/** b399: a ball-skin Zoogi (Evan's Tripo marbles): the face is a whole texture per expression (T_BallX_<Key>_<expr>) on its skin MID. */
+	void SetupBallFace(UMaterialInstanceDynamic* MID, const FString& Key);
+	static const TCHAR* BallFaceName(EZoogiExpr E, const FString& Key);
 	/** Hard contact (from AZoogiBall::OnSphereHit). */
 	void OnImpact(float Impulse, AActor* Other);
 	/** Short override (seconds). */
 	void Trigger(EZoogiExpr E, float Duration, const TCHAR* Why);
 	/** Debug / demo: forces an expression until cleared (EZoogiExpr::Num clears). */
 	void ForceExpr(EZoogiExpr E) { Forced = E; }
+	/** b400 face-offs: show a named face (ball-face texture name: determined, angry, scared, smug, wink, surprised, laughing, crying, hurt_dizzy, sad, happy) for Seconds of real time. */
+	void FaceOverride(FName Face, float Seconds);
+	/** b400 face-offs: turn the face toward a world point (the face-off camera) for Seconds of real time, even while rolling. */
+	void LookOverride(const FVector& At, float Seconds);
 
 	UPROPERTY(BlueprintReadOnly) EZoogiExpr Current = EZoogiExpr::Neutral;
 	static const TCHAR* ExprName(EZoogiExpr E);
@@ -87,6 +95,12 @@ protected:
 	float CoreBoost0 = 1.f;
 	float EyeBoost0 = 1.f;
 	bool bSetup = false;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BallMID; // b399
+	UPROPERTY() TMap<FName, TObjectPtr<UTexture>> BallTex;
+	FString BallKey;
+	FName BallShown;
+	FName FaceOvr; double FaceOvrUntil = 0.0; // b400
+	FVector LookAt = FVector::ZeroVector; double LookUntil = 0.0;
 
 	EZoogiExpr Forced = EZoogiExpr::Num;
 	EZoogiExpr EventExpr = EZoogiExpr::Num;

@@ -34,4 +34,7 @@ namespace ZoogiRedirect
 	ZOOGIROLL_API bool TakeDuel(AZoogiBall* Sh, AZoogiBall* R);
 	ZOOGIROLL_API float Range(AZoogiGameMode* G);
 	ZOOGIROLL_API void Reset();
+	/** b436: MOMENTUM - the REACTION pause clock as a shrinking bar (1 = full); Refill after a superpower blast */
+	ZOOGIROLL_API float MomentumFrac();
+	ZOOGIROLL_API void Refill();
 }

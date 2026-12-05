@@ -230,9 +230,11 @@ namespace ZoogiSpectacle
 		}
 
 		// ---- 2 SHOT CAM
+		// b367 (Evan: "if launch is higher than 75 no follow behind view"): the ride-behind cam only up to 75% power (-ZoogiRideMax=<0..1>)
+		auto MaxRidePower = []() { static float M = -1.f; if (M < 0.f) { M = 0.75f; FParse::Value(FCommandLine::Get(), TEXT("ZoogiRideMax="), M); } return M; };
 		static const bool bNoShot = Flag(TEXT("ZoogiNoShotCam"));
 		if (Ph == EZoogiPhase::Aiming && G->Preview.bValid) GAimFrac = G->Preview.Fraction;
-		if (GPrevPhase == (int32)EZoogiPhase::Aiming && Ph == EZoogiPhase::Rolling && !bNoShot && bClassic && Act && !Act->bCPU && GAimFrac >= 0.7f && GCam == ECam::None)
+		if (GPrevPhase == (int32)EZoogiPhase::Aiming && Ph == EZoogiPhase::Rolling && !bNoShot && bClassic && Act && !Act->bCPU && GAimFrac >= 0.7f && GAimFrac <= MaxRidePower() && GCam == ECam::None) // b367 (Evan): no ride-behind view on launches over 75%
 		{
 			FVector V = Act->GetBallVelocity(); V.Z = 0.f;
 			const FVector D = V.GetSafeNormal().IsNearlyZero() ? (Act->BallLocation() - Ctr).GetSafeNormal2D() : V.GetSafeNormal();
@@ -267,8 +269,8 @@ namespace ZoogiSpectacle
 			GDim = FMath::Min(1.f, GDim + RealDt / 1.2f);
 			int32 Th = 0; double E = 0.0;
 			const UZoogiMusicSubsystem* Mu = W->GetSubsystem<UZoogiMusicSubsystem>();
-			const double Period = 60.0 / 158.45; // the arena themes' tempo (b182 beat maps)
 			if (!(Mu && Mu->ThemeClock(Th, E))) E = Now() - GClock0;
+			const double Period = 60.0 / UZoogiMusicSubsystem::ThemeBpm(Th); // the arena themes' tempo (b182 beat maps; b411 theme 3 = 161.5)
 			const int64 Beat = (int64)FMath::FloorToDouble(E / Period);
 			if (Beat != GLastBeat)
 			{

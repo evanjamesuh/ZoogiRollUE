@@ -186,6 +186,7 @@ void UZoogiWolfPackSys::Howl(float Pitch, float Vol) { ZoogiUtil::PlaySfx(this, 
 FLinearColor UZoogiWolfPackSys::PackTint(const AZoogiBall* B) const
 {
 	if (ZoogiWolf::BloodMoon()) return FLinearColor(1.f, 0.22f, 0.18f);
+	if (B && B->Def.Id == FName(TEXT("darkzoogy"))) return FLinearColor(0.42f, 0.12f, 0.85f); // b331: Dark's SHADOW CLONES are shadow-purple
 	if (B && !B->bCPU)
 	{
 		if (UZoogiFrontProfileSubsystem* P = UZoogiFrontProfileSubsystem::Get(this)) return ZoogiWolf::SkinById(P->Data().EquippedPackSkin).Tint;
@@ -304,8 +305,9 @@ void UZoogiWolfPackSys::BeginSummon(AZoogiGameMode* G, AZoogiBall* B)
 	const FLinearColor T = PackTint(B);
 	CutInAge = 0.f; CutInCol = T;
 	if (!bShot) if (UZoogiAnimeSubsystem* An = GetWorld()->GetSubsystem<UZoogiAnimeSubsystem>()) An->PlayPowerIntro(TEXT("WolfPack"), B->PlayerIndex, T); // b62: 15 s Wolf Pack intro (when the clip exists)
-	CutInTitle = bShot ? TEXT("PRECISION!") : (bDire ? TEXT("DIRE WOLF!") : TEXT("WOLF PACK!"));
-	CutInSub = FString::Printf(TEXT("%s  -  AWOOOO!"), *B->Def.Name.ToUpper());
+	const bool bShadow = B->Def.Id == FName(TEXT("darkzoogy")); // b331 (Evan): Dark's power is SHADOW CLONES
+	CutInTitle = bShot ? TEXT("PRECISION!") : (bDire ? TEXT("DIRE WOLF!") : (bShadow ? TEXT("SHADOW CLONES!") : TEXT("WOLF PACK!")));
+	CutInSub = bShadow ? FString(TEXT("DARK  -  THE SHADOWS RISE!")) : FString::Printf(TEXT("%s  -  AWOOOO!"), *B->Def.Name.ToUpper());
 	const FVector L = B->BallLocation();
 	AZoogiFX::Spawn(GetWorld(), L, T, 260.f, 0.9f, false, 12.f, B);
 	AZoogiFX::Spawn(GetWorld(), L - FVector(0, 0, ZoogiConst::ZoogiRadius - 3.f), T, 420.f, 1.0f, true, 9.f);
@@ -316,8 +318,8 @@ void UZoogiWolfPackSys::BeginSummon(AZoogiGameMode* G, AZoogiBall* B)
 	if (bShot) SetDil(0.2f); // b97 slow-mo; b119c (Evan: "remove the slow down"): only a PRECISION volley slows the world
 	Phase = EPhase::Paint; PhaseT0 = RealNow();
 	PaintLimit = bHumanOwner ? (PaintSeen.Contains(Owner) ? 4.f : 5.f) + 0.8f * FMath::Max(0, PaintMax - 3) : 0.7f; // b55 (Evan: "more time to select targets"): was 1.6 / 2.8 s; b87: more per extra target
-	if (bBirdPick) { PaintLimit = 30.f; if (bShot) SetDil(0.05f); StartBird(); Toast(bShot ? FString::Printf(TEXT("PRECISION x%d!"), NumWolves) : FString::Printf(TEXT("%d %s!"), NumWolves, NumWolves == 1 ? TEXT("WOLF") : TEXT("WOLVES")), FString::Printf(TEXT("PICK ALL %d TARGET%s - 30 SECONDS"), PaintNeed(), PaintNeed() == 1 ? TEXT("") : TEXT("S")), PackTint(B), 2.f, 1.f); } // b117 (Evan): 30 s, the world crawls meanwhile
-	else if (bHumanOwner) Toast(FString::Printf(TEXT("%d %s!"), NumWolves, NumWolves == 1 ? TEXT("WOLF") : TEXT("WOLVES")), FString::Printf(TEXT("TAP UP TO %d TARGET%s"), PaintMax, PaintMax == 1 ? TEXT("") : TEXT("S")), PackTint(B), 2.f, 1.f);
+	if (bBirdPick) { PaintLimit = 30.f; if (bShot) SetDil(0.05f); StartBird(); Toast(bShot ? FString::Printf(TEXT("PRECISION x%d!"), NumWolves) : FString::Printf(TEXT("%d %s!"), NumWolves, B->Def.Id == FName(TEXT("darkzoogy")) ? (NumWolves == 1 ? TEXT("CLONE") : TEXT("CLONES")) : (NumWolves == 1 ? TEXT("WOLF") : TEXT("WOLVES"))), FString::Printf(TEXT("PICK ALL %d TARGET%s - 30 SECONDS"), PaintNeed(), PaintNeed() == 1 ? TEXT("") : TEXT("S")), PackTint(B), 2.f, 1.f); } // b117 (Evan): 30 s, the world crawls meanwhile
+	else if (bHumanOwner) Toast(FString::Printf(TEXT("%d %s!"), NumWolves, B->Def.Id == FName(TEXT("darkzoogy")) ? (NumWolves == 1 ? TEXT("CLONE") : TEXT("CLONES")) : (NumWolves == 1 ? TEXT("WOLF") : TEXT("WOLVES"))), FString::Printf(TEXT("TAP UP TO %d TARGET%s"), PaintMax, PaintMax == 1 ? TEXT("") : TEXT("S")), PackTint(B), 2.f, 1.f);
 	UE_LOG(LogZoogi, Log, TEXT("WOLF summon P%d: %d banked -> paint up to %d, %d wolves"), Owner + 1, Banked, PaintMax, NumWolves);
 	PaintSeen.Add(Owner);
 	static const bool bLateSpawn = FParse::Param(FCommandLine::Get(), TEXT("ZoogiWolfLateSpawn"));

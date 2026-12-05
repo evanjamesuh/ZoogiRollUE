@@ -186,18 +186,34 @@ void AZoogiBall::InitZoogi(const FZoogiDef& InDef, int32 InPlayerIndex, bool bIn
 	{
 		const FString N = Def.Name.ToLower();
 		// same pairing as the Aurex colour palettes (ZoogiMorph.cpp AurexPalette): pinpoint = Frosti, nightshade = Vex, wraps = Zephyr, sera = Ember, tavi = Bolt
-		const TCHAR* TN = (N == TEXT("darkzoogy") || N == TEXT("dark")) ? TEXT("T_Ball_Dark") : (N.Contains(TEXT("fros")) || N == TEXT("pinpoint")) ? TEXT("T_Ball_Frosti") : (N == TEXT("luma") || N == TEXT("lumi")) ? TEXT("T_Ball_Lumi")
-			: (N == TEXT("vex") || N == TEXT("nightshade") || N.Contains(TEXT("dark"))) ? TEXT("T_Ball_Vex")
-			: N == TEXT("hotstreak") ? TEXT("T_Ball_Hotstreak") : N == TEXT("blue") ? TEXT("T_Ball_Blue") : (N == TEXT("terra") || N == TEXT("moss")) ? TEXT("T_Ball_Terra")
-			: (N == TEXT("zephyr") || N == TEXT("wraps")) ? TEXT("T_Ball_Zephyr") : (N == TEXT("ember") || N == TEXT("sera")) ? TEXT("T_Ball_Ember")
-			: (N == TEXT("bolt") || N == TEXT("tavi")) ? TEXT("T_Ball_Bolt") : nullptr;
+		const TCHAR* TN = (N == TEXT("darkzoogy") || N == TEXT("dark")) ? TEXT("T_Ball_Dark") : N.Contains(TEXT("fros")) ? TEXT("T_Ball_Frosti") : (N == TEXT("luma") || N == TEXT("lumi")) ? TEXT("T_Ball_Lumi")
+			: (N == TEXT("vex") || N.Contains(TEXT("dark"))) ? TEXT("T_Ball_Vex")
+			: N == TEXT("hotstreak") ? TEXT("T_Ball_Hotstreak") : N == TEXT("blue") ? TEXT("T_Ball_Blue") : N == TEXT("terra") ? TEXT("T_Ball_Terra")
+			: N == TEXT("zephyr") ? TEXT("T_Ball_Zephyr") : N == TEXT("ember") ? TEXT("T_Ball_Ember")
+			: N == TEXT("bolt") ? TEXT("T_Ball_Bolt") : nullptr; // b429 (Evan: "ensure the correct player is shown ... not stand in yellow ball"): no borrowed skins - Tavi, Moss, Sera, Wraps roll as their own models again (Tavi was wearing Bolt's yellow ball)
 		// Nov 1 b52: the player's own ball rolls in the skin equipped in the new INVENTORY (BALLS tab)
 		FString OverrideTN;
 		if (!bInCPU && ZoogiFront::On()) if (const UZoogiFrontProfileSubsystem* FPs = UZoogiFrontProfileSubsystem::Get(this)) if (!FPs->Data().EquippedBall.IsNone()) OverrideTN = TEXT("T_Ball_") + FPs->Data().EquippedBall.ToString();
 		{ FString FilmBall; if (!bInCPU && FParse::Value(FCommandLine::Get(), TEXT("ZoogiAwakenBall="), FilmBall)) OverrideTN = TEXT("T_Ball_") + FilmBall; } // b101 film
 		if (!OverrideTN.IsEmpty()) TN = *OverrideTN;
+		// b399 (Evan's Tripo marbles + the 12 faces): Frosti (blue), Bolt, Pinpoint, Nightshade roll in their painted marble and change face
+		FString FaceKey;
+		{
+			static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldMarbles"));
+			if (!bOld && OverrideTN.IsEmpty()) FaceKey = (N == TEXT("blue") || N.Contains(TEXT("frosti"))) ? TEXT("frosti") : N == TEXT("bolt") ? TEXT("bolt") : N == TEXT("pinpoint") ? TEXT("pinpoint") : N == TEXT("nightshade") ? TEXT("nightshade") : N == TEXT("vex") ? TEXT("vex") /* b401: Evan's red / black marble */ : TEXT("");
+			// b430 (Evan Dec 2: "the old beach ball characters ... need to be deleted and never seen again"): a Zoogi with no painted marble of its own
+			// never rolls as its old character model (or a plain skin) - it takes one of the painted face marbles (Tavi = Bolt's)
+			if (!bOld && OverrideTN.IsEmpty() && FaceKey.IsEmpty())
+			{
+				static const TCHAR* Alt[4] = { TEXT("bolt"), TEXT("pinpoint"), TEXT("nightshade"), TEXT("vex") };
+				FaceKey = (N == TEXT("tavi") || N == TEXT("luma") || N == TEXT("hotstreak")) ? Alt[0] : Alt[GetTypeHash(N) % 4];
+			}
+		}
+		UTexture* FaceTex = FaceKey.IsEmpty() ? nullptr : LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/Zoogis/Balls/Faces/T_BallX_%s_happy.T_BallX_%s_happy"), *FaceKey, *FaceKey), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (FaceTex && !TN) TN = TEXT("T_Ball_Blue"); // only so the skin branch runs
 		UMaterialInterface* BM = TN ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Zoogis/Balls/M_ZoogiBallSkin.M_ZoogiBallSkin"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
 		UTexture* BT = TN ? LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/Zoogis/Balls/%s.%s"), TN, TN), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		if (FaceTex) BT = FaceTex;
 		if (BM && BT)
 		{
 			Visual->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Sphere")));
@@ -207,6 +223,8 @@ void AZoogiBall::InitZoogi(const FZoogiDef& InDef, int32 InPlayerIndex, bool bIn
 			Nubs->SetVisibility(false);
 			FitVisual();
 			bBallSkin = true;
+			if (FaceTex) { BMID->SetScalarParameterValue(TEXT("Metallic"), 0.f); BMID->SetScalarParameterValue(TEXT("Roughness"), 0.28f); BMID->SetScalarParameterValue(TEXT("Glow"), 0.6f); } // true colours (no green arena tint)
+			if (FaceTex && Expression) { BaseVisualRot = FQuat(FRotator(0.f, BallFaceYaw(), 0.f)); ResetVisualHooks(); Expression->SetupBallFace(BMID, FaceKey); }
 		}
 	}
 	if (Expression && !bBallSkin) Expression->Setup();
@@ -360,6 +378,13 @@ void AZoogiBall::SetFaceTarget(bool bActive, const FQuat& WorldFace, float Rate)
 	FaceTargetWorld = WorldFace;
 	FaceRate = FMath::Max(Rate, 0.1f);
 	if (bActive) bHooksDirty = true;
+}
+
+// b399: the yaw that turns the painted marble's face onto the model front (+X); -ZoogiBallFaceYaw= to tune
+float AZoogiBall::BallFaceYaw()
+{
+	static float Y = [](){ float V = 0.f; FParse::Value(FCommandLine::Get(), TEXT("ZoogiBallFaceYaw="), V); return V; }(); // the wraps are rolled so the face sits on the engine sphere +X (model front)
+	return Y;
 }
 
 void AZoogiBall::ResetVisualHooks()
@@ -843,6 +868,31 @@ void AZoogiBall::OnSphereHit(UPrimitiveComponent* HitComp, AActor* OtherActor, U
 	// Knock-off credit goes to the shooter, also through chains (shooter -> Zoogi -> orb).
 	AZoogiGameMode* G = GetWorld() ? GetWorld()->GetAuthGameMode<AZoogiGameMode>() : nullptr;
 	const int32 Shooter = (G && !G->IsRoyaleMatch()) ? G->ActivePlayer : -1; // Battle Royale: nobody is "the shooter"
+	// b366 (Evan: "I should be hearing marble hit sfx on first contact even at high impacts / perfect launches"): the marble-on-marble
+	// clack plays here, first thing, on whichever of the two Zoogis gets the contact first (one per pair per 0.12 s), before any duel /
+	// clash / hit-stop / cut-in code runs. ZoogiFeel no longer plays the Zoogi-vs-Zoogi sound. -ZoogiFeelHitSound = the old path.
+	if (AZoogiBall* OBs = Cast<AZoogiBall>(OtherActor))
+	{
+		static const bool bOldHit = FParse::Param(FCommandLine::Get(), TEXT("ZoogiFeelHitSound"));
+		const float Imp = NormalImpulse.Size();
+		const float RelV = (PrevVelocity - OBs->GetBallVelocity()).Size();
+		if (!bOldHit && (Imp > 600.f || RelV > 120.f))
+		{
+			static TMap<int32, double> LastPair;
+			const int32 Key = FMath::Min(PlayerIndex, OBs->PlayerIndex) * 64 + FMath::Max(PlayerIndex, OBs->PlayerIndex);
+			const double NowR = FPlatformTime::Seconds();
+			double& Lp = LastPair.FindOrAdd(Key, -10.0);
+			if (NowR - Lp > 0.12)
+			{
+				Lp = NowR;
+				const float Wm = FMath::Sqrt(Def.MassRatio() * OBs->Def.MassRatio());
+				const float K = FMath::Max(FMath::Clamp(Imp / 14000.f, 0.f, 1.f), FMath::Clamp(RelV / 2200.f, 0.f, 1.f));
+				const float Vol = FMath::Clamp(0.4f + 0.6f * K, 0.4f, 1.f);
+				const float Pitch = FMath::Clamp(1.f / FMath::Sqrt(Wm), 0.75f, 1.25f) * FMath::FRandRange(0.96f, 1.05f);
+				ZoogiUtil::PlaySfx(this, Wm < 0.85f ? TEXT("HitClick") : TEXT("HitCrack"), Vol, Pitch);
+			}
+		}
+	}
 	// v3 Phase 3: card effects on real contacts (cards on only; nothing runs with bCards=False)
 	if (G && G->CardsOn()) if (UZoogiCardSubsystem* Cards = UZoogiCardSubsystem::Get(this)) Cards->FxContact(this, OtherActor, NormalImpulse, Hit);
 	if (G && PlayerIndex == Shooter && (Cast<AZoogiBall>(OtherActor) || Cast<AZoogiOrb>(OtherActor))) G->OnShooterContact(this, OtherActor);
@@ -889,6 +939,23 @@ void AZoogiBall::OnSphereHit(UPrimitiveComponent* HitComp, AActor* OtherActor, U
 	}
 	// Oct 22 cracks (A): hard landing on the floor after being airborne -> map-tinted crater (visual only, destruction untouched)
 	if (!Cast<AZoogiBall>(OtherActor) && !Cast<AZoogiOrb>(OtherActor) && Hit.ImpactNormal.Z > 0.7f && PrevVelocity.Z < 0.f) AZoogiCrackFX::OnLanding(this, Hit.ImpactPoint, -PrevVelocity.Z);
+	// b363 (Evan: "sfx of marble when they hit and tap on the ground"): a recorded marble tap when it lands on the floor -
+	// wood on Meadow / Training / Ancient, solid stone elsewhere. Volume follows the fall speed; -ZoogiNoFloorTaps turns it off.
+	{
+		static const bool bNoTaps = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoFloorTaps"));
+		const float TapNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+		if (!bNoTaps && !bOut && !Cast<AZoogiBall>(OtherActor) && !Cast<AZoogiOrb>(OtherActor) && Hit.ImpactNormal.Z > 0.7f && PrevVelocity.Z < -140.f && TapNow - LastFloorTap > 0.09f)
+		{
+			LastFloorTap = TapNow;
+			bool bWood = false;
+			if (G && G->Arena)
+			{
+				const EZoogiArena Th = G->Arena->GetTheme();
+				bWood = Th == EZoogiArena::Meadow || Th == EZoogiArena::Teaser || Th == EZoogiArena::Training || Th == EZoogiArena::Ancient;
+			}
+			ZoogiUtil::PlaySfx(this, bWood ? TEXT("FloorWood") : TEXT("FloorStone"), FMath::Clamp(-PrevVelocity.Z / 900.f, 0.12f, 1.f), FMath::FRandRange(0.95f, 1.06f) * (Def.MassRatio() > 1.25f ? 0.85f : 1.f));
+		}
+	}
 	// Impact spark on hard hits between marbles/orbs (Oct 22 QQ #13/#26: map-tinted particles + fading mark).
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	if ((Cast<AZoogiBall>(OtherActor) || Cast<AZoogiOrb>(OtherActor)) && NormalImpulse.Size() > 3500.f && Now - LastImpactFx > 0.15f)
@@ -958,9 +1025,30 @@ void AZoogiBall::TickRollSound()
 	// Louder / higher with speed; heavier Zoogis (MassRatio from Defense) are deeper and a touch louder.
 	const float U = FMath::Clamp(Speed / ZoogiConst::FullLaunchSpeed, 0.f, 1.f);
 	const float Mass = Def.MassRatio();
-	const float Vol = ZoogiUtil::GetSfxVolume() * 0.3f * FMath::Pow(FMath::Clamp(Speed / 1800.f, 0.f, 1.f), 0.7f) * (0.85f + 0.15f * Mass);
+	const float Vol = ZoogiUtil::GetSfxVolume() * 1.3f * FMath::Pow(FMath::Clamp(Speed / 1300.f, 0.f, 1.f), 0.6f) * (0.85f + 0.15f * Mass); // b326 (Evan: "I don't hear any of the rolling sfx"): was 0.3 at /1800 = ~-40 dB on a phone, now ~+13 dB
 	const float Pitch = FMath::Clamp(FMath::Lerp(0.75f, 1.25f, U) / FMath::Sqrt(Mass), 0.55f, 1.6f);
 	RollAudio->SetVolumeMultiplier(Vol);
-	if (!RollAudio->IsPlaying()) RollAudio->FadeIn(0.08f, 1.f);
-	RollAudio->SetPitchMultiplier(Pitch);
+	// b366 (Evan: "a group of marbles rolling should sound like it"): each Zoogi's loop starts at its own random spot and runs at its own
+	// pitch, so several rolling marbles are heard as several (one shared loop in phase sounded like a single marble)
+	const float Spread = 1.f + 0.07f * (((PlayerIndex * 7) % 5) - 2) / 2.f;
+	if (!RollAudio->IsPlaying()) RollAudio->FadeIn(0.08f, 1.f, RollAudio->Sound ? FMath::FRandRange(0.f, FMath::Max(0.f, RollAudio->Sound->Duration - 1.f)) : 0.f);
+	RollAudio->SetPitchMultiplier(FMath::Clamp(Pitch * Spread, 0.5f, 1.7f));
+}
+
+// b401: a painted marble at runtime (the story's Court Titan core takes over a drill post)
+void AZoogiBall::ApplyBallFace(const FString& Key)
+{
+	UTexture* T = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/Zoogis/Balls/Faces/T_BallX_%s_happy.T_BallX_%s_happy"), *Key, *Key), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* BM = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Zoogis/Balls/M_ZoogiBallSkin.M_ZoogiBallSkin"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!T || !BM || !Visual) { UE_LOG(LogZoogi, Warning, TEXT("ApplyBallFace %s: texture or skin material missing"), *Key); return; }
+	Visual->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Sphere")));
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BM, this);
+	M->SetTextureParameterValue(TEXT("Tex"), T);
+	M->SetScalarParameterValue(TEXT("Metallic"), 0.f); M->SetScalarParameterValue(TEXT("Roughness"), 0.28f); M->SetScalarParameterValue(TEXT("Glow"), 0.6f);
+	for (int32 m = 0; m < Visual->GetNumMaterials(); ++m) Visual->SetMaterial(m, M);
+	if (Nubs) Nubs->SetVisibility(false);
+	Visual->SetVisibility(true);
+	FitVisual();
+	BaseVisualRot = FQuat(FRotator(0.f, BallFaceYaw(), 0.f)); ResetVisualHooks();
+	if (Expression) Expression->SetupBallFace(M, Key);
 }

@@ -18,6 +18,7 @@
 #include "ZoogiCardSubsystem.h"
 #include "ZoogiClashSplit.h"
 #include "ZoogiCPUBrain.h"
+#include "ZoogiDrill.h" // b373
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "Components/SphereComponent.h"
@@ -28,6 +29,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "ZoogiAnimeSubsystem.h"
 #include "ZoogiScreenFx.h"
+#include "ZoogiStory.h" // b360
+#include "TimerManager.h"
 
 void ZoogiFunCanvasText(UCanvas* C, const FString& S, float X, float Y, float Px, const FLinearColor& Col, int32 Align, int32 Which);
 void ZoogiFunCanvasQuad(UCanvas* C, const FVector2D& Ctr, float Len, float Hgt, float AngDeg, float Skew, const FLinearColor& Col);
@@ -117,7 +120,8 @@ void UZoogiFunSys::DuelV2Pick(AZoogiGameMode* G, int32 i)
 			if (bHit && Rs >= CostDefend + CostCounter) Want = FMath::FRand() < 0.6f ? 2 : 0;
 			else if (bHit && Rs >= CostDefend) Want = FMath::FRand() < 0.6f ? 0 : 1;
 			else if (!bHit && Rs >= CostCounter) Want = FMath::FRand() < 0.5f ? 1 : 3;
-			Clash.VRivalWant = Want; Clash.DCpuPickAt = FMath::FRandRange(1.f, 1.8f);
+			if (ZoogiDrill::IsPost(D)) Want = 3; // b373: a training post just takes it
+			Clash.VRivalWant = Want; Clash.DCpuPickAt = ZoogiDrill::IsPost(D) ? 0.05f : FMath::FRandRange(1.f, 1.8f); // b376: a post answers at once
 		}
 		UE_LOG(LogZoogi, Log, TEXT("DUEL2 P%d picks %s (SP left %d); rival P%d has %d SP"), A->PlayerIndex + 1, PickName[i], DuelSp(G, A->PlayerIndex), D->PlayerIndex + 1, Rs);
 		if (G->ShotDir.Len()) G->TakeShot(TEXT("duel2_c_pick"));
@@ -127,6 +131,7 @@ void UZoogiFunSys::DuelV2Pick(AZoogiGameMode* G, int32 i)
 	{
 		i = FMath::Clamp(i, 0, 3);
 		if (Clash.VPick > 1 && (i == 0 || i == 2)) i = i == 2 ? 1 : 3; // nothing to defend against
+		if (ZoogiDrill::IsPost(D)) i = 3; // b373: posts never defend or counter
 		if (DuelSp(G, D->PlayerIndex) < RivalCost(i)) { ZoogiUtil::PlaySfx(G, TEXT("UiBack"), 0.7f, 1.f); if (Clash.bHumanDef) return; i = 3; }
 		DuelSpend(G, D->PlayerIndex, RivalCost(i));
 		Clash.bVDefend = i == 0 || i == 2; Clash.bVCounter = i == 1 || i == 2;
@@ -341,6 +346,14 @@ void UZoogiFunSys::TickDuelV2(AZoogiGameMode* G, float RealDt)
 		{
 			Clash.DStage = 10; Clash.DAge = 0.f; Clash.bDQteDone = false; Clash.DGrade = -1; Clash.DQteAt = VRing;
 			Clash.DCpuTapAt = Clash.bHumanAtt ? -1.f : VRing + CpuOffset();
+			static const bool bCircle = FParse::Param(FCommandLine::Get(), TEXT("ZoogiDuelCircle"));
+			if (!bCircle)
+			{	// b375 (Evan: "remove the perfect timing circle game, just cut to the selection"): straight to ATTACK / SKILL / GUARD / ITEM.
+				// The duel still pays the SP the circle used to (+5) and counts as the clean opening (Crescent Slash = ATTACK).
+				Clash.bDQteDone = true; Clash.DGrade = 2; Clash.bVGraded = true; Clash.VGradeAt = -1.f;
+				if (UZoogiCardSubsystem* CS = UZoogiCardSubsystem::Get(G)) CS->AddEnergyNow(A->PlayerIndex, 5);
+				UE_LOG(LogZoogi, Log, TEXT("DUEL2 P%d: no circle - straight to the move choice (+5 SP)"), A->PlayerIndex + 1);
+			}
 		}
 		break;
 	case 10: // circle match
@@ -367,6 +380,7 @@ void UZoogiFunSys::TickDuelV2(AZoogiGameMode* G, float RealDt)
 			// CPU: the strongest move it can pay for
 			const int32 Sp = DuelSp(G, A->PlayerIndex);
 			Clash.DCpuWant = Sp >= CostSkill ? 1 : (Sp >= CostAttack ? 0 : 3);
+			if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiCrescentTest")) && A->PlayerIndex == 0 && Sp >= CostAttack) Clash.DCpuWant = 0; // b360 proofs: the story-test P1 (CPU) ATTACKs
 			Clash.DCpuPickAt = FMath::FRandRange(1.4f, 2.4f);
 			if (G->ShotDir.Len()) G->TakeShot(TEXT("duel2_b_menu"));
 		}
@@ -379,7 +393,7 @@ void UZoogiFunSys::TickDuelV2(AZoogiGameMode* G, float RealDt)
 			if (Clash.DHover != Was) ZoogiUtil::PlaySfx(G, TEXT("UiClick"), 0.4f, 1.3f);
 			if (Clash.DAge >= Clash.DCpuPickAt) DuelV2Pick(G, Clash.DCpuWant);
 		}
-		else if (Test() && Clash.DAge > 1.2f) DuelV2Pick(G, DuelSp(G, A->PlayerIndex) >= CostSkill ? 1 : 0);
+		else if (Test() && Clash.DAge > 1.2f) DuelV2Pick(G, (DuelSp(G, A->PlayerIndex) >= CostSkill && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiCrescentTest"))) ? 1 : 0); // b360: the crescent test ATTACKs
 		else if (Clash.DAge > VMenuMax) DuelV2Pick(G, DuelSp(G, A->PlayerIndex) >= CostSkill ? 1 : (DuelSp(G, A->PlayerIndex) >= CostAttack ? 0 : 3));
 		break;
 	case 12: // the rival answers with the SP it has
@@ -401,6 +415,17 @@ void UZoogiFunSys::TickDuelV2(AZoogiGameMode* G, float RealDt)
 			if (bHit)
 			{
 				float Dmg = (Clash.VPick == 1 ? DmgSkill : DmgAttack) * (Clash.DGrade == 2 ? 1.2f : 1.f) * (Clash.bVDefend ? 0.5f : 1.f);
+				// b360 (Evan): CRESCENT SLASH in the DUEL slot - a PERFECT circle, then ATTACK = a critical strike: the anime cut-in + 1.5x damage
+				const bool bCrescent = Clash.VPick == 0 && Clash.DGrade == 2 && (Clash.bHumanAtt || (A->PlayerIndex == 0 && FParse::Param(FCommandLine::Get(), TEXT("ZoogiCrescentTest")))) && ZoogiStory::DuelCrescentState(G) == 2 && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoCrescent"));
+				if (bCrescent)
+				{
+					Dmg *= 1.5f;
+					if (UZoogiAnimeSubsystem* An = GetWorld()->GetSubsystem<UZoogiAnimeSubsystem>()) An->PlayCrash(TEXT("Anime_Any_Any_CrescentSlash_01"), FLinearColor(0.45f, 0.85f, 1.f));
+					ZoogiUtil::PlaySfx(G, TEXT("CritBoom"), 1.f, 1.f); ZoogiUtil::PlaySfx(G, TEXT("Whoosh"), 1.f, 1.3f);
+					UE_LOG(LogZoogi, Log, TEXT("DUEL2 CRESCENT SLASH critical: P%d -> P%d (%.0f HP)"), A->PlayerIndex + 1, D->PlayerIndex + 1, Dmg);
+					if (G->ShotDir.Len()) { G->TakeShot(TEXT("duel2_crescent")); TWeakObjectPtr<AZoogiGameMode> Gw(G); for (int32 k = 0; k < 3; ++k) { const FString Nm = FString::Printf(TEXT("duel2_crescent_anime_%d"), k + 1); FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Gw, Nm](float) { if (Gw.IsValid()) Gw->TakeShot(Nm); return false; }), 0.7f + 0.6f * k); } } // real-time (the duel slows game time)
+				}
+				Dmg = ZoogiDrill::OnDuelStrike(G, A, D, bCrescent, Dmg); // b373: the slash drill's posts (only a CRESCENT SLASH cuts them)
 				AActor* Fd = Clash.F[1].Actor.Get();
 				if (Clash.bField)
 				{	// b104: the strike crosses the field from the attacker to the defender
@@ -413,7 +438,7 @@ void UZoogiFunSys::TickDuelV2(AZoogiGameMode* G, float RealDt)
 				AZoogiFabFX::Play(GetWorld(), Clash.VPick == 1 ? TEXT("/Game/StylizedToonVFX3/Effects/NS_Fire_meteors.NS_Fire_meteors") : TEXT("/Game/StylizedToonVFX3/Effects/NS_Sword_crater.NS_Sword_crater"), Fd ? Fd->GetActorLocation() : D->BallLocation(), 0.3f, 2.5f);
 				DuelV2Damage(G, D, A, Dmg, Clash.bVDefend ? TEXT("defended hit") : TEXT("hit"));
 				if (Clash.bVDefend && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiDuelNoGuardForm"))) DuelV2GuardForm(G, D); // b94: the guard takes shape
-				Callout(Clash.bVDefend ? TEXT("DEFENDED!") : (Clash.VPick == 1 ? TEXT("SKILL HIT!") : TEXT("DIRECT HIT!")), FString::Printf(TEXT("%s  -%d HP"), *D->Def.Name.ToUpper(), FMath::RoundToInt(Dmg)), FLinearColor(1.f, 0.6f, 0.25f), 1.2f, 1.f);
+				Callout(bCrescent ? TEXT("CRESCENT SLASH!") : Clash.bVDefend ? TEXT("DEFENDED!") : (Clash.VPick == 1 ? TEXT("SKILL HIT!") : TEXT("DIRECT HIT!")), FString::Printf(TEXT("%s  -%d HP"), *D->Def.Name.ToUpper(), FMath::RoundToInt(Dmg)), FLinearColor(1.f, 0.6f, 0.25f), 1.2f, 1.f);
 			}
 		}
 		if (Clash.bVCounter && !Clash.bVCountered && Clash.DAge >= 1.2f)
@@ -461,7 +486,7 @@ void UZoogiFunSys::DrawDuelV2(UCanvas* C, AZoogiGameMode* G, float Wd, float Ht,
 		ZoogiFunCanvasText(C, Clash.bHumanAtt ? TEXT("TAP REACTION WHEN THE RINGS MEET") : FString::Printf(TEXT("%s GOES FIRST"), *A->Def.Name.ToUpper()), Wd * 0.5f, Ht * 0.42f + 50.f * U, 28.f * U, FLinearColor(1.f, 0.85f, 0.3f), 1, 0);
 		return;
 	}
-	if (Clash.DStage == 10)
+	if (Clash.DStage == 10 && Clash.VGradeAt >= 0.f) // b375: no circle drawn when it is skipped
 	{
 		const FVector2D Cc(Wd * 0.5f, Ht * 0.45f);
 		const float R0 = 80.f * U;
@@ -486,7 +511,7 @@ void UZoogiFunSys::DrawDuelV2(UCanvas* C, AZoogiGameMode* G, float Wd, float Ht,
 		else ZoogiFunCanvasText(C, Clash.DGrade == 2 ? TEXT("PERFECT!  +5 SP") : Clash.DGrade == 1 ? TEXT("GOOD  +3 SP") : TEXT("MISS"), Cc.X, Cc.Y - 30.f * U, 70.f * U, Clash.DGrade == 2 ? FLinearColor(1.f, 0.82f, 0.2f) : (Clash.DGrade == 1 ? FLinearColor(0.8f, 0.6f, 1.f) : FLinearColor(1.f, 0.4f, 0.4f)), 1, 0);
 		return;
 	}
-	if (Clash.DStage == 11 || Clash.DStage == 12)
+	if ((Clash.DStage == 11 || Clash.DStage == 12) && !(Clash.DStage == 12 && ZoogiDrill::IsPost(Clash.Def.Get()))) // b376: no DEFEND / COUNTER menu for a training post
 	{
 		const bool bRival = Clash.DStage == 12;
 		const AZoogiBall* Who = bRival ? D : A;

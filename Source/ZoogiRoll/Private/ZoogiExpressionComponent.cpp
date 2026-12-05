@@ -1,4 +1,5 @@
 #include "ZoogiExpressionComponent.h"
+#include "GameFramework/WorldSettings.h"
 #include "ZoogiRoll.h"
 #include "ZoogiBall.h"
 #include "ZoogiGameMode.h"
@@ -8,6 +9,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
+#include "Engine/Texture.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -101,6 +105,70 @@ void UZoogiExpressionComponent::Setup()
 	bSetup = true;
 	Logged = EZoogiExpr::Num;
 	UE_LOG(LogZoogi, Log, TEXT("Expr setup P%d %s: eyes %s, core %s"), B->PlayerIndex + 1, *B->Def.Name, EyeMID ? TEXT("atlas") : TEXT("missing"), CoreMID ? TEXT("yes") : TEXT("no"));
+}
+
+// b399 (Evan: "add the expressions to these models"): the 12 painted faces on the marble skins
+const TCHAR* UZoogiExpressionComponent::BallFaceName(EZoogiExpr E, const FString& Key)
+{
+	switch (E)
+	{
+	case EZoogiExpr::Focused: case EZoogiExpr::Determined: return TEXT("determined");
+	case EZoogiExpr::Excited: return TEXT("happy");
+	case EZoogiExpr::Happy: return TEXT("laughing");
+	case EZoogiExpr::Dizzy: return TEXT("hurt_dizzy");
+	case EZoogiExpr::Worried: return TEXT("scared");
+	case EZoogiExpr::KO: return TEXT("crying");
+	case EZoogiExpr::Sad: return TEXT("sad");
+	case EZoogiExpr::Guard: return TEXT("angry");
+	case EZoogiExpr::Flourish: return (Key == TEXT("pinpoint") || Key == TEXT("nightshade") || Key == TEXT("vex")) ? TEXT("smug") : TEXT("wink");
+	default: return TEXT("happy");
+	}
+}
+void UZoogiExpressionComponent::SetupBallFace(UMaterialInstanceDynamic* MID, const FString& Key)
+{
+	AZoogiBall* B = Ball();
+	if (!B || !MID) return;
+	BallMID = MID; BallKey = Key; BallShown = NAME_None; EyeMID = nullptr; CoreMID = nullptr;
+	Persona = FPersona(); Persona.bVisor = true; // no blink cell - the whole face is one texture
+	NextIdleFlourish = FMath::FRandRange(Persona.IdleFlourishMin, Persona.IdleFlourishMax);
+	LastKOs = B->KnockOuts; LastOrbs = B->OrbsScored; LastStun = B->StunTurns; LastBound = B->BoundShots; LastScore = B->Score;
+	SpawnZ = B->GetActorLocation().Z;
+	bSetup = true; Logged = EZoogiExpr::Num;
+#if WITH_EDITOR
+	static bool bLogged = false; // calibration: which way the painted front faces on the engine sphere
+	if (!bLogged && B->Visual && B->Visual->GetStaticMesh() && B->Visual->GetStaticMesh()->GetRenderData())
+	{
+		bLogged = true;
+		const FStaticMeshLODResources& L = B->Visual->GetStaticMesh()->GetRenderData()->LODResources[0];
+		const FVector2f Want[] = { FVector2f(0.25f, 0.5f), FVector2f(0.5f, 0.5f), FVector2f(0.25f, 0.1f) };
+		for (const FVector2f& W : Want)
+		{
+			int32 Best = 0; float Bd = 1e9f;
+			for (uint32 v = 0; v < L.VertexBuffers.StaticMeshVertexBuffer.GetNumVertices(); ++v) { const float D = (L.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(v, 0) - W).Size(); if (D < Bd) { Bd = D; Best = v; } }
+			const FVector P = FVector(L.VertexBuffers.PositionVertexBuffer.VertexPosition(Best)).GetSafeNormal();
+			UE_LOG(LogZoogi, Log, TEXT("BALLFACE calib uv (%.2f, %.2f) -> local dir (%.2f, %.2f, %.2f) (uv err %.3f)"), W.X, W.Y, P.X, P.Y, P.Z, Bd);
+		}
+	}
+#endif
+	UE_LOG(LogZoogi, Log, TEXT("Expr setup P%d %s: ball face %s"), B->PlayerIndex + 1, *B->Def.Name, *Key);
+}
+
+void UZoogiExpressionComponent::FaceOverride(FName Face, float Seconds)
+{	// b400
+	if (Face.IsNone()) return;
+	FaceOvr = Face; FaceOvrUntil = FPlatformTime::Seconds() + Seconds;
+	const FString S = Face.ToString();
+	EZoogiExpr E = EZoogiExpr::Excited;
+	if (S == TEXT("determined")) E = EZoogiExpr::Determined; else if (S == TEXT("angry")) E = EZoogiExpr::Guard;
+	else if (S == TEXT("scared")) E = EZoogiExpr::Worried; else if (S == TEXT("smug") || S == TEXT("wink")) E = EZoogiExpr::Flourish;
+	else if (S == TEXT("laughing")) E = EZoogiExpr::Happy; else if (S == TEXT("crying")) E = EZoogiExpr::KO;
+	else if (S == TEXT("hurt_dizzy")) E = EZoogiExpr::Dizzy; else if (S == TEXT("sad")) E = EZoogiExpr::Sad;
+	Trigger(E, Seconds, TEXT("faceoff"));
+}
+
+void UZoogiExpressionComponent::LookOverride(const FVector& At, float Seconds)
+{
+	LookAt = At; LookUntil = FPlatformTime::Seconds() + Seconds;
 }
 
 void UZoogiExpressionComponent::Trigger(EZoogiExpr E, float Duration, const TCHAR* Why)
@@ -303,6 +371,24 @@ void UZoogiExpressionComponent::TickComponent(float Dt, ELevelTick TickType, FAc
 void UZoogiExpressionComponent::Apply(EZoogiExpr Shown, float Dt)
 {
 	AZoogiBall* B = Ball();
+	if (BallMID)
+	{	// b399: swap the whole marble face texture when the mood changes
+		static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoBallFaces"));
+		const FName Nm = (FaceOvrUntil > FPlatformTime::Seconds() && !FaceOvr.IsNone()) ? FaceOvr : FName(BallFaceName(Current, BallKey)); // b400 face-off faces
+		if (!bOff && Nm != BallShown)
+		{
+			TObjectPtr<UTexture>* Hit = BallTex.Find(Nm);
+			UTexture* T = Hit ? Hit->Get() : nullptr;
+			if (!Hit)
+			{
+				const FString P = FString::Printf(TEXT("/Game/Zoogis/Balls/Faces/T_BallX_%s_%s.T_BallX_%s_%s"), *BallKey, *Nm.ToString(), *BallKey, *Nm.ToString());
+				T = LoadObject<UTexture>(nullptr, *P, nullptr, LOAD_NoWarn | LOAD_Quiet);
+				BallTex.Add(Nm, T);
+			}
+			if (T) BallMID->SetTextureParameterValue(TEXT("Tex"), T);
+			BallShown = Nm;
+		}
+	}
 	const float T = Clock * Persona.Tempo;
 	const EZoogiExpr Mood = Current; // body / nub motion follows the mood, not the blink cell
 	if (EyeMID)
@@ -394,6 +480,18 @@ void UZoogiExpressionComponent::TickFace(AZoogiGameMode* GM, float Dt)
 	//  - every other Zoogi keeps its natural roll orientation (face turn off).
 	AZoogiBall* B = Ball();
 	if (!FaceCamera()) { B->SetFaceTarget(false, FQuat::Identity); return; }
+	if (LookUntil > FPlatformTime::Seconds())
+	{	// b400 face-off: both faces find the lens, rolling or not
+		const FVector D = LookAt - B->GetActorLocation();
+		if (D.Size2D() > 1.f)
+		{
+			const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+			const float Pitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(D.Z, D.Size2D())), 0.f, FaceMaxTilt());
+			const float Dil = GetWorld()->GetWorldSettings() ? FMath::Max(GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation(), 0.02f) : 1.f;
+			B->SetFaceTarget(true, FRotator(Pitch, Yaw, 0.f).Quaternion(), 12.f / Dil); // turns in real time, even in the slow-mo beat
+			return;
+		}
+	}
 	const bool bSettled = !IsFalling() && B->PlanarSpeed() < 70.f && FMath::Abs(B->GetBallVelocity().Z) < 60.f;
 	if (!bSettled) { B->SetFaceTarget(false, FQuat::Identity); return; }
 

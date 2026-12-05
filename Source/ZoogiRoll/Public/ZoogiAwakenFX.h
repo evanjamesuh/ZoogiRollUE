@@ -49,6 +49,8 @@ public:
 	static void OnInfuse(UWorld* World, AZoogiBall* Ball, EZoogiArtifact Artifact);
 	/** b266: the Awaken cinematic - sky vortex, a meteor touching down on the Zoogi, then Then() (the real Awaken) and a chain of explosions. Look only. Returns false (and runs Then now) when off (-ZoogiNoAwakenCine). */
 	static bool PlayCinematic(UWorld* World, AZoogiBall* Ball, TFunction<void()> Then);
+	/** b355 (Evan: "Awaken - select landing point like we had originally"): the next PlayCinematic drops its meteor here, not on the Zoogi */
+	static void SetNextLanding(const FVector& At);
 	/** Review / capture entry (AZoogiKFXPreview plan "AFX_*" events). Param: LaunchRing (power from, power to, ramp s),
 	 *  ShockChain (stop time, 0 = never), VoidPortal (target offset). */
 	static AZoogiAwakenFX* SpawnFX(UWorld* World, EZoogiAwakenFX Kind, const FVector& Ground, float Scale, AZoogiBall* Ball, const FVector& Param, AActor* TargetActor = nullptr);

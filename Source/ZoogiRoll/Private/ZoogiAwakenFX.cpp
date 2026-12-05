@@ -118,11 +118,14 @@ AZoogiAwakenFX::AZoogiAwakenFX()
 
 static bool GAwakenCineNow = false; // b265: true while the cinematic re-enters OnInfuse for the real Awaken FX
 
+static bool GCineLand = false; static FVector GCineLandP = FVector::ZeroVector; // b355
+void AZoogiAwakenFX::SetNextLanding(const FVector& At) { GCineLand = true; GCineLandP = At; }
 bool AZoogiAwakenFX::PlayCinematic(UWorld* World, AZoogiBall* InBall, TFunction<void()> Then)
 {
 	static const bool bNoCine = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoAwakenCine"));
+	const bool bLand = GCineLand; const FVector LandP = GCineLandP; GCineLand = false; // b355: the picked landing point
 	if (bNoCine || !World || !InBall) { if (Then) Then(); return false; }
-	const FVector G0 = InBall->BallLocation() - FVector(0, 0, ZoogiConst::ZoogiRadius - 2.f);
+	const FVector G0 = bLand ? LandP : InBall->BallLocation() - FVector(0, 0, ZoogiConst::ZoogiRadius - 2.f);
 	APlayerCameraManager* PCM = UGameplayStatics::GetPlayerCameraManager(World, 0);
 	FVector Away = G0 - (PCM ? PCM->GetCameraLocation() : G0 - FVector(600.f, 0.f, 0.f));
 	Away.Z = 0.f; Away = Away.GetSafeNormal(); if (Away.IsNearlyZero()) Away = FVector::ForwardVector;
@@ -148,12 +151,12 @@ bool AZoogiAwakenFX::PlayCinematic(UWorld* World, AZoogiBall* InBall, TFunction<
 				PC->SetViewTargetWithBlend(Cam, 0.f);
 				const double T0 = FPlatformTime::Seconds();
 				const float EndT = Land + 1.15f;
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WCam, WPC, Prev, WBc, Sky, CamPos, T0, MeteorAt, Land, EndT](float) -> bool
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WCam, WPC, Prev, WBc, Sky, CamPos, T0, MeteorAt, Land, EndT, bLand, G0](float) -> bool
 				{
 					ACameraActor* C = WCam.Get();
 					if (!C) return false;
 					const float Ts = (float)(FPlatformTime::Seconds() - T0);
-					const FVector BallP = WBc.IsValid() ? WBc->BallLocation() : Sky - FVector(0, 0, 600.f);
+					const FVector BallP = bLand ? G0 : (WBc.IsValid() ? WBc->BallLocation() : Sky - FVector(0, 0, 600.f));
 					const float A = FMath::SmoothStep(MeteorAt, Land, Ts); // look from the vortex down to the Zoogi as the rock falls
 					const FVector Look = FMath::Lerp(Sky, BallP, A);
 					C->SetActorLocationAndRotation(CamPos + (BallP - CamPos).GetSafeNormal2D() * 120.f * FMath::Clamp(Ts / EndT, 0.f, 1.f), (Look - CamPos).Rotation());
@@ -171,25 +174,25 @@ bool AZoogiAwakenFX::PlayCinematic(UWorld* World, AZoogiBall* InBall, TFunction<
 	ZoogiUtil::PlaySfx(World, TEXT("Whoosh"), 0.8f, 0.7f);
 	TWeakObjectPtr<AZoogiBall> WB(InBall);
 	FTimerHandle H1, H2;
-	World->GetTimerManager().SetTimer(H1, FTimerDelegate::CreateLambda([World, WB, Sky]()
+	World->GetTimerManager().SetTimer(H1, FTimerDelegate::CreateLambda([World, WB, Sky, bLand, G0]()
 	{
 		if (!WB.IsValid()) return;
-		FZoogiMeteorOptions O; O.RockDiameter = 240.f; O.SkyHeight = 600.f; O.bPerceptionSpace = false; O.Target = WB.Get();
-		const FVector Imp = WB->BallLocation() - FVector(0, 0, ZoogiConst::ZoogiRadius - 2.f);
+		FZoogiMeteorOptions O; O.RockDiameter = 240.f; O.SkyHeight = 600.f; O.bPerceptionSpace = false; O.Target = bLand ? nullptr : WB.Get();
+		const FVector Imp = bLand ? G0 : WB->BallLocation() - FVector(0, 0, ZoogiConst::ZoogiRadius - 2.f);
 		AZoogiTitanMeteorFX::PlayMeteor(World, FVector(Sky.X, Sky.Y, Imp.Z), Imp, 1.15f, O);
 	}), MeteorAt, false);
-	World->GetTimerManager().SetTimer(H2, FTimerDelegate::CreateLambda([World, WB, Then]()
+	World->GetTimerManager().SetTimer(H2, FTimerDelegate::CreateLambda([World, WB, Then, bLand, G0]()
 	{
 		if (Then) Then(); // the Zoogi's own Awaken
 		if (!WB.IsValid()) return;
 		for (int32 k = 0; k < 5; ++k)
 		{	// then a chain of explosions around it
 			FTimerHandle Hk;
-			World->GetTimerManager().SetTimer(Hk, FTimerDelegate::CreateLambda([World, WB, k]()
+			World->GetTimerManager().SetTimer(Hk, FTimerDelegate::CreateLambda([World, WB, k, bLand, G0]()
 			{
 				if (!WB.IsValid()) return;
 				const float A = k * 72.f + FMath::FRandRange(-20.f, 20.f), R = FMath::FRandRange(140.f, 260.f);
-				const FVector P = WB->BallLocation() + FVector(FMath::Cos(FMath::DegreesToRadians(A)) * R, FMath::Sin(FMath::DegreesToRadians(A)) * R, 20.f);
+				const FVector P = (bLand ? G0 : WB->BallLocation()) + FVector(FMath::Cos(FMath::DegreesToRadians(A)) * R, FMath::Sin(FMath::DegreesToRadians(A)) * R, 20.f);
 				AZoogiFX::Spawn(World, P, FLinearColor(1.f, 0.55f, 0.15f), 120.f, 0.35f, false, 14.f);
 				AZoogiFX::Spawn(World, P, FLinearColor(1.f, 0.95f, 0.75f), 40.f, 0.12f, false, 18.f);
 				ZoogiUtil::PlaySfx(World, TEXT("Explosion"), 0.45f, 0.9f + 0.08f * k);

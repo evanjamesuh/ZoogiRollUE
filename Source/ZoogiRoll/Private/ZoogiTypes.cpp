@@ -42,7 +42,9 @@ static TArray<FZoogiDef> BuildRoster()
 		D.Id = Id; D.Name = Name; D.Type = Type;
 		D.Color = ZoogiUtil::Hex(C1); D.Secondary = ZoogiUtil::Hex(C2);
 		D.Ability = Ability; D.AbilityDesc = Desc;
-		D.Speed = Spd; D.Power = Pow; D.Defense = Def; D.Control = Ctl;
+		// b434 (Evan Dec 4: "Make all zoogi the same speed and weight"): every Zoogi has SPEED 60 and DEFENSE 60 - the same body weight
+		// (MassRatio 1.0: rolling, collisions, knockback) and the same drive; POWER / CONTROL and the abilities stay their own.
+		(void)Spd; (void)Def; D.Speed = 60; D.Power = Pow; D.Defense = 60; D.Control = Ctl;
 		return D;
 	};
 	// Oct 6: the 8 Buzzy bible characters (Zoogy Roll Master Asset Bible, section 1) replace the old 7. Each one inherits
@@ -77,8 +79,8 @@ static TArray<FZoogiDef> BuildRoster()
 		TEXT("Ricochets toward the nearest target after a hit"), 70, 75, 60, 80)); P(EZoogiPower::Ricochet, TEXT("Lars"));
 	R.Add(Make("pinpoint", TEXT("Pinpoint"), TEXT("Precision"), TEXT("#8B5CF6"), TEXT("#A78BFA"), TEXT("Laser Trajectory"),
 		TEXT("Laser-guided strike: the locked shot hits 30% harder"), 60, 65, 45, 95)); P(EZoogiPower::LockOn, TEXT("Pinpoint"));
-	R.Add(Make("bolt", TEXT("Bolt"), TEXT("Electric"), TEXT("#FBBF24"), TEXT("#FDE047"), TEXT("Static Shock"),
-		TEXT("Phase through enemies and stun them"), 80, 55, 40, 70)); P(EZoogiPower::StaticShock, TEXT("Bolt"));
+	R.Add(Make("bolt", TEXT("Bolt"), TEXT("Electric"), TEXT("#FBBF24"), TEXT("#FDE047"), TEXT("Bolt Balls"),
+		TEXT("Three purple lightning bolts fly at the nearest rivals and orbs"), 80, 55, 40, 70)); P(EZoogiPower::BoltBalls, TEXT("Bolt")); // b328 (Evan): Bolt Balls is Bolt's power
 	R.Add(Make("nightshade", TEXT("Nightshade"), TEXT("Shadow"), TEXT("#6B46C1"), TEXT("#9F7AEA"), TEXT("Shadow Stun"),
 		TEXT("A short shadow pulse that freezes nearby opponents and skips their next turn"), 62, 68, 64, 84)); P(EZoogiPower::ShadowStun, TEXT("Nightshade"));
 	R.Add(Make("wraps", TEXT("Wraps"), TEXT("Mummy"), TEXT("#8B7355"), TEXT("#D4C4B0"), TEXT("Bandage Bind"),
@@ -314,14 +316,30 @@ namespace
 		};
 		// impacts (physically modelled + Lyra body hits)
 		static const bool bSoftHits = FParse::Param(FCommandLine::Get(), TEXT("ZoogiSoftHits"));
-		Add(TEXT("HitCrack"), Seq(TEXT("Real"), TEXT("SW_BallClack"), 6), 1.0f, 0.f, Seq(TEXT("SFX"), TEXT("Lyra_MeleeImpact"), 3), bSoftHits ? 0.45f : 0.8f, bSoftHits ? 0.55f : 0.35f); // heavy hits get a body thump (b166: louder, on more hits)
+		// b363 (Evan: "natural like pool balls ... wooden floor or solid marbles hit"): recorded marble clacks (Buzzy / ElevenLabs SFX,
+		// SourceArt/Audio/Marble, Scripts/import_marble_sfx.py). Heavy hits add a solid stone-ball knock. -ZoogiOldHits = the b166 set.
+		static const bool bOldHits = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldHits"));
+		if (bOldHits)
+		{
+			Add(TEXT("HitCrack"), Seq(TEXT("Real"), TEXT("SW_BallClack"), 6), 2.4f, 0.f, Seq(TEXT("SFX"), TEXT("Lyra_MeleeImpact"), 3), bSoftHits ? 0.45f : 0.8f, bSoftHits ? 0.55f : 0.35f); // heavy hits get a body thump (b166: louder, on more hits)
+			Add(TEXT("HitClick"), Seq(TEXT("Real"), TEXT("SW_BallClack"), 6), 2.0f);
+			Add(TEXT("Clack"), Seq(TEXT("Real"), TEXT("SW_WallKnock"), 5), 1.8f);
+			Add(TEXT("WallKnock"), Seq(TEXT("Real"), TEXT("SW_WallKnock"), 5), 1.8f);
+		}
+		else
+		{
+			Add(TEXT("HitCrack"), Seq(TEXT("Marble"), TEXT("SW_MarbleClack"), 6), 2.2f, 0.f, Seq(TEXT("Marble"), TEXT("SW_MarbleStone"), 6), bSoftHits ? 0.35f : 0.6f, bSoftHits ? 0.7f : 0.55f);
+			Add(TEXT("HitClick"), Seq(TEXT("Marble"), TEXT("SW_MarbleClack"), 6), 1.9f);
+			Add(TEXT("Clack"), Seq(TEXT("Marble"), TEXT("SW_MarbleStone"), 6), 1.7f);
+			Add(TEXT("WallKnock"), Seq(TEXT("Marble"), TEXT("SW_MarbleStone"), 6), 1.7f);
+		}
+		Add(TEXT("FloorWood"), Seq(TEXT("Marble"), TEXT("SW_MarbleWood"), 4), 1.5f);
+		Add(TEXT("FloorStone"), Seq(TEXT("Marble"), TEXT("SW_MarbleStone"), 6), 1.4f);
+		Add(TEXT("MarbleDrop"), Seq(TEXT("Marble"), TEXT("SW_MarbleDrop"), 1), 1.4f);
 		Add(TEXT("HitCrush"), Seq(TEXT("SFX"), TEXT("Lyra_MeleeImpact"), 3), 1.0f, 0.f, Seq(TEXT("Epic"), TEXT("SW_RockSmash"), 4), 0.7f); // b166 (Evan: "more crushing sounds hard hitting")
-		Add(TEXT("HitClick"), Seq(TEXT("Real"), TEXT("SW_BallClack"), 6), 0.8f);
-		Add(TEXT("Clack"), Seq(TEXT("Real"), TEXT("SW_WallKnock"), 5), 0.9f);
-		Add(TEXT("WallKnock"), Seq(TEXT("Real"), TEXT("SW_WallKnock"), 5), 0.9f);
-		Add(TEXT("OrbClink"), Seq(TEXT("Real"), TEXT("SW_OrbClink"), 6), 0.75f);
-		Add(TEXT("Land"), Seq(TEXT("Real"), TEXT("SW_Land"), 3), 0.9f);
-		Add(TEXT("GuardClang"), Seq(TEXT("SFX"), TEXT("Lyra_MeleeImpact"), 3), 0.7f, 0.5f);
+		Add(TEXT("OrbClink"), bOldHits ? Seq(TEXT("Real"), TEXT("SW_OrbClink"), 6) : Seq(TEXT("Marble"), TEXT("SW_MarbleClack"), 6), bOldHits ? 2.0f : 1.6f); // b366 (Evan): no glass clinks - pool-ball clacks
+		Add(TEXT("Land"), Seq(TEXT("Real"), TEXT("SW_Land"), 3), 1.6f);
+		Add(TEXT("GuardClang"), Seq(TEXT("SFX"), TEXT("Lyra_MeleeImpact"), 3), 0.7f, bOldHits ? 0.5f : 0.f); // b363: no synth layer under the real sounds
 		Add(TEXT("RockCrack"), Seq(TEXT("Impacts"), TEXT("Lyra_ImpactPlaster"), 9), 0.9f, 0.f, Seq(TEXT("Epic"), TEXT("SW_RockSmash"), 4), 0.75f); // b103: + a real rock smash
 		// b103 (Evan: "epic devastating ... realistic rock and debris"; "don't take the war drum literally") - Scripts/synth_epic_sfx.py
 		Add(TEXT("EpicImpact"), Seq(TEXT("Epic"), TEXT("SW_EpicImpact"), 3), 1.0f);
@@ -330,6 +348,11 @@ namespace
 		Add(TEXT("Debris"), Seq(TEXT("Epic"), TEXT("SW_Debris"), 4), 0.9f);
 		Add(TEXT("RockSmash"), Seq(TEXT("Epic"), TEXT("SW_RockSmash"), 4), 1.0f, 0.f, Seq(TEXT("Epic"), TEXT("SW_Debris"), 4), 0.55f);
 		Add(TEXT("Rumble"), Seq(TEXT("Epic"), TEXT("SW_Rumble"), 2), 0.9f);
+		// b437 (Evan: "I didn't hear any crumbling ... more real"): recorded crumble sounds (ElevenLabs via Buzzy, SourceArt/Audio/Crumble, Scripts/import_crumble_sfx.py)
+		Add(TEXT("CrumbleStone"), Seq(TEXT("Crumble"), TEXT("SW_StoneCollapse"), 1), 1.2f);
+		Add(TEXT("CrumbleWood"), Seq(TEXT("Crumble"), TEXT("SW_WoodCollapse"), 1), 1.2f);
+		Add(TEXT("CrumbleCrack"), Seq(TEXT("Crumble"), TEXT("SW_StoneCrack"), 1), 1.1f);
+		Add(TEXT("CrumbleDebris"), Seq(TEXT("Crumble"), TEXT("SW_DebrisSettle"), 1), 1.0f);
 		Add(TEXT("RockShatter"), Seq(TEXT("Impacts"), TEXT("Lyra_ImpactPlasterDebris"), 7), 1.0f, 0.f, Seq(TEXT("Impacts"), TEXT("Lyra_ImpactGlassDebris"), 7), 0.5f);
 		// movement
 		Add(TEXT("Dash"), Seq(TEXT("SFX"), TEXT("Lyra_Dash"), 2), 0.9f);
@@ -338,8 +361,8 @@ namespace
 		Add(TEXT("ArcWhoosh"), Seq(TEXT("SFX"), TEXT("Lyra_JumpPad_Whoosh"), 2), 0.8f);
 		// blasts
 		Add(TEXT("Explosion"), Seq(TEXT("Explosions"), TEXT("Explosions_Grenade_Punch-Close"), 6), 0.9f, 0.f, Seq(TEXT("Epic"), TEXT("SW_Rumble"), 2), 0.7f); // b103: + a sub rumble
-		Add(TEXT("CritBoom"), Seq(TEXT("Explosions"), TEXT("Explosions_Grenade_Punch-Close"), 6), 0.8f, 0.45f, Seq(TEXT("Epic"), TEXT("SW_Debris"), 4), 0.6f); // b103: + falling debris
-		Add(TEXT("Fall"), Seq(TEXT("Explosions"), TEXT("Explosions_Grenade_Punch-Distant"), 4), 0.8f, 0.35f, Seq(TEXT("Epic"), TEXT("SW_Rumble"), 2), 0.6f);
+		Add(TEXT("CritBoom"), Seq(TEXT("Explosions"), TEXT("Explosions_Grenade_Punch-Close"), 6), 0.8f, bOldHits ? 0.45f : 0.f, Seq(TEXT("Epic"), TEXT("SW_Debris"), 4), 0.6f); // b103: + falling debris
+		Add(TEXT("Fall"), Seq(TEXT("Explosions"), TEXT("Explosions_Grenade_Punch-Distant"), 4), 0.8f, bOldHits ? 0.35f : 0.f, Seq(TEXT("Epic"), TEXT("SW_Rumble"), 2), 0.6f);
 		// game / UI
 		Add(TEXT("Score"), Seq(TEXT("SFX"), TEXT("Lyra_BasePickup"), 3), 0.9f);
 		Add(TEXT("Win"), Seq(TEXT("SFX"), TEXT("Lyra_EndOfRound-Victory_01"), 1, false), 0.9f);
@@ -347,6 +370,30 @@ namespace
 		Add(TEXT("UiClick"), Seq(TEXT("UI"), TEXT("ButtonClick"), 1, false), 0.8f);
 		Add(TEXT("UiConfirm"), Seq(TEXT("UI"), TEXT("Lyra_UI_MainMenu_Select"), 1, false), 0.8f);
 		Add(TEXT("UiCancel"), Seq(TEXT("UI"), TEXT("Lyra_UI_SubMenu_Back"), 1, false), 0.8f);
+		Add(TEXT("UiBack"), Seq(TEXT("UI"), TEXT("Lyra_UI_SubMenu_Back"), 1, false), 0.8f); // b363: UiBack had no sound asset at all
+		// b363 (Evan: "everything must have a natural realistic sound effect"): the last synthesized sounds - zaps, element stingers, Awaken
+		// charge, inhale, climax rumble, turn cue - now play recorded-style sounds (Buzzy / ElevenLabs SFX, SourceArt/Audio/Nat,
+		// Scripts/import_nat_sfx.py). -ZoogiOldHits keeps the old synthesized set.
+		if (!bOldHits)
+		{
+			Add(TEXT("Zap"), Seq(TEXT("Nat"), TEXT("SW_NatZap"), 3), 1.5f);
+			Add(TEXT("StingEmber"), Seq(TEXT("Nat"), TEXT("SW_NatFire"), 3), 1.5f);
+			Add(TEXT("StingFrost"), Seq(TEXT("Nat"), TEXT("SW_NatIce"), 3), 1.5f);
+			Add(TEXT("StingStorm"), Seq(TEXT("Nat"), TEXT("SW_NatStorm"), 3), 1.4f);
+			Add(TEXT("StingTitan"), Seq(TEXT("Nat"), TEXT("SW_NatTitan"), 3), 1.5f);
+			Add(TEXT("StingVoid"), Seq(TEXT("Nat"), TEXT("SW_NatVoid"), 3), 1.5f);
+			Add(TEXT("AwakenCharge"), Seq(TEXT("Nat"), TEXT("SW_NatCharge"), 2), 1.4f);
+			Add(TEXT("Inhale"), Seq(TEXT("Nat"), TEXT("SW_NatInhale"), 2), 1.3f);
+			Add(TEXT("ClimaxRumble"), Seq(TEXT("Nat"), TEXT("SW_NatRumble"), 1), 1.5f);
+			Add(TEXT("Turn"), Seq(TEXT("Marble"), TEXT("SW_MarbleWood"), 4), 1.2f);
+		}
+		// b363 arena creatures (ZoogiCritters / ZoogiBirds): startled calls, hops, hisses, wing flaps
+		Add(TEXT("CritPenguin"), Seq(TEXT("Nat"), TEXT("SW_CritPenguin"), 3), 1.f);
+		Add(TEXT("CritBats"), Seq(TEXT("Nat"), TEXT("SW_CritBats"), 1), 1.f);
+		Add(TEXT("CritRabbit"), Seq(TEXT("Nat"), TEXT("SW_CritRabbit"), 1), 1.f);
+		Add(TEXT("CritHiss"), Seq(TEXT("Nat"), TEXT("SW_CritHiss"), 1), 1.f);
+		Add(TEXT("CritScarab"), Seq(TEXT("Nat"), TEXT("SW_CritScarab"), 1), 1.f);
+		Add(TEXT("CritWings"), Seq(TEXT("Nat"), TEXT("SW_CritWings"), 1), 1.f);
 		// Aurex form
 		Add(TEXT("AurexIn"), Seq(TEXT("SFX"), TEXT("Lyra_Plyr_Spawn"), 2), 0.8f);
 		Add(TEXT("Grab"), Seq(TEXT("Real"), TEXT("SW_Land"), 3), 0.8f, 0.f, Seq(TEXT("Foley_Misc"), TEXT("Lyra_FoleyStep"), 9), 0.6f);
@@ -363,6 +410,7 @@ namespace
 		const FString& P = Paths[I];
 		if (TStrongObjectPtr<USoundBase>* F = Cache.Find(P)) return F->Get();
 		USoundBase* S = LoadObject<USoundBase>(nullptr, *P, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!S) UE_LOG(LogTemp, Warning, TEXT("REALSFX missing %s"), *P); // b363: a mapped sound that is not cooked shows up in the log
 		Cache.Add(P, TStrongObjectPtr<USoundBase>(S));
 		return S;
 	}
@@ -376,9 +424,21 @@ void ZoogiUtil::PlaySfx(const UObject* WorldContext, const TCHAR* Name, float Vo
 	if (!bSynthOnly)
 		if (const FRealSfx* R = RealSfx().Find(Name))
 		{
+			// b363: long natural sounds (charge, stingers, rumble, inhale) fired by several Zoogis in the same instant play once, not stacked
+			{
+				static const TSet<FString> Long = { TEXT("AwakenCharge"), TEXT("ClimaxRumble"), TEXT("Inhale"), TEXT("StingEmber"), TEXT("StingFrost"), TEXT("StingStorm"), TEXT("StingTitan"), TEXT("StingVoid") };
+				static TMap<FString, double> LastAt;
+				if (Long.Contains(Name))
+				{
+					const double Now = FPlatformTime::Seconds(); double& L = LastAt.FindOrAdd(Name, -10.0);
+					if (Now - L < 0.4) return;
+					L = Now;
+				}
+			}
 			if (USoundBase* S = RealVariant(R->Main, Name))
 			{
 				UGameplayStatics::PlaySound2D(WorldContext, S, FMath::Min(Volume * R->Vol * GSfxVolume, 3.f), Pitch * FMath::FRandRange(0.97f, 1.03f), 0.f, nullptr, nullptr, true);
+				{ static const bool bSfxLog = FParse::Param(FCommandLine::Get(), TEXT("ZoogiSfxLog")); if (bSfxLog) UE_LOG(LogTemp, Log, TEXT("SFXLOG %s -> %s vol %.2f"), Name, *S->GetName(), Volume); } // b363 sound test
 				if (R->Extra.Num() && Volume >= R->ExtraMin)
 					if (USoundBase* X = RealVariant(R->Extra, FString(Name) + TEXT("+")))
 						UGameplayStatics::PlaySound2D(WorldContext, X, FMath::Min(Volume * R->ExtraVol * GSfxVolume, 3.f), Pitch, 0.f, nullptr, nullptr, true);
@@ -386,6 +446,7 @@ void ZoogiUtil::PlaySfx(const UObject* WorldContext, const TCHAR* Name, float Vo
 				if (SynthVol <= 0.f) return;
 			}
 		}
+	{ static const bool bSfxLog = FParse::Param(FCommandLine::Get(), TEXT("ZoogiSfxLog")); if (bSfxLog) UE_LOG(LogTemp, Log, TEXT("SFXLOG %s -> synth%s"), Name, LoadSound(Name) ? TEXT("") : TEXT(" MISSING")); }
 	if (USoundBase* S = LoadSound(Name)) UGameplayStatics::PlaySound2D(WorldContext, S, FMath::Min(Volume * SynthVol * SfxTrim(Name) * GSfxVolume, 3.f), Pitch, StartTime, nullptr, nullptr, true);
 }
 

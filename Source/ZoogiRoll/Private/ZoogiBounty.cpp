@@ -20,6 +20,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ZoogiStory.h" // b292
 
 void ZoogiFunCanvasText(UCanvas* C, const FString& S, float X, float Y, float Px, const FLinearColor& Col, int32 Align, int32 Which);
 FVector2D ZoogiFunCanvasMeasure(const FString& S, float Px, int32 Which);
@@ -50,7 +51,7 @@ namespace ZoogiBounty
 
 		bool BountyOn() { static const bool b = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoBounty")); return b; }
 		bool ChallengeOn() { static const bool b = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoTurnChallenge")); return b; }
-		bool ModeOk(const AZoogiGameMode* G) { return G && !G->IsRoyaleMatch(); }
+		bool ModeOk(const AZoogiGameMode* G) { return G && !G->IsRoyaleMatch() && !ZoogiStory::InMission(); } // b292 (Evan): no bounty / TURN CHALLENGE in story mode
 
 		FString ChText(ECh C)
 		{
@@ -241,8 +242,39 @@ namespace ZoogiBounty
 		if (Ob) { S.RivalsHit.Add(Ob); if (S.bOrbTouched) S.bOrbThenRival = true; }
 	}
 
+	static void DrawGoal(AZoogiGameMode* G, UCanvas* C, const FString& Tx)
+	{	// b293 (Evan): story stops show what you're training for, in the TURN CHALLENGE card's spot and style
+		if (G->Phase != EZoogiPhase::Aiming || G->bAimActive) return;
+		AZoogiBall* Me = G->GetActiveBall();
+		if (!Me || Me->bCPU || ZoogiSkills::Picking() || ZoogiRedirect::Picking() || ZoogiAwardBanner::Showing()) return;
+		static float Since = 0.f; static int32 LastTurn = -1;
+		const float Now = G->GetWorld() ? G->GetWorld()->GetRealTimeSeconds() : 0.f;
+		if (LastTurn != G->TurnCounter) { LastTurn = G->TurnCounter; Since = Now; }
+		const float Wd = C->ClipX, Ht = C->ClipY, U = FMath::Min(Wd, Ht) / 1080.f;
+		const bool bPort = Ht > Wd;
+		float Px = 28.f * U * (bPort ? 1.15f : 1.f);
+		FVector2D Ts = ZoogiFunCanvasMeasure(Tx, Px, 1);
+		const float MaxW = Wd * 0.9f;
+		if (Ts.X + 120.f * U > MaxW) { Px *= (MaxW - 120.f * U) / FMath::Max(1.f, Ts.X); Ts = ZoogiFunCanvasMeasure(Tx, Px, 1); }
+		// b387 (Evan: "hide the tip in 0.5 s"): it slides in, sits for half a second, slides off
+		if (Now - Since > 0.95f) return;
+		const float In = FMath::Clamp((Now - Since) / 0.2f, 0.f, 1.f) - FMath::Clamp((Now - Since - 0.75f) / 0.2f, 0.f, 1.f);
+		const float Bw = Ts.X + 120.f * U, Bh = Px * 2.4f;
+		const FVector2D Cc(Wd * 0.5f + (1.f - In) * -Wd * 0.6f, Ht * (bPort ? 0.27f : 0.33f));
+		const FLinearColor GoalInk(0.03f, 0.03f, 0.06f, 0.95f), GoalCyan(0.3f, 0.9f, 1.f);
+		ZoogiFunCanvasQuad(C, Cc + FVector2D(8.f, 8.f) * U, Bw, Bh, -3.f, 12.f * U, FLinearColor(0.f, 0.f, 0.f, 0.65f));
+		ZoogiFunCanvasQuad(C, Cc, Bw, Bh, -3.f, 12.f * U, GoalInk);
+		const float TagPx = 22.f * U * (bPort ? 1.15f : 1.f);
+		const FString Tag = TEXT("TRAINING");
+		const FVector2D TagC(Cc.X - Bw * 0.5f + 30.f * U + ZoogiFunCanvasMeasure(Tag, TagPx, 0).X * 0.5f + 20.f * U, Cc.Y - Bh * 0.5f);
+		ZoogiFunCanvasQuad(C, TagC, ZoogiFunCanvasMeasure(Tag, TagPx, 0).X + 36.f * U, TagPx * 1.5f, -4.f, 6.f * U, GoalCyan);
+		ZoogiFunCanvasText(C, Tag, TagC.X, TagC.Y, TagPx, FLinearColor(0.02f, 0.02f, 0.05f), 1, 0);
+		ZoogiFunCanvasText(C, Tx, Cc.X, Cc.Y + Px * 0.1f, Px, FLinearColor::White, 1, 1);
+	}
+
 	void Draw(AZoogiGameMode* G, UCanvas* C, APlayerController* PC)
 	{
+		if (G && C && ZoogiStory::InMission()) { const FString Gl = ZoogiStory::MissionGoal(); if (!Gl.IsEmpty()) DrawGoal(G, C, Gl); return; } // b293
 		if (ZoogiAwardBanner::Showing()) return; // b269 (Evan: nothing covered): the TURN CHALLENGE waits until the round award card is gone
 		if (!G || !C || !PC || !S.bArmed || S.G.Get() != G) return;
 		if (G->Phase != EZoogiPhase::Aiming && G->Phase != EZoogiPhase::Rolling) return;

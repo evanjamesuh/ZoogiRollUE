@@ -1,5 +1,6 @@
 ﻿#include "ZoogiDevMode.h"
 #include "ZoogiP5Style.h"
+#include "ZoogiPerfLog.h" // b325
 #include "ZoogiPlayerController.h"
 #include "ZoogiDevConfig.h"
 #include "ZoogiCamConfig.h"
@@ -487,6 +488,7 @@ public:
 						+ SScrollBox::Slot()[Row(Btn(T(TEXT("PLAY TEST")), [](AZoogiDevMode* M) { M->ClosePanel(); }, Green), Btn(T(TEXT("HIDE PANEL")), [](AZoogiDevMode* M) { M->bPanelHidden = true; }, Grey))]
 						+ SScrollBox::Slot()[Row(Btn(TAttribute<FText>::CreateLambda([]() { return T(ZoogiDevSkills::AllOpen() ? TEXT("ALL SKILLS: ON") : TEXT("ALL SKILLS: OFF")); }), [](AZoogiDevMode* M) { ZoogiDevSkills::SetAllOpen(!ZoogiDevSkills::AllOpen()); }, Gold),
 							Btn(T(TEXT("(TEST - NEXT MATCH)")), [](AZoogiDevMode* M) { ZoogiDevSkills::SetAllOpen(!ZoogiDevSkills::AllOpen()); }, Grey))] // b176d
+						+ SScrollBox::Slot()[Row(Btn(TAttribute<FText>::CreateLambda([]() { return T(ZoogiPerfLog::OverlayOn() ? TEXT("HIDE FPS") : TEXT("SHOW FPS")); }), [](AZoogiDevMode* M) { ZoogiPerfLog::ToggleOverlay(); }, Gold), Btn(T(TEXT("(FPS / 1% LOW / HITCHES)")), [](AZoogiDevMode* M) { ZoogiPerfLog::ToggleOverlay(); }, Grey))] // b325
 						+ SScrollBox::Slot()[Row(Btn(T(TEXT("ANIME DIRECTOR")), [](AZoogiDevMode* M) { ZoogiAnimeCues::ToggleDirector(); }, Gold), Btn(T(TEXT("(F6 ANYWHERE)")), [](AZoogiDevMode* M) { ZoogiAnimeCues::ToggleDirector(); }, Grey))] // b164
 						+ SScrollBox::Slot()[Row(Btn(TAttribute<FText>::CreateLambda([this]() { return T(Dev.IsValid() && Dev->IsTopView() ? TEXT("GAME VIEW") : TEXT("TOP VIEW")); }), [](AZoogiDevMode* M) { M->ToggleTopView(); }),
 							Btn(TAttribute<FText>::CreateLambda([this]() { return T(Dev.IsValid() && Dev->IsFreeCam() ? TEXT("GAME VIEW") : TEXT("FREE CAM")); }), [](AZoogiDevMode* M) { M->ToggleFreeCam(); }, Gold))]

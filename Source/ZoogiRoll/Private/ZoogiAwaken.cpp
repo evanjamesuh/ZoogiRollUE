@@ -23,6 +23,8 @@
 #include "ZoogiActionFun.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ZoogiStory.h" // b292
+#include "ZoogiUnlocks.h" // b292
 
 namespace
 {
@@ -660,6 +662,8 @@ void AZoogiGameMode::CardsPlanCPUAwaken()
 	// GameRng so the cards-mode RNG stream (shots, cards) is not shifted by this decision.
 	AZoogiBall* B = GetActiveBall();
 	if (!B || bAwakenDone || !B->bCPU || bStandbyAwaken) return;
+	if (ZoogiStory::MissionStage() >= 0) return; // b378: story rivals never awaken (only Blue does, in the anime)
+	if (ZoogiStory::MissionStage() >= 0 && !ZoogiUnlocks::Awaken()) return; // b292: story CPUs awaken only once AWAKEN is unlocked
 	if (AwakenChargeOn())
 	{
 		// Awaken charge rule (Oct 20): the CPU awakens as soon as its card pips are full (its own affinity element)

@@ -413,6 +413,8 @@ void UZoogiMenuRoot::StartModeCard(int32 Card)
 	UE_LOG(LogZoogi, Log, TEXT("MODE SELECT card %d %s"), Card, Name);
 	auto CPUs = [G]() { for (int32 i = 0; i < G->MenuPlayers.Num(); ++i) G->MenuPlayers[i].bCPU = i > 0; };
 	const ZoogiModeSel::ECardId Id = Card >= 0 && Card < (int32)UE_ARRAY_COUNT(ZoogiModeSel::Cards) ? ZoogiModeSel::Cards[Card].Id : ZoogiModeSel::ECardId::Story;
+	if (Id != ZoogiModeSel::ECardId::Party) // b403 (Evan): after Chapter 9 the SUPERPOWER skill list is on in Raid, Party modes, Multiplayer and Training - never Classic
+		ZoogiStory::SetSkillListMode(Id == ZoogiModeSel::ECardId::Raid || Id == ZoogiModeSel::ECardId::Multi || Id == ZoogiModeSel::ECardId::Training || ZoogiModeSel::IsVoyMode(Id), Id == ZoogiModeSel::ECardId::Multi || ZoogiModeSel::IsVoyMode(Id) /* b406: no Chapter 9 needed */);
 	if (Id != ZoogiModeSel::ECardId::BossRush) ZoogiParty::Arm(G, ZoogiParty::EKind::None); // b273: any other card clears a party mode
 	if (ZoogiModeSel::IsVoyMode(Id))
 	{	// b273 PARTY MODES
@@ -540,6 +542,13 @@ void UZoogiMenuRoot::StartTrickShot()
 	ZoogiTrickShot::Arm(G);
 	ZoogiLoadScreen::ArmMode(); // b283
 	Fire("Start", 0);
+}
+
+void UZoogiMenuRoot::StartStory()
+{
+	for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(ZoogiModeSel::Cards); ++i)
+		if (ZoogiModeSel::Cards[i].Id == ZoogiModeSel::ECardId::Story) { SetFrontBattle(true); StartModeCard(i); return; }
+	UE_LOG(LogZoogi, Warning, TEXT("STORY card missing"));
 }
 
 void UZoogiMenuRoot::StartSkillLab()

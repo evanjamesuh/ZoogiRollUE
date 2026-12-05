@@ -32,12 +32,15 @@ namespace ZoogiBirds
 		TArray<FBird> Birds;
 		TWeakObjectPtr<AZoogiGameMode> GG; int32 MatchKey = -1; bool bFlyoverDone = false; float ChirpT = 4.f, FloorZ = 0.f, CourtR = 1500.f; FVector Ctr = FVector::ZeroVector;
 		FRandomStream R(7);
+		EZoogiArena GTheme = EZoogiArena::Meadow; // b362: the perching birds of each arena
 
 		bool On(const AZoogiGameMode* G)
 		{
 			static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoBirds"));
 			static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBirdsAll"));
-			return !bOff && G && G->Arena && (bAll || G->Arena->GetTheme() == EZoogiArena::Meadow);
+			if (!(!bOff && G && G->Arena)) return false;
+			const EZoogiArena Th = G->Arena->GetTheme(); // b362 (Evan "Add all"): snow owls, pigeons, holo birds, sparrows
+			return bAll || Th == EZoogiArena::Meadow || Th == EZoogiArena::Frozen || Th == EZoogiArena::Arabian || Th == EZoogiArena::Neon || Th == EZoogiArena::Training;
 		}
 		UStaticMesh* Shape(const TCHAR* N) { return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), N, N), nullptr, LOAD_NoWarn | LOAD_Quiet); }
 		UStaticMeshComponent* Part(AActor* A, USceneComponent* Parent, const TCHAR* Mesh, const FVector& Loc, const FVector& Scl, const FRotator& Rot, const FLinearColor& Col)
@@ -66,8 +69,16 @@ namespace ZoogiBirds
 				{ FLinearColor(0.95f, 0.78f, 0.05f), FLinearColor(1.f, 0.92f, 0.5f), FLinearColor(0.05f, 0.05f, 0.05f) },
 				{ FLinearColor(0.8f, 0.05f, 0.05f), FLinearColor(0.9f, 0.2f, 0.15f), FLinearColor(0.45f, 0.03f, 0.03f) } };
 			const int32 Pi = R.RandRange(0, 3);
-			const FLinearColor Bc = Pal[Pi][0], Be = Pal[Pi][1], Wc = Pal[Pi][2], Bk(1.f, 0.55f, 0.08f), Ey(0.01f, 0.01f, 0.01f);
-			const float K = R.FRandRange(1.9f, 2.3f); // b179b: readable from the game camera
+			FLinearColor Bc = Pal[Pi][0], Be = Pal[Pi][1], Wc = Pal[Pi][2], Bk(1.f, 0.55f, 0.08f), Ey(0.01f, 0.01f, 0.01f);
+			float K = R.FRandRange(1.9f, 2.3f); // b179b: readable from the game camera
+			switch (GTheme)
+			{	// b362: snow owl / pigeon / holo bird / sparrow
+			case EZoogiArena::Frozen: Bc = FLinearColor(0.92f, 0.94f, 0.97f); Be = FLinearColor(1.f, 1.f, 1.f); Wc = FLinearColor(0.7f, 0.74f, 0.8f); Bk = FLinearColor(0.15f, 0.15f, 0.15f); Ey = FLinearColor(1.f, 0.75f, 0.05f); K *= 1.45f; break;
+			case EZoogiArena::Arabian: Bc = FLinearColor(0.36f, 0.38f, 0.44f); Be = FLinearColor(0.42f, 0.36f, 0.52f); Wc = FLinearColor(0.22f, 0.23f, 0.27f); Bk = FLinearColor(0.85f, 0.6f, 0.5f); K *= 1.1f; break;
+			case EZoogiArena::Neon: Bc = FLinearColor(0.05f, 0.85f, 1.f); Be = FLinearColor(1.f, 0.15f, 0.75f); Wc = FLinearColor(0.4f, 1.f, 1.f); Bk = FLinearColor(1.f, 0.9f, 0.2f); break;
+			case EZoogiArena::Training: Bc = FLinearColor(0.3f, 0.19f, 0.09f); Be = FLinearColor(0.85f, 0.75f, 0.6f); Wc = FLinearColor(0.18f, 0.11f, 0.05f); K *= 0.9f; break;
+			default: break;
+			}
 			Part(A, Body, TEXT("Sphere"), FVector(0, 0, 12) * K, FVector(0.32f, 0.2f, 0.19f) * K, FRotator(-8.f, 0, 0), Bc);
 			Part(A, Body, TEXT("Sphere"), FVector(3, 0, 9) * K, FVector(0.22f, 0.16f, 0.13f) * K, FRotator::ZeroRotator, Be); // belly
 			Part(A, Body, TEXT("Sphere"), FVector(15, 0, 21) * K, FVector(0.14f, 0.13f, 0.13f) * K, FRotator::ZeroRotator, Bc); // head
@@ -124,7 +135,7 @@ namespace ZoogiBirds
 			FVector Away = (B.Pos - From).GetSafeNormal2D(); if (Away.IsNearlyZero()) Away = FRotator(0.f, R.FRandRange(0.f, 360.f), 0.f).Vector();
 			Away = Away.RotateAngleAxis(R.FRandRange(-35.f, 35.f), FVector::UpVector);
 			B.S = EB::Flee; B.T = 0.f; B.Vel = Away * R.FRandRange(500.f, 750.f) + FVector(0.f, 0.f, R.FRandRange(450.f, 650.f)); B.Startle = -1.f;
-			if (AZoogiGameMode* G = GG.Get()) { Chirp(G->GetWorld(), B.Pos, 0.45f); if (R.FRand() < 0.5f) ZoogiUtil::PlaySfx(G, TEXT("Whoosh"), 0.18f, 1.9f); }
+			if (AZoogiGameMode* G = GG.Get()) { Chirp(G->GetWorld(), B.Pos, 0.45f); ZoogiUtil::PlaySfx(G, TEXT("CritWings"), 0.3f, R.FRandRange(0.95f, 1.15f)); /* b363: real wing flaps (was a melee whoosh) */ }
 		}
 	}
 
@@ -145,11 +156,11 @@ namespace ZoogiBirds
 		const float Dt = FMath::Min(0.05f, W->GetDeltaSeconds());
 		if (MatchKey < 0)
 		{	// a new match on the Meadow: the court size, the floor height, a flock on the court + a flyover
-			MatchKey = 1; Ctr = G->Arena->GetActorLocation(); CourtR = G->Arena->GetKnockoffRadius();
+			MatchKey = 1; Ctr = G->Arena->GetActorLocation(); CourtR = G->Arena->GetKnockoffRadius(); GTheme = G->Arena->GetTheme();
 			float Zs = 0.f; int32 N = 0; for (const AZoogiBall* Bz : G->Balls) if (Bz && !Bz->bOut) { Zs += Bz->BallLocation().Z - ZoogiConst::ZoogiRadius; ++N; }
 			FloorZ = N ? Zs / N : Ctr.Z;
 			R.Initialize(GetTypeHash(G->GameSeed) ^ 0x51b1);
-			const int32 NP = 7;
+			const int32 NP = GTheme == EZoogiArena::Frozen ? 3 : GTheme == EZoogiArena::Neon ? 4 : GTheme == EZoogiArena::Training ? 5 : GTheme == EZoogiArena::Arabian ? 6 : 7;
 			for (int32 k = 0; k < NP; ++k) { const FVector P = RandSpot(G); Birds.Add(Make(W, P, R.FRandRange(0.f, 360.f))); }
 			UE_LOG(LogZoogi, Log, TEXT("BIRDS: %d songbirds on the Meadow court (r %.0f, floor %.0f)"), Birds.Num(), CourtR, FloorZ);
 			if (!G->ShotDir.IsEmpty()) G->TakeShotDelayed(TEXT("birds_perched"), 0.5f);

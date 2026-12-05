@@ -1,5 +1,6 @@
 // b182: SHOWTIME / GATTLING - see ZoogiGattling.h
 #include "ZoogiGattling.h"
+#include "ZoogiMapCritters.h" // b390
 #include "ZoogiRaid.h" // b207
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
@@ -30,6 +31,7 @@
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ZoogiUnlocks.h" // b292
 
 void ZoogiFunCanvasText(UCanvas* C, const FString& S, float X, float Y, float Px, const FLinearColor& Col, int32 Align, int32 Which);
 
@@ -76,8 +78,8 @@ namespace ZoogiGattling
 
 		const TArray<double>& BeatsFor(int32 Idx)
 		{
-			static TArray<double> B[3]; static bool bLoaded[3] = { false, false, false };
-			Idx = FMath::Clamp(Idx, 1, 2);
+			static TArray<double> B[4]; static bool bLoaded[4] = { false, false, false, false }; // b411: theme 3
+			Idx = FMath::Clamp(Idx, 1, 3);
 			if (!bLoaded[Idx])
 			{
 				bLoaded[Idx] = true;
@@ -95,7 +97,7 @@ namespace ZoogiGattling
 			for (const AZoogiBall* B : G->Balls) if (B && B != Me && !G->IsAlly(B, Me) && B->Score >= Me->Score) return false;
 			return true;
 		}
-		bool ModeOk(const AZoogiGameMode* G) { return G && G->Arena && !G->bRoyaleMode && !G->bComboMode; }
+		bool ModeOk(const AZoogiGameMode* G) { return G && G->Arena && !G->bComboMode && (ZoogiRaid::Active() || G->bRoyaleMode || FParse::Param(FCommandLine::Get(), TEXT("ZoogiShowtimeAnywhere"))); } // b336 (Evan): SHOWTIME only in raids and battle royale
 
 		AZoogiBall* Human(const AZoogiGameMode* G) { for (AZoogiBall* B : G->Balls) if (B && !B->bCPU) return B; return nullptr; }
 
@@ -136,6 +138,7 @@ namespace ZoogiGattling
 			UWorld* W = G->GetWorld();
 			AZoogiBall* Me = G->GetActiveBall();
 			S.bActive = true; S.bFinale = false; S.Player = Me->PlayerIndex; S.Me = Me;
+			ZoogiMapCritters::OnShowtime(G); // b390 void motes
 			S.C = G->Arena->GetActorLocation(); S.R = G->Arena->GetKnockoffRadius();
 			S.FloorZ = Me->BallLocation().Z - ZoogiConst::ZoogiRadius; S.C.Z = S.FloorZ;
 			S.TileR = S.R * 0.15f;
@@ -316,6 +319,7 @@ namespace ZoogiGattling
 
 	bool Active() { return S.bActive; }
 	float Meter(int32 P) { return (P >= 0 && P < 4) ? S.Meter[P] : 0.f; }
+	void AddMeter(int32 P, float A) { if (P >= 0 && P < 4) S.Meter[P] = FMath::Clamp(S.Meter[P] + A, 0.f, 1.f); } // b391 penguin fans
 	void Reset() { const TWeakObjectPtr<AZoogiGameMode> Gw = S.G; S = FState(); S.G = Gw; }
 
 	void OnContact(AZoogiGameMode* G, AZoogiBall* Shooter, AActor* Other)
@@ -466,6 +470,7 @@ namespace ZoogiGattling
 	void Draw(AZoogiGameMode* G, UCanvas* C, APlayerController* PC)
 	{
 		if (!G || !C || !PC || Off()) return;
+		if (!ZoogiUnlocks::Showtime() || !ModeOk(G)) return; // b292: no SHOWTIME meter until SHOWTIME is unlocked; b336: raids + battle royale only
 		const float U = FMath::Min(C->ClipX, C->ClipY) / 1080.f;
 		const float Wd = C->ClipX, Ht = C->ClipY;
 		const double Tn = Now();

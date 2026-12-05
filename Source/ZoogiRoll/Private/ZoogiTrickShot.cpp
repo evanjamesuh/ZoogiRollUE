@@ -205,7 +205,7 @@ namespace ZoogiTrickShot
 	EZoogiArena TodayArena() { return ArenaFor(DayIndex()); }
 	int32 Streak() { const int32 Last = GetI(TEXT("LastDay"), -100); const int32 D = DayIndex(); return (Last == D || Last == D - 1) ? GetI(TEXT("Streak"), 0) : 0; }
 	int32 BestToday() { return GetI(*FString::Printf(TEXT("Best_%d"), DayIndex()), 0); }
-	bool PopupDue() { return !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoTrickPopup")) && (true || GetI(TEXT("PopupDay"), -1) != DayIndex()); } // b159 (Evan 11:10 "for now ensure pops every time I open the app"): every launch; restore the once-a-day check later
+	bool PopupDue() { return !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoTrickPopup")) && (GetI(TEXT("PopupDay"), -1) != DayIndex() || FParse::Param(FCommandLine::Get(), TEXT("ZoogiTrickEveryLaunch"))); } // b373 (Evan: "put it back at its regular rotation"): once a day again (b159 had it every launch)
 	void MarkPopupShown() { SetI(TEXT("PopupDay"), DayIndex()); if (GConfig) GConfig->Flush(false, GGameUserSettingsIni); }
 
 	void Arm(AZoogiGameMode* G)

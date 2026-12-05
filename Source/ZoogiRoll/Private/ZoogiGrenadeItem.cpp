@@ -1,5 +1,6 @@
 // b130: Prism Grenade pickups - see ZoogiGrenadeItem.h
 #include "ZoogiGrenadeItem.h"
+#include "ZoogiStory.h"
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiBall.h"
@@ -23,7 +24,7 @@ namespace ZoogiGrenade
 {
 	namespace
 	{
-		struct FDrop { TWeakObjectPtr<AActor> A; FVector From = FVector::ZeroVector, To = FVector::ZeroVector; float T = 0.f; bool bLanded = false; };
+		struct FDrop { TWeakObjectPtr<AActor> A; FVector From = FVector::ZeroVector, To = FVector::ZeroVector; float T = 0.f; bool bLanded = false; int32 Kind = 0; /* b338: 0 grenade, 1 ricochet, 2 star magnet, 3 rune seal */ };
 		struct FLobShot { TWeakObjectPtr<AActor> A; TWeakObjectPtr<AZoogiBall> B; FVector From = FVector::ZeroVector, To = FVector::ZeroVector; float T = 0.f, Dur = 0.8f, Spark = 0.f; };
 		TArray<FDrop> Drops;
 		TArray<FLobShot> Lobs;
@@ -32,6 +33,10 @@ namespace ZoogiGrenade
 		bool SameMatch(const AZoogiGameMode* G) { return G && ForG.Get() == G && ForSeed == G->GameSeed && ForFirst.Get() == (G->Balls.Num() > 0 ? G->Balls[0].Get() : nullptr); }
 		FTSTicker::FDelegateHandle Handle;
 		const FLinearColor Glow(0.75f, 0.45f, 1.f);
+		// b338 (Evan): field pickups - Ricochet brown, Star Magnet gold, Rune Seal violet
+		FLinearColor KindCol(int32 K) { return K == 1 ? FLinearColor(0.45f, 0.25f, 0.1f) : K == 2 ? FLinearColor(1.f, 0.8f, 0.2f) : K == 3 ? FLinearColor(0.6f, 0.3f, 1.f) : Glow; }
+		const TCHAR* KindId(int32 K) { return K == 1 ? TEXT("ricochet") : K == 2 ? TEXT("star_magnet") : TEXT("rune_seal"); }
+		const TCHAR* KindName(int32 K) { return K == 1 ? TEXT("RICOCHET") : K == 2 ? TEXT("STAR MAGNET") : TEXT("RUNE SEAL"); }
 		constexpr float FlyTime = 0.9f, Size = 110.f;
 
 		bool Off() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoGrenadeDrops")); return b; }
@@ -47,6 +52,20 @@ namespace ZoogiGrenade
 			for (FLobShot& L : Lobs) if (AActor* A = L.A.Get()) A->Destroy();
 			Drops.Reset(); Lobs.Reset(); Held.Reset(); CpuTurn = -1;
 			ForG = G; ForSeed = G->GameSeed; ForFirst = G->Balls.Num() > 0 ? G->Balls[0].Get() : nullptr;
+		}
+		AActor* MakeOrbVis(UWorld* W, const FVector& At, int32 K)
+		{	// b338: a glowing orb in the pickup's colour
+			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AStaticMeshActor* A = W ? W->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(At), SP) : nullptr;
+			if (!A) return nullptr;
+			A->SetMobility(EComponentMobility::Movable);
+			UStaticMeshComponent* M = A->GetStaticMeshComponent();
+			M->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Sphere")));
+			M->SetMaterial(0, ZoogiUtil::FxMID(A, KindCol(K), K == 1 ? 3.f : 8.f));
+			A->SetActorScale3D(FVector(0.55f));
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			M->SetCastShadow(false);
+			return A;
 		}
 		AActor* MakeVis(UWorld* W, const FVector& At)
 		{
@@ -98,6 +117,7 @@ namespace ZoogiGrenade
 				if (N > Best) { Best = N; At = P.Key; }
 			}
 			if (Best < 3.f) { UE_LOG(LogZoogi, Log, TEXT("GRENADE cpu P%d keeps its grenade (no crowd in reach)"), B->PlayerIndex + 1); return; }
+			if (ZoogiStory::MissionStage() >= 0) return; // b378: story rivals never throw items
 			if (!Take(G, B->PlayerIndex)) return;
 			UE_LOG(LogZoogi, Log, TEXT("GRENADE cpu P%d throws at a crowd (%.0f) %.0f cm away"), B->PlayerIndex + 1, Best, FVector::Dist2D(At, Me));
 			Lob(G, B, At);
@@ -124,7 +144,7 @@ namespace ZoogiGrenade
 					if (K >= 1.f)
 					{
 						D.bLanded = true;
-						AZoogiFX::Spawn(W, D.To, Glow, 180.f, 0.5f, true, 9.f);
+						AZoogiFX::Spawn(W, D.To, KindCol(D.Kind), 180.f, 0.5f, true, 9.f);
 						AZoogiFX::Niagara(W, TEXT("NS_Burst_White"), D.To, FRotator::ZeroRotator, 0.6f);
 						ZoogiUtil::PlaySfx(G, TEXT("OrbClink"), 0.8f, 1.3f);
 					}
@@ -132,11 +152,24 @@ namespace ZoogiGrenade
 				}
 				A->SetActorLocation(D.To + FVector(0.f, 0.f, 60.f + 12.f * FMath::Sin(Now * 3.f)));
 				D.T += Dt;
-				if (D.T > FlyTime + 1.f) { D.T = FlyTime; AZoogiFX::Spawn(W, D.To + FVector(0, 0, 4.f), Glow, 170.f, 0.8f, true, 7.f); } // b131: a ring pulse so it reads from the match camera
+				if (D.T > FlyTime + 1.f) { D.T = FlyTime; AZoogiFX::Spawn(W, D.To + FVector(0, 0, 4.f), KindCol(D.Kind), 170.f, 0.8f, true, 7.f); } // b131: a ring pulse so it reads from the match camera
 				A->AddActorWorldRotation(FRotator(0.f, 70.f * Dt, 0.f));
 				for (AZoogiBall* B : G->Balls)
 				{
 					if (!B || B->bOut || FVector::Dist2D(B->BallLocation(), D.To) > ZoogiConst::ZoogiRadius + 60.f) continue;
+					if (D.Kind != 0)
+					{	// b338: a field pickup acts on whoever touches it
+						const FLinearColor Kc = KindCol(D.Kind);
+						AZoogiFX::Spawn(W, D.To, Kc, 220.f, 0.5f, false, 12.f);
+						ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 1.f, 1.35f);
+						if (!B->bCPU) ZoogiHaptics::Kick(0.6f, W, TEXT("field_pickup"));
+						G->PublicPopup(FString(KindName(D.Kind)) + TEXT("!"), B->BallLocation() + FVector(0, 0, 200.f), Kc);
+						G->PublicFeed(FString::Printf(TEXT("P%d %s GRABS %s"), B->PlayerIndex + 1, *B->Def.Name.ToUpper(), KindName(D.Kind)), Kc);
+						ZoogiSkills::FieldPickup(G, B, FName(KindId(D.Kind)));
+						UE_LOG(LogZoogi, Log, TEXT("PICKUP %s by P%d"), KindId(D.Kind), B->PlayerIndex + 1);
+						A->Destroy(); Drops.RemoveAt(i);
+						break;
+					}
 					++Held.FindOrAdd(B->PlayerIndex);
 					AZoogiFX::Spawn(W, D.To, Glow, 220.f, 0.5f, false, 12.f);
 					ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 1.f, 1.2f);
@@ -178,10 +211,43 @@ namespace ZoogiGrenade
 	void OnRound(AZoogiGameMode* G)
 	{
 		if (Off() || !G || !G->Arena || G->bRoyaleMode || G->bComboMode || G->RoundNumber < 2) return;
+		if (ZoogiStory::MissionStage() >= 0 && !ZoogiStory::SkillOffered(FName(TEXT("item")))) return; // b378: story - grenades only at the stop that teaches them
+		if (ZoogiStory::MissionSkill() == FName(TEXT("item"))) return; // b388: the Frost Mites stop - Lumi hands you the grenades, no field drops / other pickups
 		Ensure();
 		Sync(G);
-		if (Drops.Num()) return; // one on the court at a time
 		UWorld* W = G->GetWorld();
+		{	// b338 (Evan): the generator also drops a field pickup now and then - one of each kind on the court at most
+			static const bool bPt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPickupTest"));
+			int32 K = 1 + FMath::RandRange(0, 2);
+			{ int32 Fk = 0; if (FParse::Value(FCommandLine::Get(), TEXT("ZoogiPickupKind="), Fk) && Fk >= 1 && Fk <= 3) K = Fk; } // b342 test
+			bool bHave = false; for (const FDrop& D : Drops) if (D.Kind == K) bHave = true;
+			if (!bHave && (bPt || FMath::FRand() < 0.5f))
+			{
+				const float RingR0 = G->Arena->OrbRingRadiusOverride > 0.f ? G->Arena->OrbRingRadiusOverride : ZoogiConst::OrbRingRadius;
+				float Fz = G->Arena->GetActorLocation().Z; for (const AZoogiBall* B : G->Balls) if (B && !B->bOut) { Fz = B->BallLocation().Z - ZoogiConst::ZoogiRadius; break; }
+				for (int32 Try = 0; Try < 60; ++Try)
+				{
+					const float A = FMath::FRandRange(0.f, 2.f * PI), D = FMath::Sqrt(FMath::FRandRange(250.f * 250.f, RingR0 * RingR0));
+					FVector L(FMath::Cos(A) * D + G->Arena->GetActorLocation().X, FMath::Sin(A) * D + G->Arena->GetActorLocation().Y, Fz);
+					static const bool bGrab = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPickupGrab")); // b342 test: it lands on the human
+					const AZoogiBall* Hum = nullptr; for (const AZoogiBall* B : G->Balls) if (B && !B->bOut && !B->bCPU) { Hum = B; break; }
+					if (bGrab && Hum) L = FVector(Hum->BallLocation().X, Hum->BallLocation().Y, Fz);
+					if (!bGrab && G->Arena->IsOffCourt(FVector2D(L))) continue;
+					bool bBad = false;
+					if (!bGrab) for (const AZoogiBall* B : G->Balls) if (B && !B->bOut && FVector::Dist2D(B->BallLocation(), L) < 260.f) bBad = true;
+					for (const FDrop& Od : Drops) if (FVector::Dist2D(Od.To, L) < 300.f) bBad = true;
+					if (bBad) continue;
+					const FVector Src = G->Arena->GetActorLocation() + FVector(0.f, 0.f, 850.f);
+					FDrop Dp; Dp.Kind = K; Dp.A = MakeOrbVis(W, Src, K); Dp.From = Src; Dp.To = L;
+					if (!Dp.A.IsValid()) break;
+					Drops.Add(Dp);
+					G->PublicFeed(FString::Printf(TEXT("THE ORB GENERATOR DROPS %s  -  ROLL INTO IT"), KindName(K)), KindCol(K));
+					UE_LOG(LogZoogi, Log, TEXT("PICKUP drop %s round %d at (%.0f, %.0f)"), KindId(K), G->RoundNumber, L.X, L.Y);
+					break;
+				}
+			}
+		}
+		for (const FDrop& D : Drops) if (D.Kind == 0) return; // one grenade on the court at a time
 		const float RingR = G->Arena->OrbRingRadiusOverride > 0.f ? G->Arena->OrbRingRadiusOverride : ZoogiConst::OrbRingRadius;
 		const float FloorZ = [&]() { float Z = G->Arena->GetActorLocation().Z; for (const AZoogiBall* B : G->Balls) if (B && !B->bOut) { Z = B->BallLocation().Z - ZoogiConst::ZoogiRadius; break; } return Z; }();
 		for (int32 Try = 0; Try < 80; ++Try)
@@ -205,12 +271,23 @@ namespace ZoogiGrenade
 		}
 	}
 
+	void Pickups(TArray<TPair<FVector, int32>>& Out)
+	{
+		for (const FDrop& D : Drops) if (D.Kind != 0 && D.bLanded && D.A.IsValid()) Out.Add({ D.To, D.Kind });
+	}
 	int32 Count(const AZoogiGameMode* G, int32 Player)
 	{
 		if (!SameMatch(G)) return 0;
 		const int32* N = Held.Find(Player); return N ? *N : 0;
 	}
 
+	void Give(AZoogiGameMode* G, int32 Player)
+	{	// b385: Lumi hands you one (frost mites stop)
+		if (!G) return;
+		Ensure(); Sync(G);
+		++Held.FindOrAdd(Player);
+		UE_LOG(LogZoogi, Log, TEXT("GRENADE given to P%d (%d held)"), Player + 1, Held[Player]);
+	}
 	bool Take(AZoogiGameMode* G, int32 Player)
 	{
 		if (Count(G, Player) <= 0) return false;

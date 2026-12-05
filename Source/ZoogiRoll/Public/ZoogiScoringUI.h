@@ -53,6 +53,8 @@ namespace ZoogiScoringUI
 	ZOOGIROLL_API bool Enabled();
 	ZOOGIROLL_API bool MirrorLayout(); // battle HUD L/R mirror (ini + GameUserSettings)
 	ZOOGIROLL_API void SetMirrorLayout(bool bOn);
+	ZOOGIROLL_API bool SoloLayout(); // b345: HUD LAYOUT = ONLY YOU (rival cards hidden, yours on the right)
+	ZOOGIROLL_API void SetSoloLayout(bool bOn);
 	ZOOGIROLL_API bool PauseClockWhileRolling();
 
 	/** MassRatio -> LIGHT / MED / HEAVY (and 0..1 bar fill). */

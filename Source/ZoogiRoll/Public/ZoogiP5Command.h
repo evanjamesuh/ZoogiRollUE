@@ -12,6 +12,7 @@
 #include "CoreMinimal.h"
 
 class AZoogiGameMode;
+class AZoogiBall; // b318
 
 namespace ZoogiP5Cmd
 {
@@ -32,4 +33,22 @@ namespace ZoogiP5Cmd
 	 *  SKILL -> its cards -> ATTACK, then its skills go through the target pick. True while that is on screen (the CPU waits to aim).
 	 *  -ZoogiCpuInstant = the old instant CPU. */
 	ZOOGIROLL_API bool CpuHold(AZoogiGameMode* G);
+	/** b318: a mid-roll action (IMPULSE, a CPU skill) - keep this Zoogi's roll speed and reopen the REACTION pause after it (b279 path) */
+	ZOOGIROLL_API void KeepRoll(AZoogiGameMode* G, AZoogiBall* B);
+	/** b366 (Evan: "Guard should be visible and selectable during rolls"): the GUARD pad shown while any Zoogi rolls.
+	 *  0 = hidden, 1 = shown but not ready (SP / already set), 2 = ready. -ZoogiNoRollGuard = off. */
+	ZOOGIROLL_API int32 RollGuardState(AZoogiGameMode* G);
+	/** b409 (Evan: "if I choose to activate wall I want to see it rise during the pause"): true while a WALL cast in the REACTION pause
+	 *  is shown rising - the world runs (time 1) and every marble is held in place; then the pause carries on. -ZoogiNoWallShow = off. */
+	ZOOGIROLL_API bool WallShowOn(AZoogiGameMode* G);
+	/** b366: press it - the human's GUARD (ice wall / sapphire wall pick, 2 SP on FIRE, or a GUARD card). */
+	ZOOGIROLL_API bool RollGuardPress(AZoogiGameMode* G);
+	/** b400 (Evan): Chapter 9 SUPERPOWER - several selected skills open the SKILL list, one fires straight away. False = not handled. */
+	ZOOGIROLL_API bool Ch9Superpower(AZoogiGameMode* G);
+	/** b400: Chapter 9 and the human has selected skills in hand (the SUPERPOWER button lights) */
+	ZOOGIROLL_API bool Ch9HasSkills(AZoogiGameMode* G);
+	/** b401 (Evan): ITEM is its own rectangular button beside the MENU button. 0 = hidden, 1 = shown but nothing to use, 2 = ready */
+	ZOOGIROLL_API int32 ItemButtonState(AZoogiGameMode* G);
+	/** b401: the ITEM button was pressed - the command menu opens on the item list */
+	ZOOGIROLL_API bool OpenItems(AZoogiGameMode* G);
 }

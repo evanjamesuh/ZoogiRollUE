@@ -62,6 +62,8 @@ public:
 	void SetFrontBattle(bool bOn) { bFrontBattle = bOn; bDirty = true; }
 	/** b108: the home screen SKILL LAB button (solo lab match) */
 	void StartSkillLab();
+	/** b351: the HOME SEASON 1 STORY card - opens Story mode the same way the STORY mode card does */
+	void StartStory();
 	void StartTrickShot(); // b157: the DAILY TRICK SHOT pop-up
 
 	// ---- screen stack

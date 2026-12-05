@@ -175,7 +175,7 @@ EZoogiArtifact ZoogiArtifacts::Affinity(FName Id)
 		switch (D->PowerKind)
 		{
 		case EZoogiPower::Explosion: return EZoogiArtifact::Ember;                                  // Vex
-		case EZoogiPower::StaticShock: case EZoogiPower::Ricochet: return EZoogiArtifact::Storm;   // Luma, Blue
+		case EZoogiPower::StaticShock: case EZoogiPower::Ricochet: case EZoogiPower::BoltBalls: return EZoogiArtifact::Storm;   // Luma, Blue, Bolt (b328)
 		case EZoogiPower::LockOn: case EZoogiPower::WolfPack: return EZoogiArtifact::Frost;        // Moss, Tavi
 		case EZoogiPower::ShadowStun: case EZoogiPower::RuneSeal: return EZoogiArtifact::Void;     // Dark Zoogy, Sera
 		case EZoogiPower::BandageBind: return EZoogiArtifact::Titan;                               // Master Orin

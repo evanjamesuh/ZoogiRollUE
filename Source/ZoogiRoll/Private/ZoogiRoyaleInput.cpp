@@ -26,6 +26,7 @@ extern float GZoogiShotKick; extern double GZoogiShotAt; // b264 ZoogiRoyale.cpp
 #include "ZoogiApplePad.h"
 #include "ZoogiOrb.h"
 #include "ZoogiFront.h"
+#include "ZoogiFlourish.h" // b408
 
 namespace
 {
@@ -113,8 +114,20 @@ void AZoogiPlayerController::RoyalePress(int32 Slot, const FVector2D& Pt, const 
 	if (G->Phase == EZoogiPhase::GameOver) return;
 	// thumbs on a phone land a little off the art: generous hit circles (the two buttons are far enough apart)
 	const bool bApple = ZoogiApplePad::Active(); // Apple controller on screen: its stick / buttons own those spots, right-half drags still look
-	if (!bApple && FVector2D::Distance(Pt, Pad.JumpC) <= Pad.JumpR * 1.5f) { G->MenuAction(TEXT("RoyaleJump"), 0); return; }
-	if (!bApple && FVector2D::Distance(Pt, Pad.MorphC) <= Pad.MorphR * 1.5f) { G->MenuAction(TEXT("RoyaleTransform"), 0); return; }
+	if (ZoogiFlourish::Tap(G, Pt, View)) return; // b408: skill cards / DASH on the right half
+	if (ZoogiBrawl::On() && Pt.X >= View.X * 0.5f) // b310: raid-style right side - skills menu, SKILLS, GUARD, IMPULSE, RIGHT STICK
+	{
+		const ZoogiBrawl::FHud Hb = ZoogiBrawl::Hud(View); // b311: ATTACK / SKILL / GUARD / ITEM are the P5 command plates (Slate, they take their own taps)
+		if (RoyaleLookTouch < 0 && FVector2D::Distance(Pt, Hb.StickC) <= Hb.StickR * 1.45f)
+		{	// the RIGHT STICK: thumb down near it = aim from its centre
+			RoyaleLookTouch = Slot; RoyaleLookLast = Pt;
+			ZoogiBrawl::DashAim() = true; ZoogiBrawl::DashBase() = Hb.StickC; ZoogiBrawl::DashNow() = Pt;
+			ZoogiBrawl::MenuOpen() = false;
+		}
+		return;
+	}
+	if (!bApple && !ZoogiBrawl::On() && FVector2D::Distance(Pt, Pad.JumpC) <= Pad.JumpR * 1.5f) { G->MenuAction(TEXT("RoyaleJump"), 0); return; }
+	if (!bApple && !ZoogiBrawl::On() && FVector2D::Distance(Pt, Pad.MorphC) <= Pad.MorphR * 1.5f) { G->MenuAction(TEXT("RoyaleTransform"), 0); return; }
 	if (Pt.X < View.X * 0.5f)
 	{
 		// Nov 1 b53: with the Apple left stick hidden (settings) the left half is an invisible floating move stick again
@@ -126,7 +139,7 @@ void AZoogiPlayerController::RoyalePress(int32 Slot, const FVector2D& Pt, const 
 		else RoyaleStickBase = FVector2D(FMath::Clamp(Pt.X, Pad.StickR, View.X * 0.5f - Pad.StickR * 0.5f), FMath::Clamp(Pt.Y, Pad.StickR + 90.f * Pad.U, View.Y - Pad.StickR));
 		RoyaleStickNow = Pt;
 	}
-	else if (RoyaleLookTouch < 0)
+	else if (RoyaleLookTouch < 0 && !ZoogiBrawl::On()) // b300: the BRAWL top view does not turn
 	{
 		RoyaleLookTouch = Slot;
 		RoyaleLookLast = Pt;
@@ -168,9 +181,15 @@ void AZoogiPlayerController::RoyaleInput(float Dt)
 		return;
 	}
 	if (bOver && (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::R) || WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))) { G->MenuAction(TEXT("Rematch"), 0); return; }
-	if (WasInputKeyJustPressed(EKeys::SpaceBar) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
+	if (ZoogiFlourish::On()) { if (WasInputKeyJustPressed(EKeys::SpaceBar) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom)) ZoogiFlourish::DashTap(G); } // b408
+	else if (ZoogiBrawl::On()) // b300: Space / A = GUARD, F / X = IMPULSE
+	{
+		if (WasInputKeyJustPressed(EKeys::SpaceBar) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom)) G->RoyaleBrawlGuard(G->Royale.HumanIndex, TEXT("human"));
+		if (WasInputKeyJustPressed(EKeys::F) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) G->RoyaleBrawlImpulse(G->Royale.HumanIndex, TEXT("human"));
+	}
+	else if (WasInputKeyJustPressed(EKeys::SpaceBar) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
 		G->MenuAction(TEXT("RoyaleJump"), 0);
-	if (WasInputKeyJustPressed(EKeys::F) || WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))
+	if (!ZoogiBrawl::On() && (WasInputKeyJustPressed(EKeys::F) || WasInputKeyJustPressed(EKeys::Tab) || WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)))
 		G->MenuAction(TEXT("RoyaleTransform"), 0);
 	// Oct 31 b41: Apple controller / any pad - B = attack (bolt, or the held relic), Y = AWAKEN; E / Q on keyboards
 	// b45 Gatling: HOLD to fire (the fire cadence gates it); Left Ctrl on keyboards (Q / E turn the camera)
@@ -210,7 +229,21 @@ void AZoogiPlayerController::RoyaleInput(float Dt)
 		if (bDown && !(GRoyalePressPending & Bit))
 		{
 			if (Slot == RoyaleMoveTouch) RoyaleStickNow = Pt;
-			if (Slot == RoyaleLookTouch)
+			if (Slot == RoyaleLookTouch && ZoogiBrawl::On())
+			{
+				ZoogiBrawl::DashNow() = Pt; // b309
+				if (G->Royale.P.IsValidIndex(G->Royale.HumanIndex) && G->Royale.P[G->Royale.HumanIndex].GuardLeft > 0.f)
+				{	// b312: shield up - the stick aims the shield (the way it is dragged)
+					const FVector2D Dd = Pt - ZoogiBrawl::DashBase();
+					if (Dd.Size() > 12.f * Pad.U)
+					{
+						const float YR = FMath::DegreesToRadians(RoyaleCamYaw);
+						const FVector2D Fwd(FMath::Cos(YR), FMath::Sin(YR)), Right(-FMath::Sin(YR), FMath::Cos(YR));
+						G->Royale.P[G->Royale.HumanIndex].ShieldDir = (Right * Dd.X - Fwd * Dd.Y).GetSafeNormal();
+					}
+				}
+			}
+			else if (Slot == RoyaleLookTouch)
 			{
 				const FVector2D D = Pt - RoyaleLookLast;
 				RoyaleLookLast = Pt;
@@ -223,6 +256,21 @@ void AZoogiPlayerController::RoyaleInput(float Dt)
 			// TRAINING MARBLE controls: letting go of the pull launches (pull down = roll forward, like the classic slingshot)
 			if (Slot == RoyaleMoveTouch && G->bRoyaleMarble) RoyaleMarbleRelease(G, Pad);
 			if (Slot == RoyaleMoveTouch) RoyaleMoveTouch = -1;
+			if (Slot == RoyaleLookTouch && ZoogiBrawl::On() && ZoogiBrawl::DashAim())
+			{	// b309 DASH: the pull is the opposite of the dash (drag back = forward), power by the pull length
+				ZoogiBrawl::DashAim() = false;
+				const bool bShieldUp = G->Royale.P.IsValidIndex(G->Royale.HumanIndex) && G->Royale.P[G->Royale.HumanIndex].GuardLeft > 0.f; // b312: shield = no dash
+				const FVector2D Dd = bShieldUp ? FVector2D::ZeroVector : ZoogiBrawl::DashNow() - ZoogiBrawl::DashBase();
+				const ZoogiBrawl::FHud Hb = ZoogiBrawl::Hud(View); // b310: the right stick's own size
+				const float MaxPull = Hb.StickR, Dead = Hb.StickR * 0.22f;
+				if (Dd.Size() >= Dead)
+				{
+					const float YR = FMath::DegreesToRadians(RoyaleCamYaw);
+					const FVector2D Fwd(FMath::Cos(YR), FMath::Sin(YR)), Right(-FMath::Sin(YR), FMath::Cos(YR));
+					const FVector2D Dir = (Fwd * Dd.Y - Right * Dd.X).GetSafeNormal();
+					G->RoyaleBrawlDash(G->Royale.HumanIndex, Dir, FMath::Clamp((Dd.Size() - Dead) / (MaxPull - Dead), 0.f, 1.f), TEXT("human"));
+				}
+			}
 			if (Slot == RoyaleLookTouch) RoyaleLookTouch = -1;
 		}
 	};
@@ -476,10 +524,38 @@ void AZoogiPlayerController::RoyaleCamera(float Dt)
 		const float S = ImpactStrength * (1.f - ImpactAge / 0.35f) * 7.f * CS.Shake;
 		Loc += FVector(FMath::FRandRange(-S, S), FMath::FRandRange(-S, S), FMath::FRandRange(-S, S) * 0.5f);
 	}
-	Cam->SetActorLocationAndRotation(Loc, Rot);
+	FRotator UseRot = Rot;
+	if (ZoogiBrawl::On()) // b300 (Evan): BRAWL is played from the top view only
+	{
+		// b315: a frozen rival pulls the camera back and leans it their way so the STRIKE target is on screen
+		static float FrzZoom = 1.f; static FVector2D FrzLean = FVector2D::ZeroVector;
+		float WantZoom = 1.f; FVector2D WantLean = FVector2D::ZeroVector;
+		{
+			const int32 Hi = G->Royale.HumanIndex; float Bd = 1e9f;
+			for (int32 j = 0; j < G->Balls.Num() && j < G->Royale.P.Num(); ++j)
+			{
+				if (j == Hi || !G->Balls[j] || G->Balls[j]->bOut || G->Royale.P[j].FrozenLeft <= 0.f) continue;
+				const FVector D3 = G->Balls[j]->BallLocation() - RoyalePivot; const float Ds = D3.Size2D();
+				if (Ds < Bd) { Bd = Ds; WantLean = FVector2D(D3.X, D3.Y) * 0.45f; WantZoom = FMath::Clamp(0.85f + Ds / 2200.f, 1.f, 1.55f); }
+			}
+		}
+		FrzZoom = FMath::FInterpTo(FrzZoom, WantZoom, Dt, 3.f); FrzLean = FMath::Vector2DInterpTo(FrzLean, WantLean, Dt, 3.f);
+		const bool bFl = ZoogiFlourish::On(); // b408: closer and more angled over the swarm
+		const float H = (bFl ? (bPortrait ? 1900.f : 1300.f) : (bPortrait ? 2500.f : 1800.f)) * (bOver ? 1.3f : 1.f) * (1.f + 0.8f * CountT) * FrzZoom * (bFl ? ZoogiFlourish::CamZoom() : 1.f); // b429: the flourish pulls the camera back + up
+		const float FlP = bFl ? 62.f + ZoogiFlourish::CamPitchAdd() : 71.f;
+		Loc = RoyalePivot + FVector(FrzLean.X, FrzLean.Y, H) - Fwd2 * H * (bFl ? 0.98f / FMath::Tan(FMath::DegreesToRadians(FlP)) : 0.33f) + (bFl ? ZoogiFlourish::CamShake() : FVector::ZeroVector);
+		UseRot = FRotator(-FlP, RoyaleCamYaw, 0.f);
+	}
+	Cam->SetActorLocationAndRotation(Loc, UseRot);
 	// the crosshair is the screen centre: hand its ray to the game (robot aim + auto-fire lock)
 	if (B->PlayerIndex == G->Royale.HumanIndex) G->RoyaleSetHumanAim(Loc, Rot.Vector());
-	Cam->GetCameraComponent()->SetFieldOfView((bPortrait ? FovBase * 0.66f : FovBase) + 7.f * GCamSpeed01 + 4.f * GCamCrowd01); // speed / rival framing
+	Cam->GetCameraComponent()->SetFieldOfView(ZoogiBrawl::On() ? (bPortrait ? 62.f : 70.f) : (bPortrait ? FovBase * 0.66f : FovBase) + 7.f * GCamSpeed01 + 4.f * GCamCrowd01); // speed / rival framing
 	ApplyPostProcess(Dt, RoyalePPProfile, FVector::Dist(Loc, RoyalePivot));
+	if (ZoogiBrawl::On()) // b309 KNOCKOUT CAM: black and white for the slow-mo moment
+	{
+		FPostProcessSettings& PPs = Cam->GetCameraComponent()->PostProcessSettings;
+		const bool bKO = ZoogiBrawl::KOCamLeft() > 0.f;
+		PPs.bOverride_ColorSaturation = bKO; PPs.ColorSaturation = bKO ? FVector4(0.f, 0.f, 0.f, 1.f) : FVector4(1.f, 1.f, 1.f, 1.f);
+	}
 	if (GetViewTarget() != Cam) SetViewTarget(Cam);
 }

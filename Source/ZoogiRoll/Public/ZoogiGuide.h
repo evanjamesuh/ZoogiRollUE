@@ -16,11 +16,15 @@ namespace ZoogiGuide
 {
 	ZOOGIROLL_API bool Active();
 	ZOOGIROLL_API bool HideMenus();   // P5 command menu: ATTACK only on the guided turn
-	ZOOGIROLL_API bool WantSlow();    // the world slows while step 3 waits for REACTION
+	ZOOGIROLL_API bool WantSlow();
+	/** b377 (Evan: "Dawn Training ... accidental field taps when trying to go to the next step"): the guide owns the taps */
+	ZOOGIROLL_API bool BlocksField();    // the world slows while step 3 waits for REACTION
 	ZOOGIROLL_API void Tick(AZoogiGameMode* G, float RealDt);
 	ZOOGIROLL_API void Draw(AZoogiGameMode* G, UCanvas* C, APlayerController* PC);
 	/** b67: the guided turn has been played before ([ZoogiRoll.Controls] GuideDone) */
 	ZOOGIROLL_API bool DoneBefore();
 	/** b67: the next match runs the guided first turn (the first story mission's GUIDE toggle) */
 	ZOOGIROLL_API void Arm(bool bOn);
+	/** b384: story narration boxes for this stop (Data/Story/Guide.csv), shown on your first aim, tap for the next */
+	ZOOGIROLL_API void ArmStory(const FString& MissionId, bool bTest);
 }

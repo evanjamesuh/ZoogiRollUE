@@ -33,6 +33,8 @@ public:
 
 	/** Plays a line now (subject to priority / cooldown). Returns true if it started. */
 	bool Say(const FString& Line, int32 Priority, float Cooldown, float Delay = 0.f);
+	/** b349 coaching VO (ZoogiCoach): plays even while the old match announcer is muted; 8 s between coach lines unless bForce. Falls back to Coach_Miss. */
+	bool Coach(const FString& Line, float Cooldown, bool bForce = false);
 
 private:
 	void EnsureBound();
@@ -48,6 +50,7 @@ private:
 	double BusyUntil = 0.0;
 	double QuietUntil = 0.0;
 	double LastBattleLine = -100.0;
+	double CoachQuietUntil = 0.0;
 	TArray<FZoogiVoPending> Pending;
 	bool bBound = false;
 	bool bDisabled = false;

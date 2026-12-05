@@ -1,4 +1,5 @@
 #include "ZoogiHUD.h"
+#include "ZoogiPerfLog.h" // b325
 #include "ZoogiWallCine.h" // b230
 #include "ZoogiLoadScreen.h"
 #include "ZoogiCosmosBoss.h" // b217 // b207
@@ -377,7 +378,19 @@ void AZoogiHUD::DrawHUD()
 	AZoogiGameMode* G = GetWorld()->GetAuthGameMode<AZoogiGameMode>();
 
 	if (!G || !Canvas) return;
-	if (ZoogiLoadScreen::Holding()) { UpdateAwakenWidget(G, true); return; } // b207: the loading screen covers the match
+	if (ZoogiPerfLog::OverlayOn() && GEngine)
+	{	// b325: DEV SHOW FPS
+		const FString Ft = ZoogiPerfLog::OverlayText();
+		const float Sc = FMath::Max(1.f, Canvas->ClipY / 900.f);
+		Canvas->SetDrawColor(FColor(0, 0, 0, 170)); Canvas->DrawTile(Canvas->DefaultTexture, Canvas->ClipX * 0.5f - 230.f * Sc, 92.f * Sc, 460.f * Sc, 34.f * Sc, 0, 0, 1, 1);
+		Canvas->SetDrawColor(FColor(120, 255, 140)); Canvas->DrawText(GEngine->GetMediumFont(), Ft, Canvas->ClipX * 0.5f - 210.f * Sc, 96.f * Sc, 1.4f * Sc, 1.4f * Sc);
+	}
+	if (ZoogiLoadScreen::Holding())
+	{	// b207: the loading screen covers the match. b354 (Evan: "trick shot stalls on load screen"): the front menu (started straight from its
+		// DAILY TRICK SHOT pop-up) stayed up, invisible, and ate every touch - TAP TO START never got the tap on the phone. Collapse it here.
+		if (MenuWidget && MenuWidget->GetVisibility() != ESlateVisibility::Collapsed) { MenuWidget->SetVisibility(ESlateVisibility::Collapsed); MenuWidget->SetBackdropPlaying(false); }
+		UpdateAwakenWidget(G, true); return;
+	}
 	if (ZoogiWallCine::Active()) { UpdateAwakenWidget(G, true); return; } // b230: the wall-smash cinematic plays clean
 	if (ZoogiCosmosBoss::BossCamOn() && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiBossCamHud"))) { UpdateAwakenWidget(G, true); return; } // b217: the boss cam shows the titan clean
 
@@ -3817,7 +3830,8 @@ void AZoogiHUD::DrawAimHint(AZoogiGameMode* G)
 		Text(T, At.X, At.Y, TagTx, TagSc, true);
 	};
 	const float TagUp = bSmallTags ? 92.f * U : 92.f * U + TextSize(TEXT("TOUCH ANYWHERE"), TagSc, false).Y * 0.5f;
-	Tag(TEXT("TOUCH ANYWHERE"), P0 + FVector2D(0.f, -TagUp), TagBg);
+	static const bool bTouchTagAlways = FParse::Param(FCommandLine::Get(), TEXT("ZoogiTouchTagAlways"));
+	if (bTouchTagAlways || ZoogiStory::InFirstStop()) Tag(TEXT("TOUCH ANYWHERE"), P0 + FVector2D(0.f, -TagUp), TagBg); // b404 (Evan): only in episode 1
 	Tag(TEXT("DRAG BACK TO LAUNCH"), P1 + FVector2D(0.f, 34.f * U), TagBg);
 }
 

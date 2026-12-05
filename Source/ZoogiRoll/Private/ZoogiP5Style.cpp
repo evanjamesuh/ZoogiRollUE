@@ -285,6 +285,111 @@ namespace ZoogiP5
 	}
 }
 
+namespace ZoogiP5
+{
+	void PaintMenuBg(FSlateWindowElementList& Out, const FGeometry& G, int32 L, float DW, float DH, float T, bool bPortrait, const FVector2D& RayC)
+	{	// b351: the same layers as the mode-select menu background (UZoogiP5MenuWidget step 1)
+		const FLinearColor Acc = Accent(), Blk = FLinearColor::Black;
+		Box(Out, G, L, FVector2D(DW, DH) * 0.5f, FVector2D(DW, DH), 0.f, FLinearColor::FromSRGBColor(FColor(8, 6, 10)));
+		{
+			const int32 N = 18; const float Rot = T * 7.f; const float R = FMath::Max(DW, DH) * 1.6f;
+			for (int32 k = 0; k < N; k += 2)
+			{
+				const float A0 = FMath::DegreesToRadians(Rot + 360.f * k / N), A1 = FMath::DegreesToRadians(Rot + 360.f * (k + 1) / N);
+				Tri(Out, G, L + 1, RayC, RayC + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * R, RayC + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * R, (k % 4 == 0 ? Acc * 0.55f : Acc * 0.32f).CopyWithNewOpacity(1.f));
+			}
+		}
+		const float Drift = FMath::Fmod(T * 30.f, 64.f);
+		Tiled(Out, G, L + 2, DotsTex(), FVector2D(-64.f + Drift, -64.f + Drift * 0.5f), FVector2D(DW + 128.f, DH + 128.f), 64.f, Blk.CopyWithNewOpacity(0.35f));
+		WordmarkWall(Out, G, L + 2, DW, DH, T, FLinearColor(1.f, 1.f, 1.f, 0.10f));
+		{
+			const float Y0 = DH - (bPortrait ? 150.f : 120.f), Hb = 70.f, Sl = FMath::Fmod(T * 160.f, 120.f);
+			Quad(Out, G, L + 3, FVector2D(-20.f, Y0 + 20.f), FVector2D(DW + 20.f, Y0 - 30.f), FVector2D(DW + 20.f, Y0 - 30.f + Hb), FVector2D(-20.f, Y0 + 20.f + Hb), Blk);
+			for (float X = -240.f + Sl; X < DW + 120.f; X += 120.f)
+				Quad(Out, G, L + 4, FVector2D(X, Y0 + 20.f - X * 50.f / DW), FVector2D(X + 50.f, Y0 + 20.f - (X + 50.f) * 50.f / DW), FVector2D(X + 20.f, Y0 + 20.f + Hb - (X + 20.f) * 50.f / DW), FVector2D(X - 30.f, Y0 + 20.f + Hb - (X - 30.f) * 50.f / DW), Acc.CopyWithNewOpacity(0.9f));
+		}
+	}
+
+	void PaintSlant(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& TL, const FVector2D& Sz, float Skew, const FLinearColor& Col)
+	{
+		Quad(Out, G, L, TL + FVector2D(Skew, 0.f), TL + FVector2D(Sz.X, 0.f), TL + FVector2D(Sz.X - Skew, Sz.Y), TL + FVector2D(0.f, Sz.Y), Col);
+	}
+	void PaintTri(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& Col) { Tri(Out, G, L, A, B, C, Col); }
+	void PaintTexQuad(FSlateWindowElementList& Out, const FGeometry& G, int32 L, UTexture2D* T, const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, const FVector2D& Uv0, const FVector2D& Uv1, const FLinearColor& Col)
+	{
+		if (!T) return;
+		FSlateBrush Br; Br.SetResourceObject(T); Br.ImageSize = FVector2D(T->GetSizeX(), T->GetSizeY());
+		const FSlateResourceHandle RH = FSlateApplication::Get().GetRenderer()->GetResourceHandle(Br);
+		const FSlateRenderTransform& RT = G.GetAccumulatedRenderTransform();
+		const FColor Cc = Col.ToFColor(true);
+		auto Mk = [&](const FVector2D& P, float U, float V) { return FSlateVertex::Make<ESlateVertexRounding::Disabled>(RT, FVector2f(P), FVector2f(U, V), Cc); };
+		TArray<FSlateVertex> Vt = { Mk(A, Uv0.X, Uv0.Y), Mk(B, Uv1.X, Uv0.Y), Mk(C, Uv1.X, Uv1.Y), Mk(D, Uv0.X, Uv1.Y) };
+		TArray<SlateIndex> I = { 0, 1, 2, 0, 2, 3 };
+		FSlateDrawElement::MakeCustomVerts(Out, L, RH, Vt, I, nullptr, 0, 0);
+	}
+	void PaintText(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FString& S, const FSlateFontInfo& F, const FVector2D& Ctr, float AngDeg, const FLinearColor& Col) { Text(Out, G, L, S, F, Ctr, AngDeg, Col); }
+	void PaintStar(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& Ctr, float R, const FLinearColor& Col)
+	{
+		FVector2D Pt[10];
+		for (int32 i = 0; i < 10; ++i) { const float A = FMath::DegreesToRadians(-90.f + 36.f * i); const float Rr = (i % 2) ? R * 0.45f : R; Pt[i] = Ctr + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Rr; }
+		for (int32 i = 0; i < 10; ++i) Tri(Out, G, L, Ctr, Pt[i], Pt[(i + 1) % 10], Col);
+	}
+	void PaintBolt(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& From, const FVector2D& To, float W, const FLinearColor& Col)
+	{	// a 3-segment zigzag that tapers to a point
+		const FVector2D D = To - From, N = FVector2D(-D.Y, D.X).GetSafeNormal();
+		const FVector2D A = From, B = From + D * 0.42f + N * W * 1.2f, C2 = From + D * 0.55f - N * W * 0.6f, E = To;
+		Quad(Out, G, L, A - N * W * 0.5f, A + N * W * 0.5f, B + N * W * 0.4f, B - N * W * 0.5f, Col);
+		Quad(Out, G, L, B - N * W * 0.5f, B + N * W * 0.4f, C2 + N * W * 0.5f, C2 - N * W * 0.4f, Col);
+		Tri(Out, G, L, C2 - N * W * 0.5f, C2 + N * W * 0.5f, E, Col);
+	}
+
+	void PaintFeatureCard(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& Ctr0, const FVector2D& Sz, float T, UTexture2D* Art, float ArtV, const FString& Kicker, const FString& Title, const FString& Sub)
+	{
+		const FLinearColor Acc = Accent(), Blk = FLinearColor::Black, Wht = FLinearColor::White;
+		const float Ang = -3.f;
+		const FVector2D Ctr = Ctr0 + FVector2D(0.f, 5.f * FMath::Sin(T * 2.2f));
+		auto P = [&](float X, float Y) { const float A = FMath::DegreesToRadians(Ang); return Ctr + FVector2D(X * FMath::Cos(A) - Y * FMath::Sin(A), X * FMath::Sin(A) + Y * FMath::Cos(A)); };
+		Box(Out, G, L, Ctr + FVector2D(20.f, 20.f), Sz + FVector2D(28.f, 28.f), Ang, Acc);
+		Box(Out, G, L + 1, Ctr, Sz + FVector2D(28.f, 28.f), Ang, Wht);
+		Box(Out, G, L + 2, Ctr, Sz + FVector2D(8.f, 8.f), Ang, Blk);
+		if (Art)
+		{
+			FSlateBrush B; B.SetResourceObject(Art); B.ImageSize = FVector2D(Art->GetSizeX(), Art->GetSizeY());
+			const float Ar = (float)Art->GetSizeX() / FMath::Max(1.f, Art->GetSizeY() * ArtV);
+			const float Want = Sz.X / FMath::Max(1.f, Sz.Y);
+			FBox2f Uv(FVector2f(0.f, 0.f), FVector2f(1.f, ArtV));
+			if (Ar > Want) { const float U = Want / Ar; Uv = FBox2f(FVector2f(0.5f - U * 0.5f, 0.f), FVector2f(0.5f + U * 0.5f, ArtV)); }
+			else { const float V = ArtV * Ar / Want; Uv = FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, V)); }
+			B.SetUVRegion(Uv);
+			Box(Out, G, L + 3, Ctr, Sz, Ang, Wht, &B);
+		}
+		for (int32 s = 0; s < 6; ++s) Box(Out, G, L + 4, P(0.f, Sz.Y * (0.18f + 0.055f * s)), FVector2D(Sz.X, Sz.Y * 0.055f + 1.f), Ang, Blk.CopyWithNewOpacity(0.10f + 0.09f * s));
+		{
+			const FSlateFontInfo KF = Font(0, 34.f); const FVector2D KS = Measure(Kicker, KF);
+			const FVector2D Kc = P(-Sz.X * 0.5f + KS.X * 0.5f + 40.f, -Sz.Y * 0.5f + 8.f);
+			const FLinearColor Yel = FLinearColor::FromSRGBColor(FColor(255, 214, 40));
+			Box(Out, G, L + 5, Kc + FVector2D(6.f, 6.f), KS + FVector2D(36.f, 14.f), Ang - 4.f, Blk);
+			Box(Out, G, L + 6, Kc, KS + FVector2D(36.f, 14.f), Ang - 4.f, Yel); // b352: yellow tag, black text
+			Text(Out, G, L + 7, Kicker, KF, Kc, Ang - 4.f, Blk);
+		}
+		{
+			const FSlateFontInfo TF = Font(3, 92.f, 3.f); const FVector2D TS = Measure(Title, TF);
+			const FVector2D Tc = P(-Sz.X * 0.5f + TS.X * 0.5f + 44.f, Sz.Y * 0.5f - TS.Y * 0.5f - 22.f);
+			const FLinearColor Yel = FLinearColor::FromSRGBColor(FColor(255, 214, 40));
+			PaintBolt(Out, G, L + 5, P(-Sz.X * 0.5f - 24.f, Sz.Y * 0.5f - 175.f), P(Sz.X * 0.12f, Sz.Y * 0.5f - 205.f), 46.f, Blk); // b352: a bold yellow bolt behind the title (black edge)
+			PaintBolt(Out, G, L + 5, P(-Sz.X * 0.5f - 18.f, Sz.Y * 0.5f - 170.f), P(Sz.X * 0.10f, Sz.Y * 0.5f - 200.f), 36.f, Yel);
+			PaintBolt(Out, G, L + 5, P(-Sz.X * 0.5f + 30.f, Sz.Y * 0.5f + 6.f), P(Sz.X * 0.22f, Sz.Y * 0.5f - 22.f), 28.f, Yel);
+			Text(Out, G, L + 6, Title, Font(3, 92.f, 7.f), Tc + FVector2D(5.f, 5.f), Ang + 2.f, Blk);
+			Text(Out, G, L + 7, Title, TF, Tc, Ang + 2.f, Wht);
+			const float Pu = 1.f + 0.08f * FMath::Sin(T * 8.f);
+			const FVector2D Gc = P(Sz.X * 0.5f - 90.f, Sz.Y * 0.5f - 70.f);
+			Tex(Out, G, L + 8, BurstTex(), Gc, FVector2D(200.f, 200.f) * Pu, T * 40.f, Blk);
+			Tex(Out, G, L + 9, BurstTex(), Gc, FVector2D(178.f, 178.f) * Pu, T * 40.f, Acc);
+			Text(Out, G, L + 10, Sub, Font(3, 50.f * Pu, 3.f), Gc, -10.f, Wht);
+		}
+	}
+}
+
 using namespace ZoogiP5;
 
 // ------------------------------------------------------------------------------------------------ the wipe
@@ -1252,4 +1357,18 @@ void UZoogiP5ResultsWidget::ReleaseSlateResources(bool bReleaseChildren)
 
 // Oct 30: STORY MODE (shares the paint helpers above)
 #include "ZoogiShooter.h" // b235
+#include "ZoogiRaid.h" // b319 story raid
+#include "ZoogiCosmosBoss.h" // b323
+#include "ZoogiFlourish.h" // b408
+#include "ZoogiCrash.h" // b410
+#include "Components/DirectionalLightComponent.h" // b435 storm map
+#include "Components/SkyLightComponent.h" // b435 storm map
+#include "Components/ExponentialHeightFogComponent.h" // b435 storm map
+#include "Components/StaticMeshComponent.h" // b435 storm map
+#include "Components/AudioComponent.h" // b435 storm map
+#include "Engine/StaticMesh.h" // b435 storm map
+#include "Materials/MaterialInstanceDynamic.h" // b435 storm map
+#include "Kismet/GameplayStatics.h" // b435 storm map
+#include "GameFramework/PlayerController.h" // b435 storm map
+#include "Camera/PlayerCameraManager.h" // b435 storm map
 #include "ZoogiStoryMode.inl"

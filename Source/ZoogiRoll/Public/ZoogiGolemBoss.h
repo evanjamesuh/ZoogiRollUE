@@ -20,5 +20,20 @@ namespace ZoogiGolem
 	/** b177l: the slam side - it steps there before the hammer comes down */
 	ZOOGIROLL_API void GoTo(float AngDeg);
 	ZOOGIROLL_API FVector HeadLoc();
+	/** b433: Volcanic background titan - twice the size, walking the lava round the arena, scenery only */
+	ZOOGIROLL_API bool SpawnScenery(AZoogiGameMode* G);
+	ZOOGIROLL_API bool Scenery();
+	/** b433: the Volcanic LAVA TITAN face past the rim; bFollow = the raid boss (sits behind the weak point, the golem is hidden) */
+	ZOOGIROLL_API bool SpawnFace(AZoogiGameMode* G, bool bFollow);
+	ZOOGIROLL_API bool FaceActive();
+	/** the weak point was smashed: the face jolts back, its glow flares */
+	ZOOGIROLL_API void FaceHit();
+	ZOOGIROLL_API FVector FaceLook();
+	/** b433: the lava titan's MINION BOULDER (raid): it takes the boss's turns */
+	ZOOGIROLL_API void SpawnMinion(AZoogiGameMode* G, const FVector& Home);
+	ZOOGIROLL_API bool MinionActive();
+	ZOOGIROLL_API bool MinionBusy();
+	ZOOGIROLL_API void MinionCharge(const FVector& Target);
+	ZOOGIROLL_API FVector FaceHomeFor(const FVector& Hp);
 	ZOOGIROLL_API bool CamSpot(FVector& OutPos, FVector& OutLook);
 }

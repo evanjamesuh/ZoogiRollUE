@@ -4,19 +4,29 @@
 #include "ZoogiAwardBanner.h" // b238
 #include "ZoogiVoyager.h" // b233
 #include "ZoogiWallCine.h" // b230
+#include "ZoogiWyrmCine.h" // b421
+#include "ZoogiScreenSmash.h" // b423
 #include "ZoogiGattling.h"
 #include "ZoogiBounty.h"
 #include "ZoogiBirds.h"
+#include "ZoogiCritters.h" // b362
 #include "ZoogiEarthEvents.h"
 #include "ZoogiDemoReel.h" // b213
 #include "ZoogiEpic.h"
 #include "ZoogiSkillLab.h"
 #include "ZoogiFront.h" // b66 ZoogiControls::FlashMul
 #include "ZoogiRedirect.h"
+#include "ZoogiCoach.h" // b349
 #include "ZoogiGuide.h"
 #include "ZoogiBanter.h"
+#include "ZoogiStormCombo.h" // b435
+#include "ZoogiReactChain.h" // b436
 #include "ZoogiCardSubsystem.h"
 #include "ZoogiCards.h"
+#include "ZoogiDrill.h" // b373
+#include "ZoogiMapCritters.h" // b390
+#include "ZoogiFaceOff.h" // b400
+#include "ZoogiPenguins.h" // b391
 #include "ZoogiP5Command.h"
 class UCanvas;
 void ZoogiFunCanvasText(UCanvas* C, const FString& S, float X, float Y, float Px, const FLinearColor& Col, int32 Align, int32 Which);
@@ -78,6 +88,7 @@ void ZoogiFunCanvasQuad(UCanvas* C, const FVector2D& Ctr, float Len, float Hgt, 
 #include "ZoogiLightning.h"
 #include "ZoogiEdgeHang.h"
 #include "ZoogiArcCam.h"
+#include "ZoogiUnlocks.h" // b292
 #include "ZoogiSkyDiveCam.h"
 #include "ZoogiBossAttack.h"
 #include "ZoogiRoyaleMix.h"
@@ -239,7 +250,7 @@ void UZoogiFunSys::OnTurnBegin(AZoogiGameMode* G, int32 Player)
 	if (G->TurnCounter <= 1 && !bRound1Announced && !G->bSoloTraining)
 	{
 		bRound1Announced = true;
-		Callout(TEXT("ROUND 1"), G->MenuRounds > 1 ? FString::Printf(TEXT("OF %d  -  KNOCK THE ORBS OUT"), G->MenuRounds) : FString(TEXT("KNOCK THE ORBS OUT")), FLinearColor(1.f, 0.82f, 0.25f), 1.8f, 1.f);
+		Callout(TEXT("ROUND 1"), G->MenuRounds > 1 ? (ZoogiBrawl::On() ? FString::Printf(TEXT("OF %d  -  KNOCK THEM OFF THE RING"), G->MenuRounds) : FString::Printf(TEXT("OF %d  -  KNOCK THE ORBS OUT"), G->MenuRounds)) : FString(ZoogiBrawl::On() ? TEXT("KNOCK THEM OFF THE RING") : TEXT("KNOCK THE ORBS OUT")), FLinearColor(1.f, 0.82f, 0.25f), 1.8f, 1.f);
 	}
 	// final rounds: orbs worth double
 	if (IsFinalRounds(G) && !bFinalAnnounced)
@@ -302,7 +313,7 @@ void UZoogiFunSys::OnTurnResolved(AZoogiGameMode* G, int32 Player, int32 Points,
 	}
 	else for (const FZoogiLedgerEntry& LE : G->Ledger) if (LE.bFall && LE.Victim != Player && Players.IsValidIndex(LE.Victim)) AddMeter(G, LE.Victim, 15.f, TEXT("knocked off"));
 	if (KOs > 0 && bUltThisTurn) { bFinisherPending = true; UE_LOG(LogZoogi, Log, TEXT("FUN ultimate knockout -> finisher replay")); }
-	if (KOs > 0 && bStrikeThisShot && G->Balls.IsValidIndex(Player) && G->Balls[Player] && !G->Balls[Player]->bOut) StartStrike(G, G->Balls[Player], nullptr, 0.f, TEXT("cheer"), true, 1.8f); // build 26: knockout -> the form stands and cheers
+	if (KOs > 0 && bStrikeThisShot && FParse::Param(FCommandLine::Get(), TEXT("ZoogiCutInForms")) /* b407: no cheering form */ && G->Balls.IsValidIndex(Player) && G->Balls[Player] && !G->Balls[Player]->bOut) StartStrike(G, G->Balls[Player], nullptr, 0.f, TEXT("cheer"), true, 1.8f); // build 26: knockout -> the form stands and cheers
 	SetAwakened(G, Player, false);
 	// the turn's replay score
 	if (Cur.Player == Player)
@@ -718,6 +729,8 @@ void UZoogiFunSys::FunTick(float Dt)
 	ZoogiBanter::Tick(RealDt); // b67
 	Callouts.RemoveAll([](const FCallout& C) { return C.Age > C.Life; });
 	if (!G) return;
+	ZoogiStormCombo::Tick(G, RealDt); // b435: Chapter 7 storm combos + the Dark Bolt boss
+	ZoogiReactChain::Tick(G, RealDt); // b436: REACTION -> SUPERPOWER -> COMBINATION
 	if (G->Phase == EZoogiPhase::Menu && (Players.Num() > 0 || bFinalAnnounced)) { ResetMatch(G); LastRound = 0; }
 	const bool bAct = IsActive(G);
 	ZoogiEdgeHang::Tick(G, RealDt); // b58 (Evan): edge hang mini-game
@@ -726,11 +739,16 @@ void UZoogiFunSys::FunTick(float Dt)
 	ZoogiBounty::Tick(G, RealDt); // b179: bounty + turn challenges
 	ZoogiGattling::Tick(G, RealDt); // b182: SHOWTIME (Gattling)
 	ZoogiBirds::Tick(G, RealDt); // b179: Meadow songbirds
+	ZoogiCritters::Tick(G, RealDt); // b362: every arena's creatures
 	ZoogiEarthEvents::Tick(G, RealDt); // b180: Earthbender map events
 	ZoogiDemoReel::Tick(G, RealDt); // b213: the previs reel (-ZoogiDemoReel only)
 	ZoogiWallCine::Tick(G, RealDt); // b230: the wall-smash cinematic
+	ZoogiWyrmCine::Tick(G, RealDt); // b421: the Dune Wyrm WATER CANNON finisher
+	ZoogiWyrmCine::BossTick(G, RealDt); // b423: the Dune Wyrm is the raid boss
+	ZoogiScreenSmash::Tick(G, RealDt); // b423: the Night Circuit big screen
 	ZoogiShowtime::DarkTick(G); // b243: Settings > DARK ARENA
 	ZoogiVoyager::Tick(G, RealDt); // b233: the Voyager raid crew
+	ZoogiCoach::Tick(G); // b349 (Evan): coaching VO - slow / missed REACTION, missed skills and powers
 	ZoogiRedirect::Tick(G, RealDt); // b66 (Evan): REACTION mid-roll redirects (crystals), combo, CPU spends earned crystals
 	ZoogiGuide::Tick(G, RealDt); // b66: guided first turn
 	ZoogiVortexRings::Tick(G, Dt); // b65 (Evan): Frozen rings suck things in and fire them back toward the centre
@@ -739,6 +757,10 @@ void UZoogiFunSys::FunTick(float Dt)
 	ZoogiSkyDiveCam::Tick(G, RealDt);
 	ZoogiRoyaleMix::Tick(G, RealDt); // b149: the royale-mix action round clock
 	ZoogiTrickShot::Tick(G, RealDt); // b156: DAILY TRICK SHOT
+	ZoogiDrill::Tick(G, RealDt); // b373 story skill drills
+	ZoogiMapCritters::Tick(G, RealDt); // b390 map creatures
+	ZoogiFaceOff::Tick(G, RealDt); // b400 gameplay face-offs
+	ZoogiPenguins::Tick(G, RealDt); // b391 Frozen Ring penguins in play
 	ZoogiFlags::Tick(G, RealDt); // b157: the Z flags waving on every arena
 	ZoogiParty::Tick(G, RealDt); // b273 PARTY MODES
 	ZoogiSpectacle::Tick(G, RealDt); // b268 (Evan: "Yes to all four ideas"): KO moment, shot cam, chain lights, final round pulse
@@ -758,6 +780,8 @@ void UZoogiFunSys::FunTick(float Dt)
 			else if (ZoogiEdgeHang::Active() && !ZoogiEdgeHang::View().bVisual) Want = ZoogiEdgeHang::Dilation; // b67: no slow-mo for the visual-only hang // b58: the world waits while the Zoogi hangs on the lip
 			else if (ZoogiSkills::DashSlowMo()) Want = 0.3f; // b228: ORB RELAY - a short slow-mo after each dash
 			else if (ZoogiSkills::RapidActive()) Want = 0.0001f; // b197 (Evan): GATTLING RAPID pauses the world like a REACTION - the bolts hang, then fly
+			else if (ZoogiReactChain::ShowOn()) Want = 1.f; // b436: a superpower blast plays out in the REACTION pause (the Zoogis are held)
+			else if (ZoogiP5Cmd::WallShowOn(G)) Want = 1.f; // b409: the wall rises in view during the REACTION pause
 			else if (ZoogiSkills::Picking()) Want = 0.0001f; // b63: the world waits while a skill is aimed (b67: stops - up to 30 s)
 			else if (ZoogiRedirect::Picking()) Want = 0.0001f; // b66: the world waits while a redirect target is picked (b67: stops - up to 30 s)
 			else if (ZoogiGuide::WantSlow() && ZoogiRedirect::Available(G)) Want = 0.3f; // b120h: only with a target in the arc range // b66: guided turn - the roll slows while it asks for REACTION
@@ -768,6 +792,7 @@ void UZoogiFunSys::FunTick(float Dt)
 			else if (ReactT0 >= 0.f) Want = ReactDil; // b55: incoming hit - slowed so the player gets ~5 s to BLOCK
 			else if (ZoogiBossAttack::SlowMo() > 0.f) Want = ZoogiBossAttack::SlowMo(); // b146: TAP TO BRACE
 			else if (ZoogiSkyDiveCam::SlowMo() > 0.f) Want = ZoogiSkyDiveCam::SlowMo(); // b144c: SKY HIGH! swoop
+			else if (ZoogiFaceOff::SlowMo() > 0.f) Want = ZoogiFaceOff::SlowMo(); // b400 face-off beat
 			else if (ZoogiSpectacle::SlowMo() > 0.f) Want = ZoogiSpectacle::SlowMo(); // b268: the knockout moment
 			else if (bFast && A && A->bCPU && (G->Phase == EZoogiPhase::Aiming || G->Phase == EZoogiPhase::Rolling || G->Phase == EZoogiPhase::Resolving)) Want = ZoogiFunTune::FastDil * (FastLevel >= 2 ? 1.5f : 1.f); // b192: 3x on the second tap
 		}
@@ -809,7 +834,8 @@ void UZoogiFunSys::FunTick(float Dt)
 	// build 29 (Evan): during an anime cut-in the focused Zoogi is out of its ball, animating in its ultimate form
 	if (UZoogiAnimeSubsystem* An = W->GetSubsystem<UZoogiAnimeSubsystem>())
 	{
-		AZoogiBall* Fb = (An->bPlaying && !Clash.bOn && !Rep.bOn) ? Cast<AZoogiBall>(An->Current.Focus.Get()) : nullptr;
+		static const bool bCutInForms = FParse::Param(FCommandLine::Get(), TEXT("ZoogiCutInForms")); // b407 (Evan): the cut-in window shows the marble and its faces, not the dancing form
+		AZoogiBall* Fb = (bCutInForms && An->bPlaying && !Clash.bOn && !Rep.bOn) ? Cast<AZoogiBall>(An->Current.Focus.Get()) : nullptr;
 		if (Fb && !Fb->bOut && FormIndex(Fb) >= 0 && Flung.Ball.Get() != Fb && !(Strike.bOn && Strike.Ball.Get() == Fb))
 		{
 			const FName Ev = An->Current.Event;
@@ -867,6 +893,16 @@ void UZoogiFunSys::FunTick(float Dt)
 		}
 	}
 	// -ZoogiClashTest (proof captures only): every shot clashes with the nearest rival 2.2 s into the roll (after the pad flight) (human and CPU turns)
+	{	// b360 proofs only: -ZoogiForceDuel starts a duel P1 -> P2 on P1's aim (4 s in, then every 25 s, 4 times)
+		static const bool bForce = FParse::Param(FCommandLine::Get(), TEXT("ZoogiForceDuel"));
+		static int32 NForced = 0; static double NextAt = 0.0;
+		if (bForce && NForced < 4 && !Clash.bOn && G->Phase == EZoogiPhase::Aiming && G->Balls.IsValidIndex(1))
+		{
+			const double Now = FPlatformTime::Seconds();
+			if (NextAt == 0.0) NextAt = Now + 4.0;
+			else if (Now > NextAt) { AZoogiBall* H = G->Balls[0]; AZoogiBall* R = G->Balls[1]; if (H && R && !H->bOut && !R->bOut) { ++NForced; NextAt = Now + 25.0; UE_LOG(LogZoogi, Log, TEXT("FUN force duel test %d"), NForced); StartDuel(G, H, R); } }
+		}
+	}
 	if (bClashTestOn && bRolling && !bClashThisShot && !Clash.bOn && ShotAge > 2.2f && G->Phase == EZoogiPhase::Rolling)
 		if (AZoogiBall* Sh = Shooter.Get())
 		{
@@ -930,6 +966,7 @@ void UZoogiFunSys::FunTick(float Dt)
 		if (!Clash.bOn) ClashSince = Nw; else if (Nw - ClashSince > 40.0) { UE_LOG(LogZoogi, Warning, TEXT("WATCHDOG: clash/duel on %.0f s -> ended"), Nw - ClashSince); ClashSince = Nw; if (Clash.bV2) DuelV2End(G, false); else EndClash(G); }
 		if (!Flung.Actor.IsValid()) FlungSince = Nw; else if (Nw - FlungSince > 8.0) { UE_LOG(LogZoogi, Warning, TEXT("WATCHDOG: flung loser %.0f s -> landed"), Nw - FlungSince); FlungSince = Nw; EndFlung(true); }
 		if (G->Phase != WdPh || G->TurnCounter != WdTurn) { WdPh = G->Phase; WdTurn = G->TurnCounter; PhaseSince = Nw; }
+		else if (ZoogiRedirect::Picking() || ZoogiSkills::Picking() || ZoogiReactChain::Holds()) PhaseSince = Nw; // b436: a REACTION pause has its own MOMENTUM limit (a superpower chain can run past 20 s)
 		else if (G->Phase == EZoogiPhase::Rolling && !Clash.bOn && Nw - PhaseSince > 20.0)
 		{
 			UE_LOG(LogZoogi, Warning, TEXT("WATCHDOG: P%d's shot rolling %.0f s (resolve pending %d) -> resolved"), G->ActivePlayer + 1, Nw - PhaseSince, bResolveAfterClash ? 1 : 0);
@@ -1543,7 +1580,7 @@ void ZoogiFunCpuIcons(UCanvas* C, AZoogiGameMode* G, APlayerController* PC)
 	const float Wd = C->ClipX, Ht = C->ClipY, U = FMath::Min(Wd, Ht) / 1080.f;
 	for (const AZoogiBall* Bc : G->Balls)
 	{
-		if (!Bc || !Bc->bCPU || Bc->bOut || Bc->IsHidden()) continue;
+		if (!Bc || !Bc->bCPU || Bc->bOut || Bc->IsHidden() || ZoogiDrill::HidesBadge(Bc->PlayerIndex)) continue; // b383: no empty pin over the gate / boulder / posts
 		FVector2D Sp;
 		if (!Proj(Bc->BallLocation() + FVector(0.f, 0.f, ZoogiConst::ZoogiRadius + 75.f), Sp)) continue;
 		if (Sp.X < -50.f || Sp.Y < -50.f || Sp.X > Wd + 50.f || Sp.Y > Ht + 50.f) continue;
@@ -1608,6 +1645,18 @@ void ZoogiFunCpuIcons(UCanvas* C, AZoogiGameMode* G, APlayerController* PC)
 		const float Sz = 58.f * U * (Ht > Wd ? 1.25f : 1.f);
 		{ FVector2D Bs; if (Proj(BL, Bs) && Sp.Y > Bs.Y - (Sz + 40.f * U)) Sp.Y = Bs.Y - (Sz + 40.f * U); } // b175: the pin never covers its own marble (top-down view)
 		const FLinearColor Gold(1.f, 0.75f, 0.05f, 1.f);
+		// b403 (Evan: "like the zoogi flag colour scheme make a star with that Z icon in the middle as what identifies the player"): -ZoogiOldYouPin = the face pin + YOU
+		static const bool bOldPin = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldYouPin"));
+		static UTexture2D* StarT = nullptr; static bool bStarTried = false;
+		if (!bStarTried) { bStarTried = true; const FString Ps = FPaths::ProjectContentDir() / TEXT("Data/MenuArt/you_star.png"); if (FPaths::FileExists(Ps)) { StarT = FImageUtils::ImportFileAsTexture2D(Ps); if (StarT) StarT->AddToRoot(); } }
+		if (!bOldPin && StarT)
+		{
+			const float Ss = Sz * 1.75f * (1.f + 0.05f * FMath::Sin((float)Tn * 4.f));
+			const float Bob2 = 4.f * U * FMath::Sin((float)Tn * 5.f);
+			FCanvasTileItem St(FVector2D(Sp.X - Ss * 0.5f, Sp.Y - Ss * 0.5f + Bob2), StarT->GetResource(), FVector2D(Ss, Ss), FLinearColor::White); St.BlendMode = SE_BLEND_Translucent; C->DrawItem(St);
+			if (NHuman > 1) FunText(C, FString::Printf(TEXT("P%d"), Bh->PlayerIndex + 1), Sp.X, Sp.Y - Ss * 0.5f - 30.f * U, 26.f * U, FLinearColor::White);
+			continue;
+		}
 		FCanvasTileItem Bk(Sp - FVector2D(Sz * 0.5f + 5.f * U, Sz * 0.5f + 5.f * U), FVector2D(Sz + 10.f * U, Sz + 10.f * U), FLinearColor(1.f, 1.f, 1.f, 0.95f)); Bk.BlendMode = SE_BLEND_Translucent; C->DrawItem(Bk);
 		FCanvasTileItem Fr(Sp - FVector2D(Sz * 0.5f + 2.f * U, Sz * 0.5f + 2.f * U), FVector2D(Sz + 4.f * U, Sz + 4.f * U), FLinearColor(Pc.R, Pc.G, Pc.B, 1.f)); Fr.BlendMode = SE_BLEND_Translucent; C->DrawItem(Fr);
 		if (UTexture2D* Tx = ZoogiP5::Portrait(Bh->Def.Name)) { FCanvasTileItem Ic(Sp - FVector2D(Sz, Sz) * 0.5f, Tx->GetResource(), FVector2D(Sz, Sz), FLinearColor::White); Ic.BlendMode = SE_BLEND_Translucent; C->DrawItem(Ic); }
@@ -1625,6 +1674,9 @@ void UZoogiFunSys::DrawHud(AHUD* HUD, UCanvas* C)
 	if (!HUD || !C || HUD->GetWorld() != GetWorld()) return;
 	if (UGameplayStatics::IsGamePaused(GetWorld())) return; // b79 (Evan: "nothing overlays the menu"): the pause menu is clear
 	if (ZoogiLoadScreen::Holding()) return; // b207: nothing over the loading screen
+	if (ZoogiScreenSmash::Active()) { ZoogiScreenSmash::DrawHud(C, [C](const FString& Ts, float Tx, float Ty, float Tp, const FLinearColor& Tc) { FunText(C, Ts, Tx, Ty, Tp, Tc); }); return; } // b423
+	if (ZoogiWyrmCine::Active()) { ZoogiWyrmCine::DrawHud(C, [C](const FString& Ts, float Tx, float Ty, float Tp, const FLinearColor& Tc) { FunText(C, Ts, Tx, Ty, Tp, Tc); }); return; } // b421
+	if (ZoogiStormCombo::Active()) { ZoogiStormCombo::DrawHud(C); return; } // b435
 	if (ZoogiWallCine::Active()) { ZoogiWallCine::DrawHud(C, [C](const FString& Ts, float Tx, float Ty, float Tp, const FLinearColor& Tc) { FunText(C, Ts, Tx, Ty, Tp, Tc); }); return; } // b230
 	if (ZoogiCosmosBoss::BossCamOn() && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiBossCamHud"))) return; // b217 (Evan: "hide banners when showing golem")
 	if (ZoogiP5::CutInBusy() || ZoogiP5::ResultsOn()) return; // this post-render canvas sits above the viewport widgets: stay off while the P5 cut-in plays
@@ -1752,7 +1804,7 @@ void UZoogiFunSys::DrawHud(AHUD* HUD, UCanvas* C)
 		FunText(C, UltBannerSub, Wd * 0.5f + Off, Yc + Hb * 0.32f, 24.f * U, FLinearColor(1.f, 1.f, 1.f, 0.9f));
 	}
 	// build 25: SUPER meter of the (first) human Zoogi, under its portrait
-	for (int32 i = 0; i < G->Balls.Num(); ++i)
+	for (int32 i = 0; ZoogiUnlocks::Awaken() && i < G->Balls.Num(); ++i) // b292: no AWAKEN meter until AWAKEN is unlocked
 	{
 		const AZoogiBall* Hb = G->Balls[i];
 		if (!Hb || Hb->bCPU || !Players.IsValidIndex(i)) continue;
@@ -1950,6 +2002,7 @@ void UZoogiFunSys::DrawHud(AHUD* HUD, UCanvas* C)
 	{ bool bTop = false; for (const FCallout& Co : Callouts) if (Co.Speaker >= 0 && !Co.Line.IsEmpty()) bTop = true; ZoogiBanter::Draw(G, C, Wd, Ht, U, bTop); } // b67: P5 banter between the Zoogis
 	ZoogiSkillLab::Draw(G, C, PC); // b107
 	ZoogiSkills::Draw(G, C, PC); // b63: skill target pick (arc range ring, circle / line / targets, FIRE / CANCEL)
+	ZoogiStormCombo::DrawBar(G, C); // b435: DARK BOLT health bar
 	ZoogiRaid::Draw(G, C); // b151: the raid boss health bar + team lives
 	ZoogiTrickShot::Draw(G, C); // b156: try / best stars
 	// b70 (Evan: "skill stays visible during aiming"): the skills played this turn, on a plate while the human aims

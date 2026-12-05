@@ -35,7 +35,8 @@ enum class EZoogiPower : uint8
 	StaticShock,  // Bolt: phase through rivals this shot and stun them
 	BandageBind,  // Wraps: rivals you touch are slowed and bound (weaker next shot)
 	ShadowStun,   // Dark Zoogy (was Nightshade): shadow pulse freezes nearby rivals, they skip a turn
-	RuneSeal      // Sera: rune pulse (Shadow Stun's radius check, smaller) that puts the Bind curse on nearby rivals
+	RuneSeal,     // Sera: rune pulse (Shadow Stun's radius check, smaller) that puts the Bind curse on nearby rivals
+	BoltBalls     // b328 Bolt: three purple lightning bolts fly at the nearest rivals / orbs at once (the Bolt Balls skill as his power)
 };
 
 /** One playable Zoogi. Stats and abilities are ported from ZOOGI_ROSTER in useZoogiGame.tsx. */

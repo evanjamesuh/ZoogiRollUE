@@ -1,4 +1,5 @@
 #include "ZoogiFX.h"
+#include "ZoogiSkillLab.h" // b431
 #include "ZoogiSkills.h"
 #include "GameFramework/WorldSettings.h"
 #include "ZoogiBall.h"
@@ -64,8 +65,29 @@ namespace
 	bool StyOff() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoStyFX")) || FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoNiagara")); return b; }
 }
 
+namespace ZoogiFXSize { int32 KO = 0; int32 Picked = 0; } // b359: >0 while a knockout blast plays (ZoogiArenaReact) - those keep their full size
+
 void AZoogiFX::Stylized(UWorld* World, const TCHAR* Name, const FVector& Location, float Scale, const FRotator& Rotation)
 {
+	{	// b359 (Evan: "these explosions other than knockout are way too big and cloud the view"): every other cartoon blast / smoke billow at 40%
+		static const bool bBig = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBigBlasts"));
+		const FString Nm(Name);
+		if (!bBig && ZoogiFXSize::KO <= 0 && ZoogiFXSize::Picked <= 0 && (Nm.Contains(TEXT("Explosion")) || Nm.Contains(TEXT("Smoke")))) Scale *= 0.4f;
+		// b431 (Evan: "remove the big purple explosion unrelated to knockouts and replace with smaller explosion"): outside a knockout, a BIG
+		// cartoon blast becomes the Skill Lab's OTHER BIG BLASTS pick (default SMALL BILLOW, 60%) - unless the lab picked that blast for the
+		// skill playing now, or a lab trigger asked for it (Picked scope). -ZoogiBigBlasts = the old sizes.
+		if (!bBig && ZoogiFXSize::KO <= 0 && ZoogiFXSize::Picked <= 0 && Nm.Contains(TEXT("Big_Explosion")))
+		{
+			const TCHAR* Ch = ZoogiSkillLab::ChosenBlast();
+			if (!(Ch && Nm == Ch))
+			{
+				const TCHAR* Ob = ZoogiSkillLab::BlastFor(FName(TEXT("ev_other")));
+				if (Ob && !*Ob) return; // NONE
+				Name = Ob ? Ob : TEXT("Mid_Explosion");
+				Scale *= 0.6f * ZoogiSkillLab::BlastSizeFor(FName(TEXT("ev_other")));
+			}
+		}
+	}
 	if (!World || StyOff() || bMuted || World->GetNetMode() == NM_DedicatedServer) return;
 	UNiagaraSystem* Sys = FindSty(Name);
 	if (!Sys) return;
@@ -185,6 +207,7 @@ const TCHAR* AZoogiFX::PowerBurst(EZoogiPower Power)
 	case EZoogiPower::BandageBind: return TEXT("NS_Burst_Gold");
 	case EZoogiPower::ShadowStun: return TEXT("NS_Burst_Purple");
 	case EZoogiPower::RuneSeal: return TEXT("NS_Burst_Gold");
+	case EZoogiPower::BoltBalls: return TEXT("NS_Burst_Purple"); // b328
 	}
 	return TEXT("NS_Burst_White");
 }

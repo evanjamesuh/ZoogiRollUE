@@ -16,10 +16,14 @@ namespace ZoogiGrenade
 {
 	/** round start (2+): the generator drops one if none is on the court */
 	ZOOGIROLL_API void OnRound(AZoogiGameMode* G);
+	/** b338: the field pickups waiting on the court (Kind 1 Ricochet, 2 Star Magnet, 3 Rune Seal) - for the floating icons. */
+	ZOOGIROLL_API void Pickups(TArray<TPair<FVector, int32>>& Out);
 	/** grenades this player carries */
 	ZOOGIROLL_API int32 Count(const AZoogiGameMode* G, int32 Player);
 	/** spends one (false if none) */
 	ZOOGIROLL_API bool Take(AZoogiGameMode* G, int32 Player);
+	/** b385: hand this player a grenade (the frost mites stop) */
+	ZOOGIROLL_API void Give(AZoogiGameMode* G, int32 Player);
 	/** the throw: the grenade arcs from the Zoogi to At, then the shockwave bursts there */
 	ZOOGIROLL_API void Lob(AZoogiGameMode* G, AZoogiBall* B, const FVector& At);
 }

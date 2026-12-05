@@ -1,5 +1,7 @@
 // b146: the Cosmos boss attacks in the closing rounds - see ZoogiBossAttack.h.
 #include "ZoogiBossAttack.h"
+#include "ZoogiStory.h" // b378
+#include "ZoogiDrill.h" // b373
 #include "ZoogiAnimeCues.h"
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
@@ -44,6 +46,7 @@ namespace ZoogiBossAttack
 		{
 			TWeakObjectPtr<AZoogiGameMode> G; int32 Seed = -1; TWeakObjectPtr<AZoogiBall> First;
 			int32 Round = -1;          // the round this attack belongs to
+			TWeakObjectPtr<AZoogiBall> PendDuelB; // b319: slammed the titan - duel after the roll
 			bool bPending = false;     // announced, not landed
 			EKind Kind = EKind::None;
 			FVector At = FVector::ZeroVector; // slam spot
@@ -168,6 +171,8 @@ namespace ZoogiBossAttack
 		}
 		void Announce(AZoogiGameMode* G, bool bMini = false)
 		{
+			if (ZoogiDrill::On()) return; // b373: no boss attacks / invasions during a story skill drill
+			if (ZoogiStory::MissionStage() >= 0 && !ZoogiStory::BossStop()) return; // b378: titans only attack at their own story stops
 			S.HitBy.Reset(); S.OrbHitBy.Reset();
 			S.bMini = bMini; S.Weak = 1.f; S.BossHits = 0; S.InZone.Reset();
 			AZoogiBall* Hb = nullptr; for (AZoogiBall* B : G->Balls) if (Alive(B) && !B->bCPU) { Hb = B; break; }
@@ -215,7 +220,7 @@ namespace ZoogiBossAttack
 				{
 					const float A = FMath::DegreesToRadians(S.Ang - HalfW() + i * (2.f * HalfW() / 6.f));
 					for (float Rf : { 0.62f, 0.86f })
-						AZoogiFX::Spawn(W, C + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * ER(G) * Rf + FVector(0, 0, 6.f), Red, 190.f, 0.95f, false, 14.f);
+						AZoogiFX::Spawn(W, C + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * ER(G) * Rf + FVector(0, 0, 6.f), Red, 190.f, 0.95f, true, 14.f); // b438 (Evan Dec 4: "Make the premeditated strike indicators flat like the mentor strike indicators"): flat rings on the floor, no domes
 				}
 			}
 			else for (int32 i = 0; i < 3; ++i) AZoogiFX::Spawn(W, S.At + FVector(0, 0, 6.f + i), i == 0 ? Red : i == 1 ? Amber : FLinearColor(1.f, 0.8f, 0.2f), RingR(i), 0.95f, true, 16.f - 3.f * i);
@@ -224,7 +229,7 @@ namespace ZoogiBossAttack
 		{
 			if (ZoogiRaid::NewHud()) return; // b207 HUD A: the warning lives in the one ticker under the boss plate
 			const int32 Tl = TurnsLeft(G);
-			const FString Nm = S.Kind == EKind::Sweep ? ZoogiDragon::SweepName(ZoogiGolem::Active() ? TEXT("HAMMER SWEEP") : TEXT("HAND SWEEP")) : TEXT("GROUND SLAM");
+			const FString Nm = ZoogiGolem::MinionActive() ? FString(TEXT("MINION BOULDER")) : S.Kind == EKind::Sweep ? ZoogiDragon::SweepName(ZoogiGolem::Active() ? TEXT("HAMMER SWEEP") : TEXT("HAND SWEEP")) : TEXT("GROUND SLAM"); // b433
 			const FString Tx = Tl <= 1 ? FString::Printf(TEXT("%s AFTER THIS TURN!"), *Nm) : FString::Printf(TEXT("%s IN %d TURNS"), *Nm, Tl);
 			const FVector C = Ctr(G);
 			const FVector P = S.Kind == EKind::Sweep ? C + FRotator(0.f, S.Ang, 0.f).Vector() * ER(G) * 0.75f : S.At;
@@ -241,6 +246,14 @@ namespace ZoogiBossAttack
 					UE_LOG(LogZoogi, Log, TEXT("BOSS TEST: P%d placed in the slice"), B->PlayerIndex + 1);
 				}
 			for (AZoogiBall* B : G->Balls) if (Alive(B)) { FHitMark M; M.B = B; S.Marks.Add(M); }
+			if (ZoogiGolem::MinionActive())
+			{	// b433 (Evan 22:18: "The volcano titan should not move only his minion boulder on the field plays for him")
+				ZoogiGolem::MinionCharge(S.At);
+				if (UZoogiFunSys* F = UZoogiFunSys::Get(G)) F->PublicCallout(TEXT("MINION BOULDER!"), TEXT("THE LAVA TITAN SENDS IT ROLLING"), FLinearColor(1.f, 0.45f, 0.1f), 1.4f, 1.f);
+				S.Run = ERun::Grace; S.RunT = -3.2f; // the Grace step ends the turn once it has rolled out and back
+				UE_LOG(LogZoogi, Log, TEXT("BOSS ATTACK lands: MINION BOULDER (round %d)"), G->RoundNumber);
+				return;
+			}
 			if (S.Kind == EKind::Sweep)
 			{
 				S.Run = ERun::Sweep;
@@ -654,11 +667,12 @@ namespace ZoogiBossAttack
 		AngerFeed(G);
 		if (S.bGrab) { StepGrab(G, RealDt); return; }
 		if (S.bDuel) { StepDuel(G); return; }
-		if (S.Run == ERun::Idle && G->Phase == EZoogiPhase::Aiming && G->PhaseTime > 0.5f)
+		if (S.Run == ERun::Idle && G->Phase == EZoogiPhase::Aiming && G->PhaseTime > 0.5f && !ZoogiGolem::FaceActive()) // b433: the lava titan never grabs or duels (it does not move)
 			if (AZoogiBall* Ab = G->GetActiveBall())
 			{
 				if (GrabRound(G) && S.GrabRound != G->RoundNumber && Ab == (Flag(TEXT("ZoogiBossGrabTest")) ? HumanBall(G) : Leader(G))) StartGrab(G, Ab);
 				else if (S.bAngerReady && Ab->PlayerIndex == S.AngerBy) StartDuel(G, Ab);
+				else if (AZoogiBall* Pd = S.PendDuelB.Get()) { S.PendDuelB.Reset(); if (!Pd->bOut) StartDuel(G, Pd); } // b319
 			}
 		switch (S.Run)
 		{
@@ -698,6 +712,12 @@ namespace ZoogiBossAttack
 		else if (ZoogiGolem::Active()) OutP = ZoogiGolem::HeadLoc();
 		else { FVector Tc; float Th; if (ZoogiCosmosBoss::TitanFocus(Tc, Th)) OutP = Tc + FVector(0.f, 0.f, Th * 0.35f); } // b216: the Tripo titan's chest
 		return true;
+	}
+	void DuelFromHit(AZoogiGameMode* G, AZoogiBall* B)
+	{	// b319
+		if (!G || !B || S.bDuel || S.bGrab || S.PendDuelB.IsValid()) return;
+		S.PendDuelB = B;
+		UE_LOG(LogZoogi, Log, TEXT("BOSS DUEL queued: P%d slammed the titan"), B->PlayerIndex + 1);
 	}
 	void HitBoss(AZoogiGameMode* G, int32 By)
 	{

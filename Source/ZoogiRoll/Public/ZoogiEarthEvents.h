@@ -23,5 +23,7 @@ namespace ZoogiEarthEvents
 	 *  Every hit on a rock (skill or event) blasts out of the rock's SIDE where it was struck and throws the hitter back off it. */
 	/** b215: one rock-face blast in style 1-8 (the options reel): BIG BLAST, ROCK BURST, SHOCKWAVE, FIRE, ELECTRIC, BIG BLAST + IMPACT FRAME, CRYSTAL, MEGA */
 	ZOOGIROLL_API void BlastStyleAt(AZoogiGameMode* G, const FVector& P, const FVector& Out, float Vn, int32 Style);
+	/** b431: the Skill Lab plays ev_spikes (an eruption) / ev_rock_hit (a rock-face blast) at At. */
+	ZOOGIROLL_API void LabPreview(AZoogiGameMode* G, FName Id, const FVector& At);
 	ZOOGIROLL_API void AddSolid(AZoogiGameMode* G, const FVector& Base, float Yaw, float HalfLen, float HalfThick, float H, float Life, AZoogiFabFX* Fx = nullptr);
 }

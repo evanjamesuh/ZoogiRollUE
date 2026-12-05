@@ -2423,3 +2423,1059 @@ PC watchdog also on CPU aim steps + 30 s after a duel unless SpecialCamOn / wolf
 - Nov 13 10:25 (Claude): B286 iOS compiled (UBT 0); upload blocked again by the Apple agreement (RC=70). Once Evan accepts it, re-run ios\b286ios.py (contains B285 too).
 - Nov 13 15:51 (Claude): B286 re-upload still blocked (RC=70 REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED). Guard files renamed to *.old1/.old2 to rerun; next rerun: mv b286ios.started/.lock + b286u.excl aside, double-click run_anc (points at gob286u.py).
 - Nov 13 16:38 (Claude): B286 on TestFlight (UBT 0, upload 0) after Evan accepted the Apple agreement. Includes B285 (fall guard + raid 4 cards) + B286 (KOTH siege).
+- Nov 13 19:04 (Claude): B287 on TestFlight (KOTH +5 per turn in the ring). GitHub save done: branch save/laptop-2026-11-13 (commit 3b5fd71d) on evanjamesuh/ZoogiRollUE, 15 parts, clean snapshot of ZoogiRollUnreal-p5style incl. Docs/handoff (HANDOFF.md, ios scripts, README_LAPTOP.md). feat/p5-style has a local commit that could not be pushed (old >100 MB movie in history). run_anc.bat now points at gob287go.py (build version saved in ios/run_anc_build.bat.txt).
+- Nov 13 22:20 (Claude): B288 prepared - CPU sim planner (ZoogiCPUSim: tests 12/32/60 shots per level, mode goals classic/koth/hotorb/raid/trick, QuickBest gates CPU skills, -ZoogiCPULevel=0..2, -ZoogiOldCPU), unlock stages (ZoogiUnlocks: match1 aim only, then 3 skills, REACTION, AWAKEN, COMBO+SHOWTIME; TutorialDone players grandfathered; -ZoogiUnlockStage=N), SP grows 3 +2/turn (EnergyStart/EnergyGrow, -ZoogiFullSP), crystals start at 1 (-ZoogiFullCrystals). Backups ios/b288/pre_*.
+- Nov 13 22:37 (Claude): B288 on TestFlight (CPU sim planner + unlock stages + SP growth + crystals start 1). B289 prepared (sim restitution per pair 0.75/0.68/0.6, RestSpeed snap) + balance-pass runs b289_new_a0..2 / b289_old_a0..2 (330 s CPU-only, -ZoogiOldCPU = old) - run_anc points at gob289go.py; not launched (an unidentified window was in front of Explorer).
+
+## 2026-11-14 — Story Stop 1 anime (Buzzy), paused until more Buzzy credits
+State: Buzzy free credits used up. Next 2 Kling 3.0 shots failed "insufficient credit".
+Buzzy project: "Zoogi Roll film-to-anime transition" (id 6af87b618700fedc074cbc70).
+
+Current best cut (40 s, flat 2D TV-anime style, English voices + subtitles + SFX captions):
+  https://res-prod.buzzy.now/file-service/75676739-c728-40f6-9420-a639734e6648.mp4
+  0:00 glitch from film last frame -> 0:01 Blue vs Moss split-screen face-off (animated)
+  0:06 Moss/Blue dialogue (animated) -> 0:14 Blue Energy Shockwave (animated)
+  0:22 Moss impressed + Tavi arrives (STILL, zoom placeholder) -> 0:30 rematch knockout (STILL placeholder)
+  0:36 NEW SKILL UNLOCKED card (plain coded card, placeholder)
+
+Keyframes (2D): faceoff ef9394cf-0b6d-4865-b355-8ab7bc2f4b36.png, dialogue cc28b240-2d92-48ac-892f-067a195dc83a.png,
+  shockwave 7b756c51-14c9-4d8d-bc41-e18ce965c31d.png, Tavi arrives 2a5b8df8-9b05-4b75-933c-fb82d30818dc.png,
+  rematch 9bb0cb3f-db6d-4629-955b-9ec282579e99.png  (all under https://res-prod.buzzy.now/file-service/)
+Voices: Moss=English_Aussie_Bloke, Blue=English_Gentle-voiced_man, Tavi=English_Trustworthy_Man (minimax speech-2.8-hd).
+Dialogue sheet: https://claude.ai/artifact/SnVcfLxxjHSgDjTq13fKpC  Story plan doc: https://claude.ai/artifact/AFRezEt4MbpEWi3g9oSWp2
+
+TO DO after buying credits (Basic $19/mo, or Pro $34 + $15 pack; $15 pack alone needs Pro):
+  1. Kling 3.0 8s from Tavi-arrives keyframe; 2. Kling 3.0 8s from rematch keyframe (Tavi blasted out of ring);
+  3. optional: chest-card-style unlock card; 4. re-mix audio/subtitles (timings in sheet) and re-export;
+  5. download final mp4 into C:\dev\proofs\story_clips and splice after the 7:39 film (Buzzy URLs are blocked from the PC/cloud shells).
+
+## Nov 14 (Claude) - B289: Classic = no skills (Evan: "for the classic game mode skills arent allowed mention in load screen")
+- ZoogiUnlocks::ClassicNoSkills(G): true in plain Classic / pass-and-play (not party modes, Raid, Royale, Training, Trick Shot, Story mission). -ZoogiClassicSkills = old behaviour.
+- ZoogiP5Command: SKILL entry hidden and COMBO plates off when ClassicNoSkills. GUARD, ITEM, REACTION, AWAKEN stay.
+- ZoogiCardSubsystem::PlanCPU: CPUs select no cards in Classic.
+- ZoogiLoadScreen: Classic + Multiplayer tip 3 is now "NO SKILLS IN CLASSIC". Stage-1 unlock callout in Classic reads "NEW POWERS: GUARD + ITEM".
+- NEWS B289 updated. Preview run b289_load added to p5run + gob289go. Backups: ios/b289/pre_noskill_*. Patch: ios/b289/patch_noskill.py
+- B289 also carries the CPU sim calibration + balance-pass runs (b289_new_a*/b289_old_a*). Not launched at time of writing -> launching now.
+- Story film work: clips are generated on the Buzzy canvas (project 6af8bb71961d17dc3fbdf9f8), samples in C:\dev\proofs\story_clips.
+
+## Nov 14 evening (Claude) - Story anime: 47 Buzzy clips done, chapter-1 stops planned (NOT built yet)
+- 47 anime story scenes (2D, Japanese voices + English subs) on Buzzy project 6af8bb71961d17dc3fbdf9f8. Full list, links, clip timings and the story plan: C:\dev\proofs\story_clips\story_film_log.md
+- Evan decided: scenes always skippable; ice-robot transformation is scene-only for now; stop = learn scene -> drill -> battle -> prove scene + NEW SKILL card. Build chapter 1 (League Court, 5 stops, 17 clips) first as a test.
+- Use the existing pipeline: Content/Anime/Movies (NonUFS) + ZoogiAnimeCues player + Content/Data/Story CSVs (Missions.win_scene).
+- Waiting on Evan to download the two anime packs into C:\dev\proofs\story_clips (PC can't reach Buzzy). B289 (Classic: no skills) still waiting for "build it".
+- Nov 14 21:4x (Claude) B289 now ALSO carries Story Chapter 1 (Evan: "build it but unlock all story for me for testing"):
+  - 17 clips Content/Anime/Movies/Story_C1_01..17.mp4 (cut by C:\dev\proofs\story_clips\cut_ch1.sh from Zoogi_Roll_Full_Film.mp4).
+  - Story CSVs: ch1 LEAGUE COURT first chapter, spots ch1_a..e, missions c1_m1..m5 (new 'skill' column), scenes c1_s1..c1_s5w (film rows).
+  - Code: FMission.Skill + ZoogiStory::MissionSkill() -> CardSubsystem forces it in the human's hand each Standby; ZoogiUnlocks::Skills() true for a story skill;
+    Story_C* film rows play even with director Story cues; story All() = unlocked unless -ZoogiStoryLocked (TEST - revert for release); portrait hub fits 6 chapters.
+  - Drills not built yet (each stop = scenes + battle with the skill). Backups ios/b289/pre_story_*. Patch ios/b289/patch_story.py.
+- Nov 14 22:2x (Claude) B290 prepared (not applied): story chapters 2-4. Clips in C:\dev\proofs\story_clips\ch2_4 (27). Apply with `python3 ios/b290/story_ch2_4.py` from C:\dev AFTER B289 iOS passes COOK, then make b290 scripts (sed 289->290), NEWS B290, launch after B289 DONE. Static Shock + Rune Seal have no cards yet (stops teach nothing forced).
+- Nov 14 22:58 (Claude) B289 uploaded to TestFlight (EXPORT_UPLOAD_RC=0). B290 applied: story chapters 2-4 data + 27 clips (Story_C2..C4), NEWS B290, gob290go.py/b290ios.py, previews b290_ch2/b290_ch3. run_anc.bat -> gob290go.py. Launching.
+- Nov 15 03:5x (Claude) B290 iOS hung on the Mac at [228/239] (b290ios gave up at 03:40, no UBT_RC). Retry: ios/b290retry.py (kills Mac build, moves guards aside, reruns b290ios). run_anc.bat -> b290retry.py.
+- Nov 15 06:0x (Claude) B291 prepared: story mode plays no music (PlayMusic off unless -ZoogiStoryMusic; menu loop always ducked while story is open). gob291go/b291ios ready; launch after B290 DONE (run_anc.bat -> gob291go.py).
+- Nov 15 06:2x (Claude) B292 (Evan: story = no turn challenges; buttons appear only as the story unlocks them; REACTION counts as a skill; CPUs only use what the story unlocked):
+  Missions.csv 'stage' column (c1_m1 0, c1..c3_m2 1, c3_m3..c4 2) -> ZoogiStory::MissionStage() overrides ZoogiUnlocks::Stage() in story battles.
+  ZoogiStory::SkillUnlocked(id) = taught by this or an earlier stop (Spots order). Human SKILL list + CPU card picks filtered by it.
+  Bounty/turn challenge off in story (ModeOk). SHOWTIME meter needs Showtime(); AWAKEN meter needs Awaken(); SUPERPOWER button needs Stage>=1.
+  CPU: no superpower in story; CPU REACTION needs Reaction(); CPU awaken needs Awaken(). Patches ios/b292/patch_story_ui.py + patch_story_cpu.py, backups ios/b292/pre_*.
+- Nov 15 06:3x (Claude) B293: story TRAINING goal card (Missions.csv goal, ZoogiStory::MissionGoal, drawn by ZoogiBounty::DrawGoal in the turn-challenge spot); SkillOffered = only the stop's skill; GUARD/ITEM hidden until c2_m3/c2_m2 (c2_m2 skill=item). Patch ios/b293/patch_goal.py.
+- Nov 15 07:5x (Claude) B294: old episodes (ep1-ep5) hidden from Story (loader skips chapters id 'ep*' and their stops; -ZoogiOldEpisodes brings them back).
+- Nov 15 08:0x (Claude) B294 also: the music under the anime was UZoogiMusicSubsystem's MENU THEME (b185), not the story track B291 silenced. Fix: PlayMenuTheme() refuses while ZoogiStory::IsOpen(); story menu tick + StartFilm stop MenuTheme and stems. Applied after the B294 editor build (before its SOURCES_UP) - not compiled on PC first.
+
+## B295 (Nov 15) - story skill stop: SUPERPOWER casts the skill
+- User: at the Energy Shockwave stop the skill never showed in the SKILL list (ForceInHand puts it at Hand.Last(), past SkillLimit 3).
+- Story skill stop: SKILL entry is a display-only P5 label with the skill name (sub TAP SUPERPOWER), no list, no combo. SUPERPOWER goes red when the skill is playable and casts it via CardPlay (ZoogiClassicPad StorySkillSlot).
+- Also: story lists ignore SkillLimit; restored W.bComboOk line (was swallowed by a b293 comment).
+- Patch ios/b295/patch_storyskill.py, backups ios/b295/pre_*. Run b295_skill (-ZoogiHumanTest c1_m2).
+- First iOS run failed at UPSTAGE (sed turned the Mac login user294974 into user295974 - never sed the bare build number into the SSH line). Fixed, reran via ios/b295retry.py: UBT_RC=0, EXPORT_UPLOAD_RC=0 at 08:43. Shipped to TestFlight.
+
+## B296 (Nov 15) - story chapter films
+- User: keep the Story page updated with the full seamless film split per chapter, to watch while Buzzy scenes are made.
+- Content/Anime/Movies/Story_Film_Ch1..Ch9.mp4 made by proofs/story_clips/make_film.sh (concat + one re-encode). New clips downloaded on Windows via ios/dl_story.py (Windows python CAN reach res-prod.buzzy.now; the VM and container cannot) from proofs/story_clips/dl_list.txt into story_clips/new/cNN.mp4.
+- Chapters.csv film column filled; ch5-ch9 film-only chapters (no stops yet). Hub: WATCH FILM on every open card (test unlock-all), 3x3 grid when >6 chapters, film-only card tap plays film, ChapterOpen passes through film-only chapters, film cap 3600 s.
+- To update a film: add clip to dl_list.txt, run dl_story.py (via run_anc), rerun make_film.sh ChN ..., rebuild.
+- B296 shipped: UBT_RC=0, EXPORT_UPLOAD_RC=0 at 11:37.
+- B297 shipped 12:06 (Ch9 film to the end credits). Clip 72 regenerated as 72b with title ZOOGI ROLL ARENA (user: the game is "Zoogi Roll Arena", not "Zoogi Roll").
+
+## B299 (Nov 15) - chapters 5-9 playable + JP/EN voice switch
+- User: wanted gameplay for ch5-9 (not just films); clips after ch4 have English voices + off-model characters -> keep as English version, remake Japanese versions; players switch.
+- Spots/Missions/Dialogue rows for ch5 (4 stops) ch6 (3) ch7 (2) ch8 (3) ch9 (3). Per-stop clips cut by proofs/story_clips/cut_ch5_9.sh: English takes named <id>_EN.mp4, Japanese = plain id. Chapter films 6-9 renamed Story_Film_ChN_EN.mp4.
+- Code (ios/b299/patch_voice.py): FilmPath prefers JP plain id, falls back to _EN (and the reverse when VOICE: ENGLISH); VOICE toggle on the hub (Saved/SaveGames/ZoogiStoryVoice.txt).
+- JP remakes of clips 49-72 need Buzzy credits (first try failed: insufficient credit). Plan: Seedance 2.5 with video_urls=[English take] + character reference images, Japanese lines in kana.
+- B299 shipped 12:45 (ch5-9 stops, VOICE switch). JP remakes: 51,49,50 done; 63 running; the other 19 failed insufficient credit (video-ref remakes cost more).
+
+## B300 (Nov 15) - story BRAWL stops + 5-round orb battles
+- User: fights longer/back-and-forth; some stops with no orbs, free roam, top view only, no reaction, GUARD on the fly, IMPULSE once a turn.
+- Missions mode "brawl" (c6_m3, c7_m2, c8_m2, c9_m1) -> royale engine with ZoogiBrawl::On(): no orbs, no morph/hero, top-down camera, GUARD (1.3 s shield, 3 s cd, reflects rams) and IMPULSE (560 radius blast, 8 s cd) on the JUMP/TRANSFORM button spots; Space/F on PC; CPU uses both. Patch ios/b300/patch_brawl.py. Classic story missions 3 -> 5 rounds.
+- 13:10 USER: keep rounds at 3 (reverted) + make anime to fill the gaps between rounds; BRAWL must stay TURN-BASED (no orbs, top view, no reaction, GUARD any time, IMPULSE once a turn). B300 iOS HELD via ios/b300_hold.txt (b300ios.py exits). Real-time brawl code from patch_brawl.py stays in Source for now - rework to turn-based next.
+- B301 (turn-based brawl via ZoogiBrawlClassic.h/.cpp, top view override in PC after QualityCam, GUARD/IMPULSE on ClassicPad) building; B302 patch ios/b300/patch_brawl_fix2.py applied after B301 SOURCES_UP (GUARD word, no REACTION in brawl, round callout).
+- B301 shipped 13:37 (UBT 0, upload 0). B302 first editor build failed (Printf non-literal), fixed; relaunching.
+- B303: BRAWL = round 1 turn-based + round 2 real time (ios/b300/patch_brawl_rounds.py). Win R1 = +1 life in R2; clear = win R2.
+- B302 upload failed (Apple 504 gateway timeout, transient). Not retried: B303 includes everything in B302.
+- B303 round 2 started the ROYALE MIX (classic round on another arena). B304: ZoogiRoyaleMix::Enabled() false in a brawl.
+- B305: user link buzzy publicvideo f8b5e1f0 = their Buzzy canvas "4-episode animated series" (3D Voyager forms; ep1 Frozen/Dracoria, ep2 Meadow golem, ep3 Cosmic/Dark Zoogi). Downloaded via ios/dl_grok.py to proofs/story_clips/grok (c04=ep1, c08=ep2, c11=ep3, c14=all). Story_Film_S2.mp4 + Chapters.csv ch10 SEASON 2 VOYAGER (film-only).
+
+## B306 (Nov 15) - BOSS HUNT test stop
+- User: test one stop with 3rd-person shooting/transforming at bosses. ShooterKind 4 BOSS HUNT (ios/b306/patch_bosshunt.py): boss via ZoogiCosmosBoss::OnMatchStart, bolts vs ZoogiDragon::HeadLoc (480 cm), boss HP 100 (-ZoogiBossHP=), red-ring attacks every 5.5-8 s, ally Voyager fires at boss. c2_m4 THE FROST DRAGON -> mode bosshunt, players blue,pinpoint*.
+- SFX: listen pack sent (proofs/story_clips/sfx; container /home/claude/sfx): anime-cut hits A1-A3 + roll A4, clean ElevenLabs G1-G8. Waiting for user picks before replacing SourceArt/Audio/Real + Scripts/import_real_sfx.py.
+- B306 preview: boss never spawned (ZoogiCosmosBoss ArenaHasBoss excluded royale). Fixed in ZoogiCosmosBoss.cpp (Kind 4 allowed) - NOTE edited during B306 cook (before SOURCES_UP), so B306 iOS may carry it; B307 re-verifies.
+
+## B308 (Nov 15) - anime roll/hit SFX + Recovery Roll / Orb Relay
+- SourceArt/Audio/Real: BallClack_01-03 = anime-cut hits (ch1 scene 3 at 5.78/6.44/7.07 s, spectral-gated), 04-06 + OrbClink_01-04 + RollLoop_Real = ElevenLabs clean SFX (Buzzy), OrbClink_05-06 = anime hits pitched up. Originals in SourceArt/Audio/Real_pre_b308. Import via ios/real_sfx_import_run.py (go308.py).
+- recovery_roll and orb_relay were LOCKED card stubs (no effect) - implemented in ZoogiSkills (ios/b308/patch_skills.py). fire_meteors works (skills).
+
+## B309 (Nov 15) - real-time BRAWL fight upgrade
+- Round 2 of a BRAWL: DASH (drag back on the right, release; 2.5 s; dash hits x2), SKILLS button + 7-skill menu (shockwave, water cannon, crescent slash stun, fire meteors, energy buff, recovery roll, edge save), CRITICAL = dash into a rival your skill hit within 1.2 s (x1.5), KNOCKOUT cam (0.25 time dilation 1.1 s real + black & white + KNOCKOUT! banner), CPUs dash + use skills, Apple pad + crosshair hidden in brawl.
+- Patch: ios/b309/patch_brawl_skills.py (backups ios/b309/pre_*). Test run b309_brawl (c6_m3). Launcher gob309go.py.
+
+## B310 (Nov 15) - BRAWL HUD in the raid/classic style
+- Evan disliked the B309 brawl HUD. Now: GUARD = P5 red starburst in the classic REACTION spot (right edge, 60% down, 1.3x JumpR); RIGHT STICK in the SUPERPOWER spot (landscape 76%/80%, MorphR) = drag to aim, release = slingshot DASH (gold dotted aim line + %); IMPULSE (magenta) + SKILLS (teal) classic plates; skills menu column left of GUARD. Right-half-anywhere dash removed.
+- ZoogiBrawl::Hud(View) replaces MenuLayout. Patch ios/b310/patch_brawl_hud.py (backups ios/b310/pre_*). Run b310_hud. Launcher gob310go.py (waits for B309 DONE).
+- B309 EXPORT_UPLOAD_RC=0. B310 needed 3 relaunches (C4456 shadowing: P5Red/Mag/T; then GWhiteTexture link error -> Canvas->DefaultTexture). B310 EXPORT_UPLOAD_RC=0 19:14.
+
+## B311 (Nov 15) - BRAWL uses the P5 command menu
+- Evan sent the P5 menu (ATTACK/SKILL/GUARD/ITEM + SUPERPOWER star): "this is what I want, just swap the superpower with your dash stick".
+- ZoogiP5Command: bBrawl mode (BrawlTick/BrawlCmd/BrawlStrike) when bRoyaleMode && ZoogiBrawl::On(): anchored at ZoogiBrawl::MenuAnchorPx (SUPERPOWER spot). ATTACK = full dash at nearest rival (dash CD), SKILL = 7 brawl skills list, GUARD = guard, ITEM = impulse. Taps off the plates pass to the game.
+- Dash stick drawn by royale HUD at Hud().StickC = just left of ATTACK (where the star was). b310 canvas GUARD/IMPULSE/SKILLS removed.
+- Patch ios/b311/patch_p5_brawl.py (backups ios/b311/pre_*). Run b311_p5. Launcher gob311go.py.
+- B311 EXPORT_UPLOAD_RC=0 (19:49)
+
+## B312 (Nov 15) - BRAWL plant & fire + shield lock (Evan picked options 1 & 2)
+- Holding the DASH stick plants the human (velocity damped 9/s); release with no pull = stays planted. Dash = lunge (DashLen 260-1020 by pull, brakes to 18% at the end or 1.1 s); speed 1100-2100 (was 900-2400). Dash hit: attacker keeps 15% speed.
+- GUARD: plants, 4 s, cooldown 8 s from press, 120 deg shield (ShieldDir; stick drag aims it, CPU aims at rammer). Ram into the shield face -> attacker FrozenLeft 5 s (by human) / 2 s (by CPU), held in place. Frozen rival hit = CRITICAL x1.5 + unfreeze. ATTACK while shielded = shield down (slingshot); ATTACK targets frozen rivals first.
+- HUD: SHIELD stick (blue), shield arcs on every Zoogi, frozen stars + countdown. Patch ios/b312/patch_plant_shield.py. Run b312_shield.
+- B312: first build failed (// comment swallowed a brace), fixed. EXPORT_UPLOAD_RC=0 21:59. Test log: 11 CPU shields; preview frames caught no shield moment.
+
+## B313 (Nov 15) - brawl shield arcs + DASH aim line centred (AHUD::Project instead of ProjectWorldToScreen), aim ring round the Zoogi. Patch ios/b313/patch_center.py.
+- B313 EXPORT_UPLOAD_RC=0 00:18.
+
+## B314 (Nov 16) - brawl PLAYTEST bot (-ZoogiBrawlPlaytest: human side via DASH aim/plant/lunge, GUARD+shield, ATTACK on frozen, skills; shots pt_*) + always-on logs: BRAWL ringout cause, freeze, CRITICAL. Patch ios/b314/patch_playtest.py. Run b314_playtest.
+- B314 EXPORT_UPLOAD_RC=0 08:17. PLAYTEST result (c6_m3, round 2): human won (CLEAR). 19 dashes released, 3 refused (dash cooldown right after ATTACK dropped the shield). 6 human guards, 3 rivals frozen by the human shield, 3 ATTACK->slingshot->CRITICAL. 6 ring-outs, all KNOCKED (0 self). Human lost 3 lives, all rammed by Dark Zoogy ~1-2 s after its own lunge ended. Frozen rivals often off-screen (camera tight on the human) while ATTACK says STRIKE NOW!
+
+## B315 (Nov 16) - playtest fixes: camera zoom/lean + edge arrow for frozen rivals; ATTACK shield-drop resets DashCD; GripLeft 0.7 s after lunge/dash hit (rams x0.35), DashCooldown 1.8; brawl skill/impulse FX rings only (no ShockwaveByMag domes). Patch ios/b315/patch_fixes.py. Re-run playtest b315_playtest.
+- B315 EXPORT_UPLOAD_RC=0 11:06. Re-playtest: CLEAR; 16 dashes, 1 refused; 4 human freezes -> 4 CRITICALs; human lost 1 life = SELF ring-out (rolled off ~1.7 s after own lunge, no hit for 7 s) -> candidate fix: edge brake on the lunge.
+
+## B316 (Nov 16) - EDGE BRAKE: RoyaleBrawlDash cuts DashLen to stop 160 before RoyaleDanger; lunge end near edge zeroes velocity; HUD aim line orange + EDGE STOP. Patch ios/b316/patch_edge.py. Playtest b316_playtest.
+- B316 EXPORT_UPLOAD_RC=0 12:02. Playtest: 0 self ring-outs, edge brake never triggered (bot never lunged at the edge - unproven). Bot FAILED the stop: lost 4 lives, all rammed (3 by Bolt) 1.2-1.9 s after its own lunge (after the 0.7 s grip). Bot never steers with the left stick.
+
+## B317 (Nov 17) - Evan disliked the real-time brawl direction. Brawl = turn-based every round (BrawlStage stays 0; -ZoogiBrawlRealTime = old 2-stage). Classic SKILL list back (ClassicNoSkills false unless -ZoogiClassicNoSkills). StartDuel/StartClash skipped in a brawl (no duel cutscene/anime). Real-time brawl code (dash/shield/P5 brawl mode) left in place, unused. Patch ios/b317/patch_brawl_turns.py.
+
+## B318 (Nov 17) - CPU P5 menu always opens SKILL + browses rows; CPU REACTION waits to reach its target (3 s / edge save excepted); ZoogiP5Cmd::KeepRoll (b279 path) on brawl IMPULSE + CPU mid-roll casts; see-through cut-out on all other arena material dirs (Scripts/camera/make_seethrough_all.py; backup ios/b318/materials_pre_b318.tgz). B317 iOS: Mac build died at 160/240 (no process, heavy Mac load) - relaunched b317ios.py directly.
+
+## B319 (Nov 17) - Story mode "raid" (ZoogiRaid::Arm after arena; win = ZoogiRaid::Cleared); c8_m3 THE HEART TITAN = raid blue,vex*,bolt*. PvP duel/clash off everywhere (-ZoogiPvpDuel restores); raid "Zoogi slam" (roll/REACTION body hit) queues ZoogiBossAttack BOSS DUEL (DuelFromHit -> starts at next aim). Patch ios/b319/patch_raid_story.py.
+- B317 EXPORT_UPLOAD_RC=0 06:11 (after relaunch). B318 EXPORT_UPLOAD_RC=0 06:40. B319 EXPORT_UPLOAD_RC=0 07:01. b319_raid test: raid armed (10 rounds), 3 slams queued boss duels, no PvP duel.
+
+## B320 (Nov 17) - Evan reversed b318 CPU menu: CPU plays its turn without the P5 menu and its aimed skills fire at once (no visible pick). -ZoogiCpuMenu restores. Patch ios/b320/patch_cpu_hidden.py.
+- B320 also: KO blast Earthbender rocks off (-ZoogiKORocks restores).
+
+## B321 (Nov 17) - loadout only: human hand = equipped skills (no owned top-up; empty loadout = empty hand, no fallback starter deck), ITEM = loadout item(s) only (no auto grenade/apple). -ZoogiAnyHand restores. Patch ios/b321/patch_loadout.py.
+
+## B322 (Nov 17) - improve: all skills playable. bank_strike target ActingZoogi (card FX bank logic), fire_meteors ExecPack area (NS_Fire_meteors), LOCKED lists cleared (P5 / Front / pack drops). NEW static_shock (Tap; SHOCKED status) taught c3_m1; NEW rune_seal (Tap; ZoogiSkills::Sealed blocks skills+REACTION next turn, CPU too) taught c5_m2 (was energy_buff). Patch ios/b322/patch_skills.py.
+
+## B323 (Nov 18) - story boss stops -> raids (c1_m5, c3_m4, c4_m4, c5_m4, c9_m3) with 2 story allies; ZoogiCosmosBoss::SetStoryName (titan = stop name); c2_m2 keeps its grenade under loadout-only; brawl goals updated. Previews include skill tests for static_shock / rune_seal / fire_meteors. Patch ios/b323/patch_boss_stops.py.
+
+## B324 (Nov 18) - ZoogiPerfLog.cpp (-ZoogiPerfLog: 5 s fps/1%low/actors/niagara + summary); static_shock/rune_seal candidates rivals only. Perf runs: neon, neon -ZoogiNoSeeThrough, raid c3_m4, brawl c6_m3. B323 upload retried after Mac dropped the ssh (UPSTAGE_EXC).
+
+## B325 (Nov 18) - FX preload (40 most-used Niagara systems, LoadPackageAsync at match start, kept in memory; -ZoogiNoFxPreload) + DEV panel SHOW FPS overlay (ZoogiPerfLog.h). B324 perf (PC 1600x900): Neon 91.7 avg / 14.4 1% low with see-through, 97.4 / 30.8 without; hitches = first-use Niagara loads/compiles + test screenshots.
+
+## B326 (Nov 18, Claude)
+- Evan: brawl not fun (full-power hit did not move rival, he flew out). Cause: brawl GUARD = 9x mass. Story brawl stops now play plain Classic (ZoogiStoryMode.inl, -ZoogiBrawlRules restores old rules). Missions.csv brawl goal texts updated.
+- ANIME SMASH (ZoogiPowers.cpp OnShooterContact): strong square first hit on a Zoogi launches it along the hit line, attacker braked to 20-45%. -ZoogiNoAnimeSmash = off.
+- Backups ios/b326/. Previews b326_brawl, b326_classic. Queued via gob326go.py behind B325 iOS.
+- B326 SFX (edited 08:08 after the editor build at 08:04, before iOS upstage, so the phone build has it but the PC preview does not): roll loop vol 0.3/1800 -> 1.3/1300 (ZoogiBall.cpp), Real impacts x2-2.4 (ZoogiTypes.cpp RealSfx), SoundMinImpulse 3500 -> 2000 (ZoogiFeel.cpp + DefaultGame.ini). Cause: Real sfx were ~-40 dB (roll) / ~8 dB under the music on phone. Backups in ios/b326.
+
+## Nov 18 ~08:40 Ice Ring Arena (Blender, from Evan turnaround sheet)
+- art/ice_ring_v1: build_ice_ring.py (Blender 5 headless, firs/stones from ithappy winter_location.glb), reference.png, sign_logo.png (cut from the sheet), ice_ring_v1.blend, ice_ring_v1_arena.glb, renders/{iso,top,front,back,left,right}.png. Runner ios/icering_go.py via run_anc.bat (run_anc now points at icering_go.py, NOT a gob).
+- 5 passes so far; v5 sheet sent. Not in the game yet (needs UE import + colliders + sizing vs Frozen Ring).
+- NOTE: device_commit_files caches by stagedPath - use a new staged filename for each commit of the same file.
+
+## B327 (Nov 20, Claude) - ONE SUPERPOWER EACH
+- Evan: each Zoogi has only one unique skill = its superpower; SKILL menu not needed; rename the SKILL button.
+- New ZoogiSignature.h/.cpp: POWER plate (was SKILL) uses Def.PowerKind for 3 SP once a turn (armed kinds arm for the shot, others fire now). AZoogiGameMode::SignatureFire (ZoogiPowers.cpp) bypasses the artifact/charge gate. CPU: armed kinds 55% at turn start, instant kinds 70% when a rival is within 520 mid-roll; CPU PlanCPU keeps only GUARD cards. Loadout drops SKILL 1/2 rows. -ZoogiOldSkills = old behaviour.
+- Backups ios/b327. gob327go.py also runs icering_go.py (ice ring v6 render) first. run_anc -> gob327go.py.
+- B327b: first preview showed every Zoogi = WOLF PACK (ApplyWolfPackOnly forces it in classic). Fixed: ApplyWolfPackOnly skipped when ZoogiSignature::On(); ClassicSuperpowerReady false (no free charge button); CPU bCPUUsePower off. b327ios held with a lock, gob327bgo.py rebuilds + previews b327_power then runs b327ios.
+- Ice ring v7/v8: awnings via bmesh (box()+rotation put them in the wrong place), opaque sky backdrop cards (transparent aurora never showed; green bands still not visible in v8).
+
+## B328 (Nov 20 22:20, Claude) - INSTANT POWERS + BOLT BALLS
+- Evan: all powers are instant shots; Wolf Pack and Bolt Balls to be assigned. New EZoogiPower::BoltBalls (Bolt): 3 BoltFireAt bolts at once (rivals first, then orbs). Wolfgang keeps Wolf Pack. Armed kinds (Ricochet/LockOn/StaticShock/BandageBind): POWER arms + launches at once (DoCmd(Attack)). Backups ios/b328. Runs b328_bolt (-ZoogiPicks=12,2,8), b328_moss (3,1,6). B327 uploaded 18:35 (EXPORT_UPLOAD_RC=0).
+- B328b: Wolf Pack power was ignored in FireInstantPower (b66 "it is a skill now") - allowed when ZoogiSignature::On(). b328ios held + rebuilt via gob328bgo.py.
+- NOTE: a mis-click at ~22:33 ran C:\dev\restart_grok.bat (closed + reopened the Grok Bot app). Listing had shifted after run_anc.bat was rewritten by sed.
+
+## B329 (queued behind B328 iOS) - GUARD for 1 SP without a guard card (hand is empty since skills left the loadout). Run b329_wolf (-ZoogiPicks=8,12,1).
+
+## B330 (Nov 21 ~07:12, Claude) - NEW INSTANT BALLER POWERS (queued behind B329 iOS)
+- Evan hated the auto ATTACK launch (B328/B329). Removed. Roster = Ballers (Front Heroes: Blue=blue, Frosti=pinpoint, Lumi=luma, Vex, Hotstreak, Terra=moss, Zephyr=wraps, Ember=sera, Dark=darkzoogy) + Bolt.
+- ZoogiSignature.cpp rewritten: table by Def.Id. Blue CHAIN REBOUND (auto-aim nearest rival + launch w/ Ricochet), Zephyr HOMING STRIKE (launch + 2 auto dives via Tick), Lumi CHAIN LIGHTNING (rival chain, knockback + Shocked), Terra EARTH CHAINS (2 nearest pushed toward edge + BoundShots 2 + crack FX), Dark SHADOW CLONES (PowerKind WolfPack), Bolt BOLT BALLS, Frosti ice_shards / Vex fire_meteors / Hotstreak static_shock / Ember gattling_burst via ZoogiSkills::CpuCast. Loadout gets one POWER slot (skill tab 3, slot 0); an equipped skill in hand replaces the baller power. Story armed kinds -> energy_shockwave.
+- I edited source during B329 upstage by mistake, reverted within ~2 min before the source copy (upstage tar is the staged build only); re-applied after SOURCES_UP.
+
+## B331 (Nov 21 08:02) - Shadow Clones banner/tint (ZoogiWolfPack.cpp: darkzoogy -> SHADOW CLONES! cut-in, N CLONES!, purple tint). B330 uploaded 08:00 (EXPORT_UPLOAD_RC=0); B330 tests: all 5 powers fired; CPU "plays 1" log is pre-filter, 0 cards actually committed.
+
+## B332 (Nov 21 15:55) - Evan: no POWER plate, the SUPERPOWER button fires the power, red when ready. ClassicSuperpowerReady -> ZoogiSignature::Ready; ClassicSuperpower -> ZoogiSignature::Use; P5 Skill plate hidden; ClassicPad power face red (222,26,36). Run b332_lumi (-ZoogiClassicButtonsTest). B331 uploaded 08:26.
+
+## B333 (Nov 21 19:24) - Evan: skill assignment still broken + 5-card hand. Skills tab = ONE power skill (ToggleSkill replaces / clears), header text, play-style presets trimmed to 1; human card hand emptied in power mode (CardSubsystem); ZoogiSignature::LoadoutSkill reads the profile deck directly (-ZoogiPowerSkill=id for tests). Launcher: run_blend.bat now runs the gob (run_anc.bat rewrites shift the Explorer list).
+
+## B334 (Nov 21 22:34) - Evan: GUARD = ICE WALL (draw the line, game waits), not a superpower. ZoogiSkills::BeginFreeCast (combo-style pick, SP on FIRE, cancel free); P5 GUARD -> ice_wall 2 SP; ice_wall refused as power skill (Front + LoadoutSkill). b334ios.py retries the upstage 3x (B323/B333 ssh drops). -ZoogiGuardTest run b334_guard. Launcher = run_blend.bat.
+
+## B335 (Nov 22 01:29) - Evan: superpowers not activating at the Zoogi. ZoogiSkills::SelfCast = CpuCast with area/spots centred on the caster, non-pack walls right in front of it; ZoogiSignature uses SelfCast. B334 uploaded 23:10 (EXPORT_UPLOAD_RC=0).
+
+## B336 (Nov 22 01:45, queued behind B335 iOS) - Evan: aim the Awaken again (AwakenCast opens BeginFreeCast pick w/ cost 0, bAwakenPick; cancel/timeout autocasts); SHOWTIME only in raids + battle royale (ZoogiGattling ModeOk/Draw; -ZoogiShowtimeAnywhere). Note: PC profile has sapphire_wall equipped as power from the b333 front test, so b335 runs fired Sapphire Wall (loadout override) not the baller default.
+
+## B337 (Nov 22, Claude) - launched 11:40 via run_blend.bat -> ios/gob337go.py
+- ZoogiSkills::Retired(): 21 ids out of the skill list (AllSkillIds, Front Skills tab, loadout POWER slot). Defs kept for events/bosses/items.
+- New baller powers (ZoogiSignature EK): Vex BLACK HOLE (pull 1.4 s then void burst), Frosti BLIZZARD (outward slide + Frozen, 2 s swirl), Hotstreak LAVA BURST (blast + Burned + burning patch ~2 rounds). Timed via GFx/TickFx.
+- Aimed skill powers: ZoogiSkills::BeginPowerPick (cost 0, bPowerPick; cancel/30 s = SelfCast). -ZoogiPowerAuto skips the pick.
+- Skill Lab overlap: Front widget paint/input skipped while ZoogiSkillLab::Open().
+- Load screen: training TAP TO START in the left column; tips reworded (SUPERPOWER/GUARD/SHOWTIME).
+- Tests: b337_vex, b337_hot, b337_frosti, b337_water. Backups ios/b337/.
+- B338 next: GUARD slot, vertical whirlwinds + orb pull, airborne reaction landing smash, Glacier Lance frozen event, boss attacks, items, pickups (Ricochet/Star Magnet/Rune Seal), tether prompt.
+- B337 uploaded 12:04 (EXPORT_UPLOAD_RC=0).
+
+## B338 (Nov 22, Claude) - gob338go.py, iOS started 12:25
+- GUARD slot: FZoogiFrontProfileData::GuardSkill (json guard_skill), chip on the Skills tab, P5 GUARD casts it (ice_wall / sapphire_wall, 2 SP).
+- REACTION airborne: rings drawn on the floor (FloorZ trace) + drop line; dive landing = BigBlastShake + Rumble + smoke/crack ("REDIRECT dive ... smashed").
+- Frozen GLACIER LANCE event (ZoogiSkills tick, bIce FVolcWarn, WorldGlacierLance); -ZoogiGlacierTest / -ZoogiNoGlacierEvent.
+- ZoogiSkills::BossCast: raid Tick every 3rd human aim: tide_shift/hex (+pillar_field/fault_line on Meadow). -ZoogiBossSkillTest.
+- Items: bounce_pad, decoy (seed_v4 = 3 each + selected), rune_seal (pickup). ZoogiItems::Give.
+- Field pickups (ZoogiGrenadeItem Kind 1-3, icons in ZoogiSkills::Draw): ricochet brown / star_magnet gold (instant) / rune_seal violet (ITEM; CPU seals nearest). -ZoogiPickupTest.
+- TETHER prompt on the empty P5 SKILL plate when 2 rivals in reach (free, once a turn).
+- Whirlwinds: asked Evan which ones (screenshot lost) - not done.
+## B339 - GUARD chip shortened to fit (queued behind B338).
+- B338 uploaded 12:32 (RC 0). B339 iOS started 12:41.
+## B340 (queued behind B339) - WHIRLWIND event: 2 standing SM_Tornado twisters (ZoogiTwister in ZoogiSuperFun.cpp) drift + pull orbs within 650 cm; -ZoogiWhirlTest. Play-style hand presets hidden in power mode (overlapped GUARD chip).
+- Note: the white horizontal streaks in Evan's screenshot are probably the Cosmic backdrop star streaks (ZoogiArena.cpp ~1100), not the event - unchanged.
+- B339 uploaded 12:49, B340 uploaded 13:08 (RC 0).
+
+## B341-B343 (Nov 22 afternoon, Claude)
+- B341 uploaded: GUARD row on the home LOADOUT.
+- B342 (verified each item in test runs before upload): TAP TO START left in every load screen mode; Skills tab lists only power-usable skills (ZoogiSignature::PowerSkillOk) + ICE WALL / SAPPHIRE WALL as GUARD cards (SET AS GUARD / SET AS POWER buttons); loadout POWER row falls back to the Zoogi's own power (Heroes RosterId); P5 command menu pinned bottom-left (ShiftX; -ZoogiMenuAtPower = old). Checked: pillar_field + hex boss casts, ricochet/rune seal pickups (rune seal into ITEM and fired), bounce pad + decoy items, tether prompt, grapple power pick, Skill Lab with no home overlay.
+- Test flags added: -ZoogiBossSkill=, -ZoogiPickupKind=, -ZoogiPickupGrab, -ZoogiItemPick=, -ZoogiItemRound=, -ZoogiTetherTest, -ZoogiFrontLabTest.
+- B343 (queued): while the P5 menu is up, rival HUD cards fade out and yours slides to the right slot (-ZoogiNoMenuSoloHud).
+- Pending: home screen restyle - waiting on Evan's pick of 4 options.
+- B343 uploaded (P5-menu solo HUD - wrong ask). B344 built, never uploaded.
+- B345 (verified): Evan meant the settings MENU button -> bottom-left corner (-ZoogiMenuTopRight = old); ATTACK/GUARD/ITEM fan back by SUPERPOWER (-ZoogiMenuBottomLeft = b342 spot). Pause HUD LAYOUT cycles DEFAULT / MIRRORED / ONLY YOU (ScoringUI SoloLayout, ini SoloHUD; HUD rebuilt with only your card, right corner; -ZoogiSoloHud test). Dragon intro camera starts at shot A aimed at the dragon, higher (no floor first frame). Upload started 15:33 via b345eios.py.
+- B345 uploaded 15:48. B346 (verified): generic boss close-up camera in front of the face at eye level (+90), clamped over the court, skipped when the face is under a raised court; dragon/golem keep their own CamSpot; -ZoogiOldBossCam = old. Upload started ~16:38 via b346hios.py.
+- B346 uploaded 16:52. B347: home screen without the 3D Baller (-ZoogiHomeModel = old), P5 purple striped background (load-screen style) over the arena, big ransom ZOOGI / ROLL / ARENA title + BALLER: name; buddy tip shortened. Verified b347_front; upload started 18:19 via b347bios.py.
+- B347 uploaded 18:32. B348: Baller model back on HOME (-ZoogiNoHomeModel hides it), Slate title/background removed; a 3D backdrop plane (AZoogiFrontStage::Backdrop, M_CosmicPlanet + Content/Data/MenuArt/Front/home_bg.png = mode-select magenta/black rays, halftone, ZOOGI ROLL wordmarks) 15 m in front of the menu camera behind the Baller; -ZoogiOldHomeBg = arena. Verified b348_front; upload ~19:02 via b348cios.py.
+
+## Nov 22 - B348 uploaded (EXPORT_UPLOAD_RC=0, 19:17). B349 announcer coaching VO (Claude)
+- Evan: "Use Buzzy to narration comments when players react too slow, missed the first reaction, or miss any skill... announcer voice".
+- 26 lines via Buzzy TTS (minimax speech-2.8-hd, voice English_Trustworthy_Man; elevenlabs was out of credits on Buzzy's side).
+  URLs: ZoogiRollUnreal-p5style/SourceArt/Audio/VO_Coach/urls.txt. The device VM can't reach res-prod.buzzy.now (403) - downloaded on
+  Windows with ios/dl_coach.py (run_blend), wav via ffmpeg (loudnorm -14), import Scripts/import_coach_vo.py -> /Game/Audio/VO/S_VO_Coach_*.
+- Code: ZoogiCoach.h/.cpp (Tick from ZoogiActionFun, OnReactBegin from ZoogiRedirect::Begin, OnPower from ZoogiSignature::Use);
+  UZoogiAnnouncerSubsystem::Coach (plays despite the b185 mute; 8 s spacing). -ZoogiNoCoach off; -ZoogiCoachTest / -ZoogiCoachSayAll proofs.
+  Lines: Coach_MissFirst (once/match), Coach_MissReact, Coach_Slow (>2.5 s after REACT lit), Coach_Miss + per aim (Area/Line/Tap/MultiTap/Spots),
+  per power (ChainRebound, Homing, ChainLightning, EarthChains, ShadowClones, BoltBalls, Blizzard, BlackHole, LavaBurst, Gattling).
+  "Hit" = any rival/orb moved >60 cm, fell out, or got a status before the effect ended.
+- gob349go.py: import -> p5run b349_coach,b349_coach_b,b349_sayall -> waits for ios\b349_go.txt -> b349ios.py.
+- Tests verified (p5_b349_coach*.log): frost_spikes miss -> Coach_MissArea; roll with REACT unused -> Coach_MissFirst; REACT 1.7 s late -> Coach_Slow
+  (slow threshold now 1.5 s); Chain Rebound that hit -> no line; -ZoogiCoachSayAll: all 19 line sets load and play.
+  Preview: proofs/coach_vo/b349_coach_preview.mp4 (frames + VO at logged times), samples coach_samples.mp3. 19:59 b349_go.txt -> iOS 349 cooking.
+- 20:02 Evan: coach voice should match the cheering voice in the match music (his Suno song). Buzzy has no voice cloning; Buzzy's Suno
+  returned 402 (no credits). Built-in browser is signed in to Suno (skybitorbitalusa) but no "Zoogi"/"Arena"/"Roll" song in that library.
+- 20:10 B350 (Evan: "revert home screen" -> before B347): P5 backdrop off by default (-ZoogiNewHomeBg = on), stray ZoogiHomeModel `if` removed;
+  model + live arena + edge dots + hero name as B346. NEWS B350. Backup ios/b350/ZoogiFront.cpp. gob350go waits for B349 DONE, runs
+  b350_front, then holds for ios\b350_go.txt.
+- 20:16 B349 uploaded (EXPORT_UPLOAD_RC=0). 20:33 B350 home frame verified (02_front_03_home: model + arena + dots + name) -> b350_go.txt.
+- Evan's song is on another Suno account (he showed its account page); waiting for him to sign it in on the built-in browser.
+- 20:50 B350 uploaded (EXPORT_UPLOAD_RC=0). TestFlight page not checked: App Store Connect isn't signed in on the built-in browser and Chrome didn't respond.
+- 22:00 B351 (Evan: "Add main card for season 1 story replacing (animate the background like the mode selection, remove the 3d model, vex, logo)"):
+  ZoogiP5::PaintMenuBg (the mode-select bg layers, exported) drawn full-screen behind HOME; ZoogiP5::PaintFeatureCard = tilted SEASON 1 /
+  STORY MODE / PLAY card (ms_card_story art) where the model stood -> SZoogiFront::Story() -> UZoogiMenuRoot::StartStory() (the STORY card path).
+  Model, hero name, season logo off on HOME (-ZoogiNoHomeCard = B350 home). b347 title block disabled (else if (false)). NEWS B351.
+  Verified: b351_front/02_front_03_home.png, b351_story/16_front_18_story_hub.png (tap -> Story hub). 22:14 b351_go.txt -> iOS.
+- 22:35 B351 uploaded (EXPORT_UPLOAD_RC=0).
+- 22:30 B352 (Evan's home mockup F85EF0A5 / 4F7D4F5C): icons cropped+keyed from his mockup -> Content/Data/MenuArt/Front/hm_*.png
+  (tasks, news, lab, trophy, layers, cart, bag, ball). ZoogiP5::PaintSlant/PaintStar/PaintBolt exported; SZoogiFront::HPlate/HButton/
+  PaintTopBarNew; LOADOUT restyle (slanted header + layers icon, tinted rows, tag chips, stars, green slanted CHANGE); chest tiles with
+  bursts; INVENTORY / SHOP / BATTLE slanted plates with icons; story card yellow tag + yellow bolts. -ZoogiOldHomeStyle = B351 look.
+  Verified b352_front/02_front_03_home.png. 22:43 b352_go.txt -> iOS.
+- 23:04 B352 uploaded (EXPORT_UPLOAD_RC=0).
+- 00:10 B353 (Evan's mockup 227977CC "for daily trick shot"): PaintTrickNew (gated ZHomeNew): slanted panel, ball + DAILY/TRICK/SHOT! on
+  yellow bolt, framed arena + #N tag, yellow header, star rows + pink chips, coin/gem reward row, streak row with hm_cal icon (cropped from
+  the mockup), slanted LATER / PLAY! (white triangle, gold bolt). ZoogiP5::PaintTri exported. Verified b353_trick/01_trick_pop.png. -> iOS.
+- 00:41 B353 uploaded (EXPORT_UPLOAD_RC=0).
+- 04:40 B354 (Evan: "Use" + frame art 264A4945): Content/Data/MenuArt/Front/trick_frame.png (his transparent PNG) drawn as the DAILY TRICK
+  SHOT pop-up (PaintTrickFrame; slot coords in frame px): arena shot texture-mapped into the picture window (ZoogiP5::PaintTexQuad), tag
+  bar redrawn over it, title/header/goals/rewards/streak/LATER/PLAY! text in the slots (ZoogiP5::PaintText). Verified b354_trick. -> iOS.
+- 05:02 B354 uploaded (EXPORT_UPLOAD_RC=0).
+- B355 (05:00): (1) Evan "Fix trick shot bug that stalls on load screen": the front menu widget stayed up (invisible) during the loading
+  screen when the match started straight from its DAILY TRICK SHOT pop-up and SZoogiFront::OnTouchStarted returned Handled -> the phone's
+  TAP TO START never got the touch (PC mouse was fine). ZoogiHUD collapses MenuWidget while the loading screen holds; SZoogiFront ignores
+  touches/clicks outside Phase Menu (OutOfMenu). Test -ZoogiTrickPlayTest (front PLAY -> loading screen -> fake tap -> match) b354_trickplay.
+  (2) Evan "Awaken: select landing point like originally, remove the wolf pack": ZoogiShowtime::FireArmed -> landing pick (time x0.06,
+  "TAP WHERE IT LANDS", rivals glow, 12 s -> nearest rival; SUPERPOWER ignored meanwhile); AZoogiAwakenFX::SetNextLanding drops the meteor
+  there; ZoogiSkills::AwakenCastAt casts the Awaken centred on the landing (wolf_pack -> energy_shockwave); Vex Awaken = VOID METEOR
+  (energy_shockwave); impulse no longer plays the WolfPack clip. -ZoogiAwakenOnZoogi = old. Verified b355_awaken_vex/dark frames. -> iOS.
+- 05:27 B355 uploaded (EXPORT_UPLOAD_RC=0).
+- B356 (05:22, Evan: "consolidate season 1 chapters under one card and s2 under these cards" + 2 card PNGs): Content/Data/MenuArt/
+  story_season1.png / story_season2.png. ZoogiStoryMode.inl: FDir::HubSeason (0 = the two season cards, 1 = Season 1 chapters, S2
+  chapter hidden from the list); hit Kind 11 (1 = open S1 list, 2 = PickChapter/film of the SEASON 2 chapter); BACK from the S1 list ->
+  the cards. -ZoogiStoryNoSeasons = old hub. ZoogiStory::TestSeason (test). Verified b356_story frames 18/19. -> iOS.
+- 05:45 B356 uploaded (EXPORT_UPLOAD_RC=0).
+- Nov 23 19:05 Ch6 JP remake v2: refs6 stills PUT to Buzzy (up_refs6.py) + 5 Seedance 2.5 prompts that open with "ALL DIALOGUE IS SPOKEN
+  IN JAPANESE ONLY ... NO ENGLISH SPEECH", image refs only. All 5 FAILED: Buzzy "insufficient credit". Waiting on Evan to top up.
+- 20:01 B357 (Evan's LOADOUT mockup BC96DADD + blank frame 2C2B8342): Content/Data/MenuArt/Front/loadout_frame.png (his frame) +
+  loadout_change.png (green CHANGE cropped from his template 713A2BED). PaintLoadout (ZHomeNew, 5 rows) -> frame art with ZOOGI / ITEM /
+  POWER / GUARD in its 4 rows (BALLER row dropped, as in the mockup), tag chips, names, subs, POWER total in the gold plate.
+  -ZoogiOldLoadout = B352 card. Tests b357_front / b357_phone. Backup ios\b357\ZoogiFront.cpp.bak.
+- 20:08 B357 go -> iOS (loadout frame tweak: PW 680, clear of the STORY card; verified b357_front/02_front_03_home.png).
+- 20:20 B358 (Evan: "Ensure inventory also share the background from the Home Screen" + "Restyle" with inventory / ROYAL CHEST shots):
+  ZInvH() (-ZoogiOldInvStyle = old). Inventory: PaintMenuBg behind it (not with 3D VIEW / -ZoogiInvRobot), PaintTopBarNew for Screen 1
+  (slanted BACK + INVENTORY plate with hm_bag, coins/gems plates, no SET), HButton tabs + 3D VIEW, HPlate grid panel, TileH neon tiles.
+  Chest: title on an HPlate, DrawTile neon rim / purple body / slanted name band / gold count badge. Patch ~/b358patch.py (VM),
+  backup ios\b358\ZoogiFront.cpp.bak. Test b358_front. gob358go waits for B357 DONE.
+- 20:33 B358 go -> iOS (verified b358_front 07/08: inventory on the home bg, new plates/tabs/tiles; chest neon cards + title plate).
+  Test tweak: front step 9 turns 3D VIEW off (b3D=false) so later inventory shots show the background.
+- 20:45 B359 (Evan: "These explosions other than knockout are way to big and cloud the view" + Black Hole shot): AZoogiFX::Stylized scales
+  every *Explosion* / *Smoke* blast x0.4 unless ZoogiFXSize::KO > 0 (FKOScope in ZoogiArenaReact::PlayerKOBlast / OrbOutBlast).
+  -ZoogiBigBlasts = old size. Backups ios\b359\. Test b359_blast (Vex awaken run). gob359go waits for B358 DONE.
+- B357 / B358 / B359 uploaded (EXPORT_UPLOAD_RC=0): 20:27 / 20:52 / 21:11.
+- 23:00 B360 coded, NOT built yet (an MP3 "Save As" dialog of Evan's covers run_blend; run_blend.bat -> gob360go.py, ready).
+  Evan: Crescent Slash = DUEL skill (not a superpower), new DUEL loadout row; S1 ch1 stop 4 = strike critically to fire the anime;
+  remove story tips. Picks (AskUserQuestion): PERFECT then ATTACK; his picture as the cut-in; remove the in-match goal banners.
+  Profile DuelSkill (duel_skill: ""=on when unlocked, "off"); ZoogiStory::DuelCrescentState (0 locked until spot ch1_d cleared or card
+  owned, 1 off, 2 on; always 2 on c1_m4; -ZoogiCrescentTest). DuelV2 case 13: PERFECT + ATTACK + human + state 2 -> x1.5 dmg,
+  PlayCrash Anime_Any_Any_CrescentSlash_01 (Scripts/anime/make_crescent_cutin.py from SourceArt/Anime/crescent_cutin_src.png, in
+  Movies.csv), CRESCENT SLASH! callout. Loadout: 6th row DUEL, frame drawn in slices with a repeated row band (5 rows, FH2 = 1176).
+  Missions.csv c1_m4: skill column emptied (no superpower), reward NEW DUEL SKILL, goal = critical strike; Spots ch1_d caption.
+  ZoogiBounty: no story goal banner (-ZoogiStoryGoals = back). Patch ~/b360patch.py, backups ios\b360\. Tests b360_front, b360_duel.
+- 23:30 Evan: "Bring the goal banners back" -> ZoogiBounty.cpp restored from ios\b360\ZoogiBounty.cpp.bak (story goal banner shows again); NEWS line edited.
+- Nov 24 05:13 B360 build was stuck since 23:31 (UBA "memory pressure"): closed its console, p5run now builds with -NoUBA -MaxParallelActions=4.
+  Evan "Increase size of loadout table": ZHomeCardSize/Ctr reserve 780 (was 640), loadout frame PW 800 (was 680).
+  PvP duels were off since b319 -> ZoogiStory::DuelStop() (c1_m4) re-enables StartDuel/StartClash there and every rival hit duels.
+  Test-only -ZoogiForceDuel (ActionFun) + -ZoogiCrescentTest (story-test CPU P1 ATTACKs). Verified b360_duel 39/41/42_duel2_crescent_anime_*
+  (cut-in in game), b360_front 03 (5-row bigger loadout). 06:08 b360_go -> iOS.
+- Buzzy: Ch6 JP clips 1-3 made (jp6_51/52 downloaded, sent to Evan to listen; jp6_53 url 4a886bcb-...), clips 4-5 FAILED insufficient credit.
+  Basic/Pro plans = 1 task at a time (parallel submits fail).
+- NEXT: Evan "Portrait home should get the same background and restyles incl. inventory and shop" (B361).
+- 06:27 B360 uploaded (EXPORT_UPLOAD_RC=0).
+- B361 (Evan: "Portrait ... same background and restyles ... including inventory and shop"): PaintTopBarNewPort (2 rows, x1.9),
+  PaintHomePortraitNew (story card, TASKS/NEWS/SKILL LAB/SHOP plates, LOADOUT via LoW/LoTL, chest tiles, BATTLE!), portrait inventory/shop
+  painted under the bar (G2 offset + hits shifted), tabs x1.8 in portrait; SHOP gets the home bg + plates in both orientations.
+  p5run now writes WindowsEditor GameUserSettings res per run (the saved 1600x900 was winning); portrait tests at 416x900 / 506x900
+  (1280-tall windows don't fit the screen -> UE falls back). Patch ~/b361patch.py, backup ios\b361\. 06:42 b361_go -> iOS.
+- NEXT (Evan "Add all"): ambient creatures for every arena (list sent 06:11) - B362.
+- 07:00 B361 uploaded (EXPORT_UPLOAD_RC=0).
+- B362 (Evan "Add all" arena creatures): new ZoogiCritters.h/.cpp (basic-shape creatures: Ground / Air / Drift / Pass / Jumper / Crowd),
+  hooked in ZoogiActionFun after ZoogiBirds::Tick; ZoogiBirds now also on Frozen (snow owls), Arabian (pigeons), Neon (holo birds),
+  Training (sparrows). Scaled x2-3.4 to read from the game camera. -ZoogiNoCritters = off. Tests b362_<arena> (Ancient -ZoogiArena=9
+  starts Meadow - Ancient not reachable that way). 07:24 b362_go -> iOS.
+- 07:43 B362 uploaded (EXPORT_UPLOAD_RC=0).
+
+## Nov 24 17:40 (Claude) B363 - natural sounds (Evan: marble hits like pool balls / wood floor / solid marble; "everything must have a natural realistic sound effect")
+- Buzzy ElevenLabs SFX (eleven_text_to_sound_v3, project 6af8bb71961d17dc3fbdf9f8) -> downloaded on Windows by ios/dl_sfx.py (run_anc) from
+  proofs/sfx_marble/dl_list.txt -> cut + levelled in the container -> SourceArt/Audio/Marble (17 wav) + SourceArt/Audio/Nat (31 wav).
+  Import: Scripts/import_marble_sfx.py, Scripts/import_nat_sfx.py (ios/marble_sfx_import_run.py, nat_sfx_import_run.py) -> /Game/Audio/Sounds/Marble, /Nat.
+- ZoogiTypes.cpp RealSfx: HitCrack/HitClick = MarbleClack (+ MarbleStone knock on heavy hits), Clack/WallKnock = MarbleStone, FloorWood/FloorStone,
+  Zap/StingEmber/Frost/Storm/Titan/Void/AwakenCharge/Inhale/ClimaxRumble = Nat*, Turn = MarbleWood, UiBack mapped (had no asset), Crit* creature sounds.
+  No synth layer under CritBoom/Fall/GuardClang any more. Long sounds de-stacked (same name within 0.4 s plays once). -ZoogiOldHits = old set.
+  -ZoogiSfxLog logs every PlaySfx (SFXLOG name -> asset); a mapped asset that fails to load logs "REALSFX missing".
+- ZoogiBall.cpp: floor tap on landing (wood: Meadow/Teaser/Training/Ancient, stone elsewhere; -ZoogiNoFloorTaps). ZoogiCritters.cpp CritSnd (startled
+  rabbit/penguin/lizard/scarab/bats/butterfly+crane wings, penguin idle calls; 0.7 s global, 2.5 s per kind). ZoogiBirds take-off = CritWings.
+- Tests b363_meadow/frozen/tomb/awaken (film + audio, -ZoogiSfxLog): all mapped sounds load and play; renders proofs/sfx_marble/b363_*_sound.mp4.
+- STILL SYNTHESIZED (needs Buzzy credit, ran out): CrowdWave1/2, DragonRoar(+Short), Howl?, all of Amb (10 loops + birds/ice creak/lava pop/chimes/
+  drips/car pass/zap/space blip/crowd groan/fall whoosh/under blast via ZoogiSoundscape). Creature calls still missing: owl, pigeon, crane, drone,
+  carpet, camel+bells, koi splash, dummy cheer. Plan B364.
+- 20:22 B363 uploaded 17:54 (RC=0). B364 uploaded (EXPORT_UPLOAD_RC=0): Evan approved Ch6 JP clips 1-2 -> Content/Anime/Movies/Story_C6_51.mp4 / _52.mp4
+  (jp6_51/52, audio 44.1k; old Story_C6_51 kept in ios\b364\). ZoogiStoryMode.inl: -ZoogiStoryFilmId=<id> for the -ZoogiStoryFilm test (b364_c651/c652).
+  NEWS B364. Clips 3 (jp6_53 made, url in story_clips/dl_list.txt, not downloaded) and 4-5 (prompts: Dark Bolt smashes Moss / "Blue...get away
+  from me" + Meadow; EN refs d93058c0-... / 4d75c427-...) still need Buzzy credit (Evan added credit 17:38 but account still says insufficient).
+  Note: clip 2 has an odd burned-in subtitle ~6 s ("Qeee sana hawa yoo.").
+- Nov 25 06:16 B365 uploaded (RC=0): Evan "buzzy humming on pharaoh tomb map remove it" -> ZoogiSoundscape BedFor(Tomb) = none (the synthesized
+  AmbTomb_Loop vowel-drone chant, 98/147 Hz + harmonics). -ZoogiTombChant brings it back. Tomb drips stay. Verified b365_tomb audio: hum lines
+  went from +14..24 dB prominence to ~0. NEWS B365. Apple upload log warns future uploads will need the iOS 27 SDK / Xcode 27.
+- Nov 25 09:05 B366 (Evan 08:50-08:52): (1) Zoogi-vs-Zoogi clack now in AZoogiBall::OnSphereHit first thing (pair dedupe 0.12 s, vol from
+  impulse or relative speed, min 0.4), ZoogiFeel skips the ball-ball sound (-ZoogiFeelHitSound = old). (2) OrbClink -> MarbleClack (no glass).
+  (3) roll loop: random start offset + per-ball pitch spread (group of marbles). (4) roll GUARD pad: ZoogiP5Cmd::RollGuardState/Press,
+  SZoogiRollGuardButton above SUPERPOWER while any Zoogi rolls; ZoogiSkills::BeginRollGuard (pick not cancelled by "turn over");
+  -ZoogiNoRollGuard, test -ZoogiRollGuardTest (b366_guard: ice wall fired during P2's roll). Backups ios\b366\. Camera "no follow-behind
+  when launch > 75": asked Evan which view (not changed yet). Buzzy credit 0: Ch6 clip 5 pending (use Flash / cheaper models only).
+- Nov 25 12:40 B367 (Evan: "the low view right behind your marble that stays on it after you let go"; "guard button look the same and stay
+  in its place, just doesn't disappear; player never lose momentum"): ZoogiSpectacle SHOT CAM (ride-behind) now only 70%..75% power
+  (-ZoogiRideMax=). P5 command menu: bRollGuard mode = only the menu's own GUARD plate in its spot by SUPERPOWER while any Zoogi rolls
+  (taps elsewhere pass to the game; bubble hidden); blue disc kept behind -ZoogiRollGuardDisc. RollGuardPress snapshots every rolling
+  Zoogi's velocity and RollGuardKeepTick puts it back if lower when the pick closes. Verified b367_camL (100% launch: overhead, plate stays),
+  b366_guard (ice wall fired during P2's roll).
+
+## B368 TETHER = RUBBER BAND (2026-11-25)
+- User spec: Option B slingshot; caster slowed a little; rivals can hit each other; launching toward them = band slack, nothing happens; only on caster's own roll that turn; costs SP (set to 2 SP).
+- ZoogiSkills.cpp: tether cast creates one UCableComponent per rival (Caster->Sphere to rival), rest = dist+60. Tick: stretch pulls rival toward caster, small drag on caster; release on snap (>900) or stop -> rival flung toward caster (1200..3200 cm/s), LastHitPlayer = caster. -ZoogiOldTether restores old.
+- CableComponent plugin enabled in uproject + Build.cs.
+- Test b368_tether: P2 slingshot 3695 cm/s, P3 3148 cm/s, knockout followed. Cords visible in film frame f_00192 (proofs/b368_band_preview.jpg).
+- B368 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B369 LIGHT PILLARS (2026-11-25)
+- User sent a picture of glowing light pillars; asked for a free look-alike. New AZoogiPillar (Public/ZoogiPillar.h, Private/ZoogiPillar.cpp): engine cylinder/cube/sphere + M_ZoogiFX additive MIDs. Core + colour halo beam (720 cm, rises in 0.2 s, life 1.9 s), 2 spiral strands, starburst flare on top, ground disc + ring, 26 sparks. Follows the caster. -ZoogiNoPillar disables.
+- Spawned in ZoogiSkills Execute on every superpower cast, PlayerColor(caster).
+- Test b369_pillar (tether test film "pillar"): PILLAR spawned on cast, frames 160-172 show it.
+- B369 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B370 SUPERPOWER FIXED (2026-11-25)
+- User: "Superpower not working". Cause: since b367 the P5 command menu (viewport z 60, Visible full-screen) stays up during rolls for GUARD and covered the ClassicPad buttons (z 55); Slate never routes an Unhandled tap to a sibling, so SUPERPOWER/REACTION taps were lost.
+- Fix: ZoogiClassicPad::PressAt/ReleaseFwd (buttons register themselves, PaintedAt); SP5Cmd::Press passes any tap not on a menu plate to the pad button under it; Let() forwards the lift.
+- Test b370_pad (-ZoogiPadThroughTest, real FSlateApplication taps): aim tap -> SIGNATURE Blue CHAIN REBOUND fired; roll tap -> reaches the button (refused "used this turn", by design).
+- B370 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B371 TETHER LIGHT BEAM + IMPULSE check (2026-11-25)
+- Evan: the pillar was meant for the TETHER rope, not superpowers. Pillar spawn removed from ZoogiSkills Execute. AZoogiPillar::SpawnBeam: horizontal core+halo beam, 2 spiral strands, crackling starburst at the rival, dripping sparks; thinner + red-hot as stretch -> 900; lives while the band's (now hidden) cable lives. -ZoogiCableBand = old visible cable.
+- IMPULSE (= meteor_rain loadout skill): b371_impA aim tap -> SKILL impulse fired; b371_impR roll-only tap -> fired. -ZoogiPadThroughRollOnly flag.
+- b371_beam: TETHER BEAM x2, both slingshots. Uploaded EXPORT_UPLOAD_RC=0.
+
+## B372 NIGHT CIRCUIT CROWD SEATED (2026-11-25)
+- Evan: "audience on metal Arena ... slipping past the stands ... floating". Shot review (b372_* ArenaShots on neon/cosmic/tomb/arabian/volcanic): Night Circuit's pack crowd = little glowing gems hovering over the seat rows. Cosmic's dark blobs are the asteroid belt (fine, no crowd there).
+- ZoogiArenaIncoming: Neon "Crowd" material slots -> additive black FxMID (invisible). New pass traces each NC_Stands* section (QueryOnly temporarily), finds each row's front edge (Z step > 40, normal up, below top-150), drops a fan 45 cm in -> AZoogiFrozenCrowd::BuildCrowd (toon fans + signs), ShowSys Crowd. 450 fans / 18 sections. -ZoogiOldNcCrowd = old gems. -ZoogiNcSeatDiag = row probe log.
+- ArenaShowcase: neon stand poses (stand_pod, stand_ring, stand_ring_side; -ZoogiStandShots for any arena).
+- B372 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B373 BOULDER DRILL + FROZEN PEAKS + DAILY SHOT (2026-11-26)
+- Daily trick shot: ZoogiTrickShot::PopupDue back to once a day (b159 "true ||" removed); -ZoogiTrickEveryLaunch = old.
+- Frozen Ring (Evan: "ice spikes ... extremely huge ... tip never goes off screen", Ch2 map screenshot): pack mountain ring (SM_FrozenMtn_*) heights x0.45 (width kept) incl. the sky-cap clamp; -ZoogiOldFrozenMtn / -ZoogiFrozenMtnK=. Story test -ZoogiStoryTestChapter=N; -ZoogiMapNearDiag logs big things near the map camera.
+- NEW ZoogiDrill (Public/ZoogiDrill.h, Private/ZoogiDrill.cpp): story missions mode drill_<kind>. drill_shield (c1_m3 HOLD YOUR GROUND, League Court = Neon): 5 orbs spread on the ring (SpawnOrbs hook), P2 = the boulder (stone MID on all meshes, x3.5 mass, no signature power / no strike transform), its CPU plan overridden to roll straight at you (PlanCPUShot hook), SP topped to 3 on your turn, contact while WOOD SHIELD up = BLOCKED n/3 (ZoogiSkills::IsShielded), no shield = smashed (2400 cm/s); 3 blocks = CLEAR (FinishGame), knocked out = FAILED; 6 rounds. -ZoogiDrillAutoShield test: b373_drill 3/3 blocks -> CLEAR.
+- NEXT: Crescent Slash drill (c1_m4): anime Story_C1_13 = Vex rolls at wooden training posts, "wait until they're close, then cut through".
+- B373 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B374 CRESCENT SLASH DRILL (2026-11-26)
+- c1_m4 CUT THROUGH -> mode drill_slash, players blue + 3 darkzoogy CPU = "Training Post" (ball meshes hidden, wooden cylinder log + base, x6 mass, heavy damping), placed 900-1150 cm ahead of Blue in a row (anime Story_C1_13). Posts never take a turn (NextTurn skip), no fighter form in the duel (SpawnFighter skip), always TAKE IT (DuelV2), plain duel hits = 0 dmg + "TOO EARLY! TAP PERFECT, THEN ATTACK"; CRESCENT SLASH = post cut (hidden, parked at z -6000, kept out). 3 cuts = CLEAR; 8 rounds. Rolling off is no fail.
+- Drills: no spire orb top-ups (SpireRefillOrbs), no boss attacks / invasions (ZoogiBossAttack Announce). CPU test P1 aims at the nearest standing post.
+- Test b374_slash (-ZoogiCrescentTest -ZoogiForceDuel -ZoogiDuelTest): 3 posts cut -> CLEAR; duel shows the wooden post.
+- B374 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B375 NO DUEL CIRCLE + PROP BANTER (2026-11-26)
+- Evan: "remove the perfect timing circle game, just cut to the selection" + "custom interaction for the different looking players". DuelV2: stage 0 -> stage 10 already graded (DGrade 2, +5 SP like a PERFECT), immediately to the move choice; -ZoogiDuelCircle = old circle. Crescent Slash = ATTACK (when equipped / in c1_m4). Front loadout text "DUEL - PICK ATTACK = CRESCENT SLASH".
+- Banter: posts / boulder (ZoogiDrill::IsProp) never speak; Blue gets drill-specific lines (PropLine). Drill popups/goal text say "pick ATTACK".
+- b375_slash: "no circle - straight to the move choice", 3 cuts CLEAR. Uploaded.
+## B376: posts answer the duel at once and the DEFEND/COUNTER menu is not drawn for them.
+- B375 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+- B376 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B377 REACTION LESSON + GUIDE TAPS + NO CH1 EARTH EVENTS (2026-11-26)
+- Guide v2 (Dawn Training): ZoogiGuide::BlocksField() while a guide step is up (and until the advancing press lifts); ZoogiPlayerController returns before any field input. Test b377_guide (-ZoogiGuideTest -ZoogiGuideTap -ZoogiGuideClickTest, real Slate clicks mid-field): 11 steps advanced by clicks, no player launch until the trainer shot.
+- Story: THE COURT TITAN stop removed (Spots.csv ch1_e); new ch1_r REACTION stop after Dawn Training (c1_mr drill_react on Training vs Lars, scene c1_sr / c1_srw Orin lines). drill_react: 3 free picks a turn, ZoogiRedirect -> ZoogiDrill::OnRedirect counts P1 redirects, 3 = CLEAR. c1_m4 reward now says CHAPTER 1 CLEAR.
+- REACTION hidden only in Dawn Training (ZoogiStory::BeforeReaction = c1_m1); story stops c1_m2..c3_m2 stage 1 -> 2 so REACTION stays on for the rest of the story.
+- ZoogiStory::InChapter1(): no Earthbender events on League Court.
+- b377_react: 3 redirects -> CLEAR, no EARTH events.
+- B377 uploaded to TestFlight, EXPORT_UPLOAD_RC=0.
+
+## B378 - STORY = THE ANIME (Nov 26)
+- Evan: "Review each story game ... only that specific power or superpowers are equipped can work" + "Fix energy shockwave to actually work in chapter 1".
+- Root cause of shockwave not working: story skills went through the card hand (StorySkillSlot), but power mode has no hand -> slot -1, nothing cast. Now ZoogiSignature::StorySkill: in a story stop SUPERPOWER casts the stop's own power(s) (Missions.csv skill split on '+', guard/item excluded), SP topped up free, each power once per turn, multi-power stops rotate (fire then water). Shock drill: shockwave SelfCasts out of Blue (no pick).
+- Story stops: CPUs never use superpowers, never Awaken, never throw grenades; grenade pickups only at the ITEM stop; arena events + earth events only at boss stops (BossStop = raid/bosshunt); generic NEW POWER banners skipped in story except the REACTION stop.
+- Raid fix: HasResult also true when the raid ended via Tick (bEnding) -> Frost Dragon clear counts.
+- Missions.csv: c1_m2 drill_shock, c2_m4 raid, c3_m3 drill_react, multi-skill boss stops; Dialogue: titan film after Crescent Slash.
+- Tests: b378_shockh (human SUPERPOWER -> 10 pushed, CLEARED), b378_c7m1 (fire then water), b378_c3m1 (static shock, no earth events), b378_c1m3 (wood shield from SUPERPOWER), b378_c2m4.
+- Open audit items for Evan: c5_m1 Recovery Roll not in clips 45-46; c8_m1/c8_m2 have no anime battle; c4_m1 golem should be moved only by Fire Meteors; boulder HUD still shows Hotstreak; subtitle glitches clips 31, 51/52 JP, 70; GUARD casts ice wall vs anime hex shield.
+- Backups: ios\b378, ios\b378r2.
+- B378 uploaded to TestFlight, EXPORT_UPLOAD_RC=0 (16:17).
+
+## B379 - THE BOULDER + WOOD SHIELD (Nov 26)
+- Evan's Tripo "stone face 3d model" (studio.tripo3d.ai .../3231699f...) exported GLB (Downloads\tripo_convert_69fca571...glb, 68 MB, 2M tris) -> C:\dev\assets_in\stoneface\stone_face.glb; Blender 5.0 headless (ios\blend_stoneface.py: merge doubles, decimate to 26k, face turned to +X, 1024 JPEG textures) -> assets_in\stoneface_lo\stone_face.glb -> ios\import_stoneface.py -> /Game/Story/Boulder/stone_face/StaticMeshes/SM_StoneFace. First heavy import moved to C:\dev\_to_delete\Boulder_old_*.
+- ZoogiDrill shield: boulder x2.6 (-ZoogiBoulderK=), name/id "Boulder", stone face mesh with absolute rotation facing where it rolls (-ZoogiFaceYaw=, default 270), never gains upward velocity, steers onto Blue at >=1100 cm/s until it hits, rolls back to a 2400 cm run-up, launches itself (no aiming show).
+- Not a player: HUD badge hidden (ZoogiDrill::HidesBadge, also slash posts), no CPU REACTION, no award banner, no episode trick-shot callouts.
+- Action camera every attack (ZoogiDrill::CamActive in the PC owner list; -ZoogiNoBoulderCam): face close-up in slow motion 1.2 s, tracking shot, side shot of the hit with shake + slow-mo.
+- Ruins (-ZoogiNoRuins): 6-7 block buildings (tower / wall / pillars) round the court + one dropped in the boulder's path each attack; pieces flung on contact, rubble cleared after 9 s. Earthbending SFX (Rumble on launch, RockShatter/RockSmash/Debris on crash, EpicBig on hit) + RockBurst chips.
+- WOOD SHIELD: turn start (ends turn) or mid-roll after a REACTION combo (story Ready allows Rolling only then; roll stops, ends turn); locked in place from the cast (never slides); REACTION unavailable while shielded.
+- Tests: b379_boulder (3/3 blocked, buildings smashed), b379_wood (shield after reaction, reactions stop).
+- B379 uploaded to TestFlight, EXPORT_UPLOAD_RC=0 (17:59). Evan: the face is good for now.
+
+## B380 - STONE FACE + GATE GOLEM + HEX SHIELD + story fixes (Nov 26)
+- Stone face matched to Evan's reference: ios\blend_stoneface_bake.py (Blender: decimate a copy to 60k, drop crumbs, smart-UV, Cycles-bake the 2M-tri colour onto it) -> import; runtime MID (BaseColorFactor 1.15, metal 0, rough .95, slight emissive), white key light, procedural eyes (white + black pupil, -ZoogiEyeX/Y/Z/R=) under the brows. Portrait Data/MenuArt(/Faces)/boulder.png from the Tripo render.
+- c4_m1 = drill_golem: SM_TallyGolem on P2 (x2.2, x220 mass), stone gate behind, centred at 0.3R, turns skipped, FIRE METEORS shove it (slide capped 340 cm/s with stone friction), 3 shoves or off the edge = CLEAR. Test -ZoogiDrillAuto drops meteors on it (AwakenCastAt).
+- hex_shield skill (ZoogiSkills::SpawnHexDome: 46 hexagons, one ISM, faint skin) with the wood-shield rules; GUARD slot cycles ICE WALL / SAPPHIRE WALL / HEX SHIELD (ZoogiP5Guard in P5Command, Front loadout); story guard stops use hex_shield.
+- Spots.csv: ch8_a / ch8_b removed; c8_s3 now plays clips 60, 61, 62 before the Heart Titan raid.
+- Subtitles: Story_C3_31 + Story_C9_70_EN stray Chinese line blurred; Story_C6_52 garbled lines blurred, "Bolt!" and "Come find him... if you can." drawn. Originals in ios\b380\movies.
+- Open: Recovery Roll stop (c5_m1) has no anime scene - Evan hasn't decided.
+- B380 uploaded to TestFlight, EXPORT_UPLOAD_RC=0 (20:32; first iOS try failed on -Wshadow Dt in ZoogiDrill golem slide, fixed -> Dg).
+
+## B381 - METEOR STRIKE + LAVA GATE GOLEM (Nov 26)
+- fire_meteors: EAim::Spots, up to 5 taps (FIRE with 1+). ZoogiSkills::DropMeteor per spot (0.25 s apart): thin red ring + cross marker (ISM), red glowing orb falls 2400 cm in 0.75 s with a trail, impact = Blast r468 (260 x1.8) 980 cm/s, NS_Meteor_hit, hard ZoogiFeel shake, RockSmash + RockShatter + Rumble, Debris + RockCrack 0.3 s later, 8 rock chips that fly and roll (3-4.5 s). The data-pack path skips fire_meteors now. Test b381_meteor.
+- Gate golem = Evan's Tripo lava creature (studio .../2b695fb9...): Downloads\tripo_convert_b74c4269...glb -> assets_in\lavagolem -> blend_stoneface_bake.py -> /Game/Story/GateGolem/lava_creature/StaticMeshes/SM_LavaGolem; faces Blue (yaw +270), dim lava glow light + small emissive; 2.4 s face close-up when the battle starts. (Glow/emissive lowered after the last editor test, inside this iOS build.)
+- B381 uploaded to TestFlight 21:17, EXPORT_UPLOAD_RC=0
+
+## B382 - LAVA GUARDIAN ON THE EDGE (Nov 27)
+- Evan on B381 (phone screenshot): the lava creature was missing - /Game/Story was never in DirectoriesToAlwaysCook, so the iOS build fell back to SM_TallyGolem (and the Wood Shield boulder's stone face was missing on phone too since B379). Added +DirectoriesToAlwaysCook=(Path="/Game/Story").
+- Evan: "It should be big and on the edge looking over the match": ZoogiDrill SpawnGuard - the lava creature is scenery, ~0.75 x court radius tall (1511 cm, -ZoogiGuardK=), 1.3 R out (-ZoogiGuardDist=), behind the golem as seen from Blue, sunk a little into the lava, glow light + emissive, no collision; TickGuard turns it +-35 deg toward the active ball. Intro cam = its face (up over the gate), straight cut back (the blend went black through it).
+- The pushable gate golem is SM_TallyGolem again (yaw offset default 0, -ZoogiGolemYaw=). Test b380_golem CLEARED 00:39.
+- B382 uploaded to TestFlight 01:07, EXPORT_UPLOAD_RC=0 (cooked IOS has Story/GateGolem/SM_LavaGolem + Story/Boulder/SM_StoneFace)
+
+## B383 - GATE SLAB, GUARDIAN ON THE FAR EDGE (Nov 27)
+- Evan (phone, B382): "Take this off the field" (the lantern golem) and the lava creature not visible. P2 in c4_m1 is now a plain stone gate slab (BasicShape cube, abs rotation/scale, ~2.9 x 1.4 x 2.3 m round the hidden x2.2 ball), name "The Gate"; the old pillars + lintel off (-ZoogiOldGatePillars). Missions.csv goal "THE GATE WON'T BUDGE...".
+- Lava guardian: 0.9 x court radius tall (1813 cm); on your first aim it moves to the far edge straight ahead of Blue (Ctr - Blue), facing the court. Seen in the low aim view in the editor film (f_00490).
+- The empty dark square over P2 was the CPU portrait pin (no portrait for the prop): ZoogiActionFun skips HidesBadge players (boulder, posts, gate too).
+- B383 uploaded to TestFlight 07:15, EXPORT_UPLOAD_RC=0
+
+## B384 - STORY GUIDE IN EVERY STOP (Nov 27)
+- Evan: "the chapter 1 episode 1 guide - narrator text, tap next - I want that for each episode but it goes with the story".
+- Content/Data/Story/Guide.csv (mission|who|head|line): 3 boxes per stop for every mission except c1_m1 (Trainer Frosti's play guide stays) - scene from the story, how to do the stop's move, the goal; spoken by that part's mentor (story_<who> portrait).
+- ZoogiGuide::ArmStory(MissionId, bTest) from ZoogiStoryMode StartMission; shows on the first human aim, a tap = next box (last = TAP TO PLAY); Active/HideMenus/BlocksField while it is up (no accidental aim/launch). -ZoogiNoStoryGuide off; tests only with -ZoogiStoryGuideTest (auto 3 s per box). p5run b384_guide (c4_m1).
+- B384 uploaded to TestFlight 19:49, EXPORT_UPLOAD_RC=0
+
+## B385 - FROST MITES (Nov 28)
+- Evan: "frost mites gather around orbs to the point they can't be touched and you must use a grenade to disperse them" + "generate less orbs, allow the critters to gather more than 1 orb"; also the old "wait until they bunch up" line made no sense (the orbs never bunch).
+- c2_m2 = drill_mites, players blue,luma*: 5 orbs teleported into two tight bunches (3 + 2) across from Blue, 6 mites on each orb (30). 3+ mites on an orb = locked (orb physics off - "FROZEN SOLID! THROW A GRENADE"). Lumi stands at the edge (physics off, turns skipped, no badge) and gives a PRISM GRENADE each of your turns when you have none (ZoogiGrenade::Give).
+- ZoogiSkills::GrenadeBoom -> ZoogiDrill::OnGrenade: every mite within 1.15 x the shockwave radius flies off; half come back next turn (+2 new, max 40), crawling from the edge onto free orbs next to the frozen ones (they bunch up). Knock all 5 orbs off on your turns = CLEAR. Mites = procedural (blue sphere, 6 white crystal spikes, 2 glowing eyes, skitter/hop).
+- Missions.csv goal + lose line, Guide.csv c2_m2 rewritten. Test p5run b385_mites (-ZoogiDrillAuto throws at the biggest frozen bunch) CLEARED.
+- B385 uploaded to TestFlight 05:49, EXPORT_UPLOAD_RC=0
+
+## B386 - MORE MITES + MITE CAMERA (Nov 28)
+- Evan: "add more mites and orbs gathered by more mites, then a special camera animation when dealing with mites".
+- 10 mites a shell (6 low, 3 high, 1 top) = 50 at the start, up to 80; +4 new each of your turns, 60% of the scattered come back. 4 spikes a mite (phone budget).
+- Mite cam (GCam/StartBoulderCam): 2.8 s low creeping sweep round a frozen bunch on your first aim; every grenade that scatters mites = 1.7 s slow-mo shot from beside the blast (kept outside the shockwave's white flash), then back. Test b385_mites CLEARED, both shots in the film.
+- B386 uploaded to TestFlight 06:21, EXPORT_UPLOAD_RC=0
+
+## B387 - FIVE MITE SWARMS, TIP 0.5 S, MENU BACK AFTER ITEMS (Nov 28)
+- Evan: "add three more groups of mites/orbs. Hide the tip in 0.5 s." + "the item menu button didn't reappear after exiting".
+- drill_mites: 11 orbs in 5 bunches (3+2+2+2+2) round the court, 8 mites a shell to start (88), fill to 10, cap 120; knock 5 off (S.Need = min(5, orbs)).
+- ZoogiBounty DrawGoal (story TRAINING tip): slides in 0.2 s, holds to 0.75 s, slides off by 0.95 s (all stops).
+- ZoogiP5Command: picking an item (grenade aim) dismissed the command menu for the rest of the turn; GS.bPickDismiss -> Reopen() as soon as the pick is done (thrown or cancelled).
+- B387 uploaded to TestFlight 10:27, EXPORT_UPLOAD_RC=0
+
+## B388 - GRENADE ONLY AT THE MITES STOP (Nov 28)
+- Evan: "That should be the only item at that level".
+- ZoogiItems::Selected returns just the grenade when ZoogiStory::MissionSkill() == item (c2_m2); the Golden Apple row / ITEM check skip it there; ZoogiGrenade::OnRound drops nothing at that stop (no field pickups - Lumi hands the grenades out).
+- First editor build died on MSVC "internal heap limit / PCH virtual memory" (memory), the retry built fine. Test b385_mites CLEARED.
+- B388 phone build first failed: C: full (8 GB free) - "not enough space" writing the iOS pak. Evan OK'd deleting test-film frames older than 7 days: f_*.jpg in proofs/p5_style folders (previews and logs kept), C: back to ~32 GB free. Retry: B388 uploaded to TestFlight 11:30, EXPORT_UPLOAD_RC=0.
+
+## B389 - MITES SCATTER (Nov 28)
+- Evan: "When hit with the grenades the mites should scatter". Bug: a scattered mite's flight ran on world time (slowed by the grenade shot's 0.35 slow-mo) but it was hidden after 1.1 REAL seconds - on the phone they popped up and vanished. Now game time: fly out (wider, +-25 deg), bounce twice on the ice, then scurry outward (Mode 4, hops) until the edge or 2.2 s, then 60% come back next turn.
+- B389 uploaded to TestFlight 11:54, EXPORT_UPLOAD_RC=0
+- Nov 28 b390 work: Claude overwrote the b362 ambient ZoogiCritters.cpp/.h by mistake (name clash); restored byte-for-byte from the Mac build copy (ios/gob_fetch390.py -> ios/b390/mac_*). The new map creatures are ZoogiMapCritters.
+
+## B390 - A CREATURE FOR EVERY MAP (Nov 28)
+- Evan: one creature per map like the Frost Mites; "All. Some creatures can still be hit with a normal reaction, some require items or skills. The other items don't unlock until season 2." + "Ship all in one build".
+- New module ZoogiMapCritters (Public/ZoogiMapCritters.h has the list). Armed from Missions.csv new column "critter": c3_m2 scarabs (WATER CANNON washes mounds), c4_m3 imps (roll/REACTION knocks, DECOY lures), c5_m2 wisps (teleport orbs each of your turns; roll pops, RUNE SEAL freezes 2 rounds), c6_m2 bots (pass an orb on a laser; hit the pass/bot, ORB RELAY intercepts), c7_m1 sprites (fire+water shield, locked orb; FIRE METEORS + WATER CANNON same turn = steam burst), c8_m3 leeches (lock orbs, 3+ drain 1 SP a turn; ENERGY SHOCKWAVE), c9_m2 motes (lift orbs; SHOWTIME drops them).
+- Hooks: ZoogiSkills::Execute -> OnSkill; decoy -> OnDecoy; ZoogiGattling::Begin -> OnShowtime; ZoogiActionFun tick; ZoogiPlayerController bOwner += CamActive; StoryMode Arm/disarm. Intro creature close-up on your first aim, slow-mo shot when you knock one / beat them with the skill. Goals (TRAINING tip) + Guide.csv got a creature box each.
+- Tests p5run b390_<kind> with -ZoogiCritterTest (fires the counter on P1's 2nd turn, intro shot from turn 2): all 7 counters logged.
+- B390 uploaded to TestFlight 13:23, EXPORT_UPLOAD_RC=0
+
+## B391 - PENGUINS IN PLAY (Nov 28)
+- Evan: "What cool things can you make the penguins do to affect the game?" -> "Do all of that then we discuss how to do similar things for each map".
+- New ZoogiPenguins (every Frozen Ring match except drills / Royale / Brawl; -ZoogiNoPenguinPlay): belly slide every 3rd launch (1.2 s warned streak, bumps balls + orbs), 6 penguin pins a round (all 6 in one roll +200, 4-5 +80; bonking one = grudge), waddle wall of 5 marching round the edge (reflects marbles' outward speed), fish toss a round (+1 SP), edge rescue 60% when a marble stops at the edge during a roll (35% revenge shove off with a grudge), 8 fans outside the court cheer on 2+ outs in a roll (ZoogiGattling::AddMeter +0.15). Test b391_penguins (c2_m1): pins, slide, fans, fish, rescue all logged.
+- B391 uploaded to TestFlight 15:09, EXPORT_UPLOAD_RC=0
+
+## B392 - STATIC SHOCK = 3 LIGHTNING BOLTS (Nov 28)
+- Evan: "For static shock when activated let the three lightning streaks as if I activated bolt balls and every orb or player touched gets that effect".
+- static_shock is EAim::Self now: ZoogiSkills::StaticShockFire fires 3 Bolt Balls bolts (GNextBoltShock -> FBoltShot.bShock, yellow) 0.12 s apart at the 3 nearest targets in 1.4x arc reach (rivals weighted first). Bolt impact: rival -> ShockBall (SHOCKED, next shot max 70%); orb -> CHARGED ORB for a round (sparks; any rival marble touching it is shocked once). Test -ZoogiShockTest / p5run b392_shock (c3_m1): 3 bolts, 2 orbs charged.
+- B392 uploaded to TestFlight 15:45, EXPORT_UPLOAD_RC=0
+
+## B393 (Nov 28, Claude) - SUPERPOWER while rolling + in the REACTION pause
+- Evan: "Superpower should be able to be activate during while rolling and reaction pause even though the game is paused for target selection".
+- ZoogiSignature::Ready(): non-launch powers go the whole roll (6 s limit gone); story stops take the power while rolling too (once a roll; Wood Shield keeps its after-REACTION recast). Launching powers stay aim-only.
+- ZoogiClassicPad: SUPERPOWER no longer closes an open REDIRECT pick - it casts on top (REACTION still closes it).
+- ZoogiRedirect: REACTION clock waits while a SUPERPOWER target pick is open; its overlay hides under the power pick. Test flag -ZoogiPowerInPickTest.
+- Editor tests b393_story (static shock fired in pick, 3 bolts charged orbs, reactions continued) + b393_aim (IMPULSE in pick, then 3 reactions) pass. iOS via b393ios.py.
+
+## B394 (Nov 28, Claude) - STATIC SHOCK charges up first
+- Evan 17:08: "see the actual electricity effect that bolt balls shows surrounding the [marble] when it has all three prior to shooting them".
+- ZoogiSkills StaticShockFire: ArmBolts(3) + GShockHeld -> the Bolt Balls lightning stems crackle round the marble, then the 3 yellow shock bolts fire at 1.8/2.05/2.3 s (game time). A SUPERPOWER tap while held fires one early (BoltGo uses the shock flag).
+- Editor test b392_shock: 3 bolts armed, 3 shock bolts fired, orbs charged.
+
+## B395 (Nov 28, Claude) - charged orbs shoot lightning
+- Evan 22:16 (screenshot): "When touched the other orbs get the effects marked but can't shoot anything".
+- ZoogiSkills GShockOrbs: a charged orb crackles (ElectricShock every 0.45 s); 0.5 s after charging, a marble touching it (rivals also zapped) or a knock after it settled (speed >320) makes it fire one yellow shock bolt (BoltFireAt from the orb, Skip = itself) at the nearest rival (else nearest uncharged orb), then it is spent. FBoltShot.Gen: chains stop at 2 orbs deep.
+- -ZoogiShockTest knocks the first charged orb. Editor test b392_shock: 2 orb bolts fired, each charged another orb.
+
+## Nov 28 late (Claude) - BOLT + FROSTI expression sheets
+- Evan 22:38: make the two characters (yellow lightning BOLT, blue goggles FROSTI) with all facial expressions, wraps strictly identical.
+- Buzzy Nano Banana Pro 4k, refs = Evan's wraps + faced sheets (uploaded via C:\dev\ios\up_chars.py through run_blend - the VM/container proxy blocks R2; results fetched with ios\dl_chars.py, needs a browser User-Agent).
+- C:\dev\proofs\chars395\{bolt,frosti}_expressions_v1.jpg (4800x3584, 12 each: happy laughing determined angry sad crying surprised scared smug hurt_dizzy wink sleepy) + transparent cut-outs {bolt,frosti}_faces\*.png. Not wired into the game yet.
+
+## B396 (Nov 28, Claude) - Frosti + Bolt marble faces in game
+- Evan 23:19: "Put these into the game and use these as the avi and story avi before match begin".
+- Content/Data/MenuArt: Faces/blue.png + bolt.png (transparent 512, HAPPY), Faces/story_blue.png + story_bolt.png (512 on white), MenuArt/blue|bolt .png/.jpg (360x329). Old robot heads backed up in C:\dev\art\old_avis_b396.
+- Expressions: Faces/story_{blue,bolt}_{happy,laughing,determined,angry,sad,crying,surprised,scared,smug,hurt_dizzy,wink,sleepy}.png.
+- Dialogue.csv new 'face' column (60 Frosti/Bolt lines tagged); ZoogiStoryMode.inl FLine.Face + ZoogiStoryData::GFaceNow -> Face() shows story_<art>_<face> for the speaker's latest line (reset per scene). Backup C:\dev\backups\Dialogue_b395.csv.
+- Test b396_ch1: new Frosti on chapter card / HUD pin / results. (b396_ep1 invalid - EP1 chapter not loaded.)
+
+## B397 (Nov 29, Claude) - Pinpoint + Nightshade marble faces
+- Evan 00:08 sent two more wrap/face sheets (blue seam marble, purple rune marble); confirmed Blue=Pinpoint, Purple=Nightshade.
+- Buzzy Nano Banana Pro 4k sheets: C:\dev\proofs\chars396\{pinpoint,nightshade}_expressions_v1.jpg + _faces\ cut-outs. Uploads now via ios\up_list.py (up_list.txt = path<TAB>presigned url; Content-Length is signed - request the URL with the exact byte size), downloads via ios\dl_chars.py <dir>.
+- Installed like B396: Faces/{pinpoint,nightshade}.png, Faces/story_<key>[_<expr>].png, MenuArt/<key>.png/.jpg. Old art in C:\dev\art\old_avis_b397. Dialogue.csv: 3 lines tagged (nightshade smug/scared, pinpoint hurt_dizzy).
+- Test b397_pin: new Pinpoint on the HUD card + story guide box. b397_night did not reach a match (m1_escape is an EP1 stop, not loaded) - Nightshade not seen on screen.
+
+## B398 (Nov 29, Claude) - charged orbs use the Bolt Balls arcs
+- Evan 01:08: "the wrong lighting around the other orbs ... I wanted the three thin blue electric effects".
+- ZoogiSkills: StrikeStems -> StrikeStemsAt(centre, radius, K); each FShockOrb owns an FStem (3 arcs, re-struck every 50 ms, K 0.65); removed the yellow spark spawns, the ElectricShock crackle and the charge flash. Stems destroyed with the orb / on BoltClearAll.
+- Test b392_shock: arcs on the charged orb (proofs\chars396\b398_arcs.jpg).
+- Launcher note: rewrite run_blend.bat in place (printf > file); sed -i / mv / device_commit can leave Explorer unable to run it. After a folder reload the first double-click only selects.
+
+## B399 (Nov 29, Claude) - Evan's Tripo marbles with the 12 faces (Frosti/blue, Bolt, Pinpoint, Nightshade)
+- Evan 00:27: "Add the expressions to these models" (4 Tripo studio links). Exported GLBs (2k tex) -> C:\dev\art\tripo\<key>_tripo.glb (export URL caught by hooking anchor click in the page; downloaded with ios\dl_chars.py <dir> via Windows python).
+- Blender 5 headless ios\blend_marble_bake.py (gob_marble_bake.py): each model normalised to a unit sphere, colour baked onto a UV sphere -> art\tripo\bake\<key>_base.png (equirect 2048x1024; front -Y at u=0.25).
+- Faces: Nano Banana decal sheets on chroma green (art\tripo\decals, bolt/frosti/pinpoint; Buzzy ran out of credit for nightshade -> his face cap comes from proofs\chars396\nightshade_faces). art\tripo\make_wraps.py projects them on the front, then rolled by half a turn (engine Sphere puts u=0.75 on local +X). Preview: preview_wraps.py.
+- UE: ios\import_ballfaces.py -> /Game/Zoogis/Balls/Faces/T_BallX_<key>_<expr|base> (52). IMPORTANT: blue-heavy textures get auto-detected as NORMAL MAPS (BC5, blue dropped -> yellow-green marble); ios\fix_ballfaces.py forces TC_DEFAULT + sRGB (18 were wrong). Run it after any re-import.
+- Code: AZoogiBall skin branch loads T_BallX_<key>_happy for blue/bolt/pinpoint/nightshade (not when an inventory ball is equipped; -ZoogiOldMarbles = old skins), Metallic 0 / Roughness 0.28 / Glow 0.6; UZoogiExpressionComponent::SetupBallFace + Apply swaps the whole texture by mood (BallFaceName: neutral happy, aim determined, excited happy, scored laughing, dizzy hurt_dizzy, edge scared, KO crying, lost sad, guard angry, flourish wink/smug). Face turns to camera via the existing FaceAlign rules. -ZoogiNoBallFaces.
+- Tests b399_expr / b399_exprN (ExprDemo close-ups) - proofs\chars396\b399_frosti.jpg, b399_expr5.jpg.
+
+## B400 - gameplay face-offs (Nov 29, Claude)
+Evan: "Build all into one build" (the 10 in-gameplay face-off ideas).
+- New Public/ZoogiFaceOff.h + Private/ZoogiFaceOff.cpp. Ticked from ZoogiActionFun (after MapCritters); SlowMo() in the dilation chain before Spectacle; CamActive() in the PlayerController bOwner list.
+- Launch (Aiming->Rolling): target = TargetLock rival, else nearest rival in a ~25 deg cone within 28 m. Humans always, CPU 35% (always with -ZoogiFaceOffTest).
+- Scenes: 1 stare-down (time to contact < 0.16 s -> duo cam, slow 0.07 for 1.1 s real); 2 whiff (missed < 70 cm, then apart: smug / surprised); 3 edge hang on the target (single cam, scared -> crying -> who laughs); 4 David & Goliath (target 1.6x heavier knocked out); 5 rebound (shooter heading off: scared vs laughing); 6 double KO (wide cam, crying -> dizzy); 7 grudge (target KO'd you before: angry vs scared, smug if it survives); 8 friendly bump (ally: sad / surprised -> wink); 9 power clash glares + winner laughs; 10 last orb (duo cam at the start of the turn, confetti + laughing when it goes in, others sad).
+- Camera: picks the side / height whose line of sight to both marbles is clear (crystals), ends when a REACTION / skill pick, drill, critter, edge-hang or anime cam is up.
+- UZoogiExpressionComponent: FaceOverride(name, secs) (ball-face texture by name, or the mapped EZoogiExpr for old faces) and LookOverride(point, secs) (face turns to the lens even while rolling, rate scaled by 1/dilation).
+- Flags: -ZoogiNoFaceOff, -ZoogiFaceOffTest, -ZoogiFaceOffDemo (each new turn plays the next of the 10 scenes - for previews).
+- Tests: b400_faceoff / b400_fo2 (real triggers), b400_demo (all 10). Proofs in proofs\p5_style\b400_*.
+- Also added the missing B399 NEWS line.
+- Launcher note: run_poll.bat stopped launching from Explorer; run_blend.bat (y~622) works, and Explorer launches can lag ~1-4 min.
+- B400 also (Evan 07:45): CHAPTER 9 SKILL LIST + ICE WALL BUTTON. Evan chose: skills tab picks up to 5; ICE WALL everywhere.
+  - Skills tab (power mode): up to 5 power skills again (ToggleSkill add/remove, "SKILLS n/5"); outside Chapter 9 the first one is still the power.
+  - ZoogiStory::InChapter9() (c9_*): CardSubsystem hand = the selected skills; SkillOffered true for everything. ZoogiP5Cmd::Ch9Superpower (from ClassicSuperpower, the SKILL plate and the mini plate): 2+ skills -> the old SKILL list (W.Mode 1, rows cast via CardPlay with their own SP cost); 1 skill -> CardPlay at once; 0 -> the stop's own power as before. Aiming only.
+  - New ECmd Wall = ICE WALL plate above GUARD (335,-84; key tab 2), also on the roll pad (RollWallPress). Cast = ZoogiP5Guard::Cast(ice_wall). TETHER plate moved up to (470,-176).
+  - GUARD = selected guard skill only: ZoogiP5Guard::SkillFor -> sapphire_wall if set, else hex_shield (story: hex_shield). Front: GUARD chip HEX SHIELD <-> SAPPHIRE WALL, ICE WALL listed as WALL (always on), loadout GUARD row shows HEX SHIELD / SAPPHIRE WALL.
+  - Tests: b400_ch9 (-ZoogiCh9Test, 4-skill test hand -> list -> IMPULSE cast; proofs\p5_style\b400_ch9\ch9_pair.jpg), b400_ch9one (1 skill -> WATER CANNON fired directly). -ZoogiWallTest (b400_wall) never reached a match - ICE WALL press itself untested on screen (same cast path as the old GUARD).
+- Launcher: Explorer stopped running .bat files (~08:00). Workaround: Blender 5.0 Python console (Scripting tab) -> subprocess.Popen(r'cmd /c start "" C:\dev\run_blend.bat', shell=True).
+- B400 uploaded to TestFlight 08:59 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Preview: proofs\b400_faceoffs.mp4, proofs\b400_preview_sheet.jpg.
+
+## B401 - Vex marble, Court Titan raid round, button rules (Nov 29, Claude)
+Evan 10:33: move MENU + COMBO in from the iPhone edge; Vex = the red/black Tripo marble with expressions + avatars; ITEM as a rectangular button beside MENU; rolling = only REACTION, REACTION pause = SUPERPOWER + ICE WALL; GUARD on the rival's turn (their REACTION pause too, 2 SP); Chapter 1 "episode 5" (= c1_m4 CUT THROUGH, the 5th stop) gets a raid round after the crescent slash posts: the boss stands still on the edge, its ball form plays as a player.
+- Tripo exports (built-in browser, anchor-click hook): art\tripo401\vex_tripo.glb (red/black sphere 718c829d), giant_tripo.glb (blue stone giant 754875c0), titan_tripo.glb (blue robot-face sphere 4c960ca0). Job ios\gob401m.py: dl_chars.py + blend_marble_bake (vex, titan) + blend_stoneface_bake (giant -> assets_in\courttitan_lo\court_titan.glb).
+- art\tripo401\make_vex.py: Vex wraps = baked marble + Pinpoint's eye/mouth decals (dark outlines turn light on the black half), rolled half a turn; titan wrap (base = happy); avatars rendered from the wrap -> MenuArt\vex.png/.jpg, Faces\vex.png, Faces\story_vex(_<expr>).png, Faces\court_titan.png. Old Vex art: art\old_avis_b401.
+- ios\import_b401.py -> /Game/Zoogis/Balls/Faces/T_BallX_vex_* (13) + T_BallX_titan_{base,happy}; /Game/Story/CourtTitan/court_titan/StaticMeshes/SM_CourtTitan. fix_ballfaces.py now also sets never_stream (the first face shown stayed blurry).
+- Code: AZoogiBall FaceKey vex + ApplyBallFace(Key) (runtime marble skin). ZoogiDrill slash: Raid 0/1/2 - after the 3rd cut (no -ZoogiNoSlashRaid) StartRaid: post 1 comes back as the titan core (P2, x1.5, x5 mass, ApplyBallFace titan, takes turns, OverrideCPU rolls at you, IsPost false), SpawnTitan puts SM_CourtTitan 1.3 R out on the far edge (0.85 R tall; -ZoogiTitanK/Dist/Yaw), 2.8 s face cam, TickTitan turns to the active ball, rocks on a hit, topples at the end. Core: 3 hits (roll hit 1, CRESCENT SLASH in the duel +1) or ring out = CLEAR. -ZoogiRaidAuto = test hit each turn. MenuRounds 14 for slash. Missions.csv goal line updated.
+- HUD: MENU at x 96 (-ZoogiMenuSafeX=), COMBO badge x 72 (landscape). ITEM button beside MENU (ItemBtnW; ZoogiP5Cmd::ItemButtonState / OpenItems -> menu Mode 2; -ZoogiItemInFan = old plate).
+- P5 menu: own turn has no GUARD plate outside story guard stops (-ZoogiGuardOwnTurn); roll plates: own roll none, own REACTION pause ICE WALL, rival turn GUARD incl. their pause (-ZoogiOldRollPlates). ClassicPad RollHidesPower: SUPERPOWER hidden while your marble rolls except in the REACTION pause / skill pick / wolf pack out (-ZoogiPowerWhileRolling). Chapter 9 in the pause: ZoogiSignature::LoadoutSkill falls through to the first selected skill.
+- Tests: b401_vex (ExprDemo), b401_menu (-ZoogiB401Shots), b401_raid. Proofs proofs\p5_style\b401_*.
+- B401 uploaded to TestFlight 11:25 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Verified in editor: Vex faces sharp (b401_vex), aim menu / own REACTION pause (SUPERPOWER + ICE WALL, wall pick opens) / rival-roll GUARD / ITEM list (b401_menu), raid round start -> 3 core hits -> CLEARED (b401_raid). Not seen: GUARD during a rival's REACTION pause (CPU rivals never paused in the test); Chapter 9 SUPERPOWER in the pause. Preview proofs\b401_preview.jpg.
+
+## B402 - purple + gold ITEM button, ATTACK plate removed (Nov 29, Claude)
+- Evan 11:54. HUD ITEM button: plate 6A2BC4, border FFC83C, text FFD95A. P5 menu: the ATTACK plate has no label (not drawn / not tappable; -ZoogiAttackPlate restores); the entry stays bOn so CPU steps / tests calling DoCmd(Attack) still work. Brawl mode's ATTACK (BrawlCmd) is untouched.
+- Test b401_menu, proof proofs\b402_preview.jpg.
+- B402 uploaded to TestFlight 12:13 (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## B403 - player star marker, skill list after Chapter 9 (Nov 29, Claude)
+- Evan 11:59 / 12:06: once Chapter 9 is cleared the SUPERPOWER skill list (b400) is on in Raid, Party modes, Multiplayer, Training - not Classic. ZoogiStory::Chapter9Cleared() (all ch9 spots in the story save; -ZoogiCh9Cleared), SetSkillListMode() set in UZoogiMenuRoot::StartModeCard (Raid / Multi / Training / party sub-cards true, everything else false), SkillListOn() = InChapter9 || (not a story mission && mode && cleared; -ZoogiSkillListMode forces the mode). CardSubsystem hand + P5Cmd Ch9Hand use SkillListOn. Story replays of Chapters 1-8 unchanged.
+- Player marker: Content/Data/MenuArt/you_star.png (purple striped star, gold band, the flag's Z) drawn by ZoogiActionFun in place of the face pin + YOU (P# stays when 2+ humans); -ZoogiOldYouPin.
+- Tests b403_list (list opens, 4 skills), b403_classic (CHAIN REBOUND fired directly). Proof proofs\b403_preview.jpg.
+- First editor build of this change ran out of compiler heap (C1060) - a plain retry passed. Several Blender windows + a Save dialog from another app were open at the time.
+- B403 uploaded to TestFlight 12:39 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Not tested: a real save with Chapter 9 cleared started from the Raid / Party / Multiplayer / Training cards (the tests force it with flags).
+
+## B404 - TOUCH ANYWHERE only in episode 1 (Nov 29, Claude)
+- Evan 12:53. ZoogiStory::InFirstStop() (c1_m1); AZoogiHUD draws the TOUCH ANYWHERE tag only there (-ZoogiTouchTagAlways). DRAG BACK TO LAUNCH unchanged. Tests b404_ep1 / b404_free, proof proofs\b404_preview.jpg.
+- Editor builds hit C1060 / C3859 (compiler heap) twice before passing; gob404t.py retries the build up to 3x.
+- B404 uploaded to TestFlight 13:18 (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## Nov 29 13:40 - disk cleanup (Claude, Evan approved)
+- C: was full (5.9 GB free of 931 GB) - likely behind the C1060 / C3859 compiler heap failures. Deleted ZoogiRollUnreal.zip (22 GB, Oct 11) and the proofs\p5_style test folders of builds before B390 (402 entries). Free now ~60 GB. Kept: Saved\StagedBuilds (6.4 GB), _to_delete (0.3 GB), non-bNNN proof folders, B390+ proofs. Closed 5 spare Blender windows; one stays open as the build launcher.
+
+## B405 - inventory skill categories (Nov 29, Claude)
+- Evan 18:43 "Fix inventory skill categories". Skills tab filter chips were still ALL / HAND / CLASSIC / ICE / EARTH / SLASH -> ALL / SELECTED / SUPERPOWER / GUARD / WALL (ZSkillCat by FItem.Sub; both PaintSkillsN and PaintSkillsC). Power skills' Sub "SUPERPOWER - n SP"; detail button ADD TO SKILLS / REMOVE FROM SKILLS, ICE WALL "YOUR WALL - ALWAYS ON". ICE WALL no longer counts as a selected power (home loadout POWER row, SKILLS n/5 chip). New drawn icon Content/Data/CardArt/Icons/hex_shield.png (it was blank).
+- Test b405_front (09_front_10_cards.png).
+- B405 uploaded to TestFlight 19:05 (UBT_RC=0, EXPORT_UPLOAD_RC=0). The hex_shield icon was added after the editor capture - not seen in game.
+
+## B406 - skill list in Multiplayer + Party from the start (Nov 29, Claude)
+- Evan 20:1x "Add the new menu's to battle royale, multiplayer, party modes"; answers: Multiplayer / Party = skill list from the start, Battle Royale = no preference (NOT done - royale is real time, needs its own plan).
+- ZoogiStory::SetSkillListMode(bOn, bFree): ZoogiModeSelect StartModeCard passes bFree for Multi + the Party sub-cards (IsVoyMode); SkillListOn() = Ch9 || free mode || (mode && Ch9 cleared). Test flag -ZoogiSkillListFree.
+- Tests b406_free (list opens with 4 skills, no Ch9) / b403_classic (single power). B406 uploaded to TestFlight 20:55 (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## B407 - marble action shots in the cut-in window (Nov 29, Claude)
+- Evan: "update the video of the final forms dancing to show the marbles and their expressions at various action shots" + screenshot = the framed cut-in window (ZoogiCelebPip).
+- ZoogiCelebPip::Start(..., FName Event); PipTick = 0.5 s cuts (close face, low side, dutch 3/4, high, extreme close), LookOverride to the lens, FaceOverride per cut by event. -ZoogiPipOrbit = old orbit. ZoogiActionFun: ultimate / cheering forms in the cut-in only with -ZoogiCutInForms. Test b407_pip (-ZoogiPipShots), proof proofs\b407_preview.jpg.
+- Known: the COMBO badge and speech bubble can sit over the window. B407 uploaded to TestFlight 21:24 (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## B408 - SEASON 2 stops: MOMENTUM FLOURISH (Nov 29, Claude)
+- Evan 20:45: "For season 2 gameplay stops" + an Archero 2 ad breakdown (swarm, dash streaks, radial burst, white flash, damage numbers, gems, skill cards) -> "Momentum Flourish System ... movement itself becomes a weapon".
+- New ZoogiFlourish.h/.cpp (source + patch script in ios\b408, originals in ios\b408\pre). Missions.csv mode "flourish" = royale engine + BRAWL top view (ZoogiBrawl::SetOn) + ZoogiFlourish::Arm(rounds x 150 = goal). Season 2 (ch10) now has 3 stops: c10_m1 Frozen 450, c10_m2 Meadow 600, c10_m3 Cosmic 750 (Spots / Missions / Dialogue rows; the S2 card opens the stop map instead of the film).
+- Swarm = instanced meshes (no actors / physics), up to 150 alive (-ZoogiFlourishMax=). Speed > 480 or a DASH knocks a minion out (white flash, "-123.4K" numbers, orange = crit, gems); slower = they bite (RoyaleDamage). MOMENTUM fills with speed + knockouts, full = MOMENTUM BURST ring (860 cm). Gems -> level -> 1 of 3 cards (8 kinds). DASH = tap the right half / Space, charges. The ring edge is closed (velocity clamp) - no ring-outs. Ally Vex is driven by ZoogiFlourish::Drive and cannot lose lives.
+- Hooks: ZoogiRoyale.cpp (OnStart, Tick, Drive, speed / accel mul, lives, ball hit, playtest), ZoogiGameMode ClearMatch, ZoogiRoyaleInput (Tap, Space, camera 1300 / -62 deg), ZoogiRoyaleHUD (flourish block, no leaderboard, countdown text), ZoogiP5Command (plates hidden), ZoogiStoryMode.inl (Arm / mode 2).
+- Tests b408_flourish (c10_m1, -ZoogiFlourishAuto bot: clear 451 in 37 s) / b408_port (c10_m3 portrait). Proof proofs\b408_preview.jpg.
+- Not checked: touch on a phone (cards / dash), stops 2 + 3 at full goal, phone frame rate with 150 minions, balance for a person (bot takes almost no damage). Brutes + burst may make it too easy.
+- B408 uploaded to TestFlight 21:59 (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## Nov 30 - launching jobs (computer use notes)
+- Blender reopened (computer_open_application "Blender 5.0"; grant blender.exe full). In this Blender, mouse CLICKS do not land and the type tool does nothing; KEY presses work.
+- To focus the Python console: Scripting workspace via ctrl+pageup / ctrl+pagedown, then SCROLL once over the console (the scroll sets the hovered area), then keys.
+- Launcher typed key by key: import os;os.startfile('C:/dev/run_blend.bat') - next time scroll over the console, press up (history), Return. The Terminal window pops in front; bring Blender back by clicking its taskbar icon (x 1161, y 800) - twice if it minimises.
+
+## B409 - Wooden Shield, WALL slot, inventory popup, wall rises in the pause, Season 2 chapters (Nov 30, Claude)
+- Evan 07:04: GUARD = HEX SHIELD or WOODEN SHIELD (wood_shield; old saves with sapphire as guard -> wooden). WALL slot = ICE WALL or SAPPHIRE WALL (FrontProfile WallSkill, json wall_skill); the WALL plate casts and shows the chosen wall (label shrinks to fit). ZoogiP5Guard::SkillFor / WallFor / WallLabel.
+- Inventory Skills (ZoogiFront): tap = select (ToggleSkill(I, false) never removes), tap a selected card (or the same card twice) = EPop::Skill popup (PaintSkillPop: art, SP, aim, text, ADD / REMOVE / SET AS GUARD / SET AS WALL, CLOSE). Left panel = PaintEquipped (GUARD, WALL, SKILLS n/5; tap a row = its popup, empty slot = SUPERPOWER filter). SKILLS 3/5 + GUARD chips removed. -ZoogiOldSkillTaps = old.
+- Evan 07:15 "activate wall during the reaction pause - see it rise": ZoogiP5Cmd::WallShowOn (ActionFun dilation): after a roll WALL fires inside the REACTION pause the world runs 1.3 s with every marble held in place, then the pause goes on and momentum is restored. -ZoogiNoWallShow = off. Test b409_wall (shots b409_wall_rising_a/b).
+- Evan 07:10 "you shouldn't have removed the season 2 anime ... battles that match ... momentum as chapter 2": Season 2 card -> its own chapter list (HubSeason 2). ch10 SEASON 2 - CH 1 VOYAGER (film Story_Film_S2 always on WATCH FILM; stops c10_s1-3 play Story_S2_E1/E2/E3 = grok clips c04/c08/c11, then BOSS HUNT c10_m1 Frozen Dracoria, c10_m2 Meadow Grove Golem, c10_m3 Cosmic Dark Zoogi). ch11 SEASON 2 - CH 2 MOMENTUM = the B408 flourish stops renamed c11_*. First S2 chapter always open.
+- BOSS HUNT fix: ZoogiCosmosBoss::HeadPoint (puppet / golem head) - the Cosmic and Meadow bosses could not be hit before (TitanFocus only for a Tripo titan). Tests b409_s2 / s2b / s2c all CLEAR with -ZoogiBossHP=15 -ZoogiRoyaleBotHuman.
+- Known: in -ZoogiRoyaleBotHuman runs the bot shoots ally Vex (test only). Test b409_front popup step re-runs if the front rebuilds after a skill pick. Proof proofs\b409_preview.jpg.
+- Evan asked where the Court Titan is: Chapter 1 CRESCENT SLASH (c1_m4) raid round after the 3rd post (B401).
+- B409 uploaded to TestFlight 08:12 (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## B410 - crash reporter, RESTORE PURCHASES, App Store listing draft (Nov 30, Claude)
+- Evan 18:39: "start the crash reporter, Restore Purchases and the listing draft today". Patch ios\b410\patch410.py (originals in ios\b410\pre).
+- Crash reporter = new ZoogiCrash.h/.cpp. ZoogiRoll.cpp StartupModule calls ZoogiCrash::Init(); the OnHandleSystemError lambda calls OnFatal(). Documents/ZoogiCrash/session.txt is rewritten every 2 s (state RUNNING / BACKGROUND / CLOSED / FATAL, build, device, iOS, memory, phase, arena, round, mode, story stop, last 8 crumbs). Next launch: a session left RUNNING or FATAL becomes crash_<date>.txt (keeps 10) and the home screen says "THE GAME CLOSED UNEXPECTEDLY LAST TIME - THE CRASH REPORT IS IN SETTINGS". Off in the editor; -ZoogiCrashSim fakes one (test b410_front).
+  Note: a force-quit from the app switcher while playing (no background first) also counts as "closed unexpectedly". iOS out-of-memory kills look the same - the memory line tells them apart.
+- Settings card: new bottom row RESTORE PURCHASES + COPY CRASH REPORT (n) (copies the latest report to the clipboard -> paste in TestFlight feedback). SettingsRows(..., bCompact) = 58 px rows in the card; card 860 x 946.
+- RESTORE PURCHASES: IZoogiStoreBackend::Restore (OSS QueryReceipts bRestoreReceipts=true) -> every receipt through FZoogiPurchaseService::ProcessReceipt (never grants twice) -> SaveProfile -> toast. Until the IOS online subsystem plugin + Evan's product IDs are in, it says "THE SHOP IS NOT OPEN YET - NOTHING TO RESTORE" (or "NO APP STORE ON THIS DEVICE").
+- Apple symbols: DefaultEngine.ini bGeneratedSYMFile=True. b410ios.py patches the Mac ~/zr/fin.sh once (backup ~/zr/fin_pre410.sh, local copy ios\fin410.sh): copies ZoogiRoll-IOS-Shipping.dSYM into the xcarchive dSYMs when its UUID matches the app binary, uploadSymbols=$UPSYM, and retries the export without symbols if it fails.
+- Listing draft (Claude Docs): https://claude.ai/artifact/JeP8JwqDYXkPBLEK9EvGWi - name, subtitle, promo text, description, keywords (97/100), category, What's New, submit checklist.
+
+## B411 - new song (Nov 30, Claude)
+- Evan 18:46: "add new music" + Zoogi_Roll_Arena.mp3 (244 s). Source mp3 / wav / beat map in ios\b411; imported by ios\s411_theme.py as /Game/Audio/Music/Themes/S_Theme_Arena3 (Theme 1's settings: looping, quality 80, force inline). Beat map Content/Data/Music/Theme_Arena3_beats.txt (librosa, 161.5 bpm, 629 beats).
+- ZoogiMusicSubsystem: NumThemes = 3, ThemeBpm(Idx) (3 = 161.5, else 158.45) used for the bar clock / Quartz, ZoogiSpectacle finale lights; Gattling beat maps 1-3. Menu: theme 3 plays first at launch, then the three rotate (never twice in a row). Matches: random of 3, never the last one. -ZoogiTheme=N forces one (test b411_music).
+- patch411.py (originals ios\b411\pre). The fin.sh patch in b411ios.py is skipped (already applied in B410).
+- Note: b411ios.py patched the Mac fin.sh a second time (its guard matched the retry line). Harmless when the upload succeeds. b411ios.py is fixed for the next build: it puts back the clean B410 fin.sh (ios\fin410.sh) when the dSYM block appears twice, and only patches when "dSYM: symbols for Apple crash logs" is missing. Make b412ios.py from b411ios.py.
+- B410 uploaded 19:26, B411 uploaded 19:49 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Proofs proofs\b410_preview.jpg, b411_preview.jpg.
+- Symbols NOT uploaded yet: fin.sh logged "DSYM none" - the Mac remote build left no ZoogiRoll-IOS-Shipping.dSYM in Binaries/IOS even with bGeneratedSYMFile=True. Next: find where (or whether) UBT writes it on the Mac (build3.sh flags / the combined project's Config), then the fin.sh block picks it up. The in-game crash reports work without it.
+
+## B412 - home RADIO + EVENT card + DAILY STREAK (Nov 30, Claude)
+- Evan 20:37: "Instead of loadout what else can be here including a radio to choose the track" -> 5 previews (proofs\home_ideas in the chat: scratch) -> 20:47 "Stacked trio".
+- ZoogiFront PaintTrio (landscape: DW-690, 131, 656 x 595 = the loadout frame's visible panel; portrait: inside LoTL / LoW) replaces PaintLoadout on home (ZTrio(); -ZoogiOldLoadoutHome = the old LOADOUT panel). Loadout editing is in INVENTORY (equipped panel). Buddy tip 1 rewritten.
+- RADIO: record + equaliser (beats at the song's bpm), << / II-> / >>, tap = EPop::Radio list (SHUFFLE, ARENA 3 (NEW), 2, 1). Pick = UZoogiMusicSubsystem::RadioLock (saved in the front profile radio_track) - plays in the menus AND every match (match pick filters to it). Pause = menus only (bRadioPaused, session). Music: StartMenu / RadioStep / RadioPause / MenuIdx / MenuStartT.
+- EVENT: SEASON 2 EVENT - MOMENTUM RUSH = Story ch11 (the Momentum flourish stops), progress from ZoogiStory::ChapterProgress; GO! = ZoogiStory::SetOpenChapter("ch11") + Story() -> Open() goes straight to the chapter. No real timer / end date (none exists yet).
+- DAILY STREAK: the existing 7-day LoginTable / LoginStreak; today's tile = CLAIM! (ClaimLogin, same as the popup, which still opens at launch). -ZoogiNoLoginPop test flag.
+- Test b412_home (-ZoogiRadioTest -ZoogiNoLoginPop): shots home / radio list / locked / paused / streak. Portrait not seen on PC (the window can't be 1280 tall). Proof proofs\b412_preview.jpg.
+- b412ios.py also logs where the Mac build puts (or doesn't put) the dSYM (status line SYMBOLS).
+
+## B413 - SHOP: every category in the bottom bar + better pictures (Nov 30, Claude)
+- Evan 21:06: "fix the shop to show each category for sale on the bottom. And a better avi for each" (+ 2 shop screenshots: bear-face WOLF PACKS, blank EDGE SAVE / TETHER / RICOCHET tiles).
+- Bottom tab bar: 7 tabs in shop order (SPECIAL OFFERS, SKINS, WOLF PACKS - was missing, CHESTS, EQUIPMENT, GEMS, COINS), each with a picture; the font shrinks to fit; at the end of the scroll COINS lights up.
+- WOLF PACKS: Data/MenuArt/Front/pack_<frost|inferno|shadow|golden|cyber|spirit>.png = the Wolfgang Tripo ball (zoogi_xfer/glb/wolfgang.glb) rendered with three.js in the cloud container and tinted per pack (ZPackArt); also the PACK LV card and the phone category menu.
+- EQUIPMENT: ZSkillArt = CardArt/IconsNew/<id> (its LV badge cropped), else CardArt/<id>, else CardArt/Icons/<id> - no blank tile. GEMS piles grow with the pack, COINS stack / sack / cart.
+- patch413.py + patch413b.py (originals ios\b413\pre). Test b413_shop (-ZoogiShopTabsTest).
+- B412 never reached TestFlight: the Mac UBT stopped on clang -Wshadow (PaintTrio's equaliser "H" shadowed the H parameter; MSVC doesn't flag it). Fixed (BarH); build 413 carries B412 + B413. Watch for -Wshadow in new code (the Mac treats it as an error).
+- Symbols: the Mac remote build makes NO dSYM for ZoogiRoll-IOS-Shipping (Binaries/IOS has no .dSYM; only an old arena.xcarchive has one). Next: build3.sh / UBT flag for dSYM on the Mac (e.g. -CreateStub doesn't run dsymutil) - or run dsymutil on the binary in fin.sh before stripping.
+- Build 413 (B412 + B413) uploaded to TestFlight 22:12 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Proofs proofs\b412_preview.jpg, b413_preview.jpg. Still DSYM none.
+
+## B414 - TETHER picture from the Season 2 anime (Nov 30, Claude)
+- Evan 22:12 "For tether use a screenshot for season 2 anime" + 22:15 his screenshot (Bolt firing the beam, Story_S2_E3 ~9.6 s). Content/Data/CardArt/Anime/tether.png (ffmpeg frame, left 88%). ZSkillArt checks Data/CardArt/Anime/<id> first (cover-cropped, no badge crop) - drop more stills there for other skills. Frames / sheets in ios\b414\frames.
+- B414 uploaded to TestFlight 22:47 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Proof proofs\b414_preview.jpg.
+
+## B415 - new full-scene VS for Chapter 4 stops 1 + 2 (Nov 30, Claude)
+- Evan 23:29: "Chap 4 episode 1&2 swap the traditional vs to the new" + his new MOVE THE GATE card (Frosti vs BOSS BATTLE LAVA GOLEM) and a shot of the old blue/red VS.
+- PaintVS: if Data/MenuArt/vs_<mission>.jpg exists it is the whole VS screen (fit, black bars when the screen is not ~2.17:1; punch-in from 112% + white flash, slow breathe). -ZoogiOldVS = the old split. Add vs_<id>.jpg for any other stop.
+- vs_c4_m1.jpg = Evan's card. vs_c4_m2.jpg (HOLD AT THE EDGE) made by Claude in the same style: Story_C4_40 frame at 9.2 s (the rock golem anchored by Edge Save, mirrored) + Frosti determined face + VS burst + "EDGE TRIAL / LAVA GOLEM" banner + ransom title / tags / TAP TO ROLL (HTML in the cloud scratch, fonts from Content/Data/Fonts).
+- Test: -ZoogiStoryVS with -ZoogiStoryMission=<id> stops on the VS card (shot vs_<id>); tests b415_vs1 / b415_vs2.
+- Evan 23:46 (with his MOVE THE GATE card): "create drafts for each unique background". Drafts (NOT in the game yet) for the 8 other story arenas: proofs\vs_drafts (training c1_m1, neon c1_m2, frozen c2_m1, arabian c3_m1, tomb c5_m1, meadow c7_m1, underrealm c8_m3, cosmic c9_m1). Backgrounds redone 00:05 per Evan ("Dont use the knockout anime, comb through the story animes only for that stop"): each = a frame of that stop's own scene films (ios\b416\sbg_<mission>.png; contact sheets ios\b416\sheets\st_<mission>.jpg). Old knockout-clip versions in proofs\vs_drafts\_old_knockout_bg; template card.html + cards.json in the cloud scratch (re-make: copy to Data/MenuArt/vs_<mission>.jpg to put one in the game).
+- B415 uploaded to TestFlight 00:19 Dec 1 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Proof proofs\b415_preview.jpg.
+
+## Dec 1 00:03 - Evan: new stone head for the Chapter 4 gate (WAITING)
+- "Use the following as the stone wall replacement to move in chapter 4 keeping the same color of the replace wall": Tripo studio b719f2be ("stone face 3d model", spherical grumpy stone head, 1.9M tris).
+- Tripo Export (GLB, 2k and 4k) now opens "Upgrade your plan" on this account (Free plan) - no export. Claude did not take the viewer's preview GLB around the paywall. Needs Evan to export the GLB himself (or upgrade); then: Downloads\tripo_convert_*.glb -> blend_stoneface_bake.py -> replace the GateSlab in ZoogiDrill SetupGolem (c4_m1), tinted to the slab's #6E5E50.
+
+## B416 - VS cards for 8 more stops (Dec 1, Claude)
+- Evan 07:38 "Put them in": Data/MenuArt/vs_c1_m1, c1_m2, c2_m1, c3_m1, c5_m1, c7_m1, c8_m3, c9_m1 .jpg (the story-anime drafts, proofs\vs_drafts). No code change (PaintVS picks vs_<mission> up since B415). NEWS B416. Tests b416_vs_a (c1_m2) / b416_vs_b (c8_m3).
+
+## B417 - new avatars + 12 expressions: Luma, Hotstreak, Dark Zoogi, Lars (Dec 1, Claude)
+- Evan 07:43 sheet (4 marbles x 4 views): front view cut out (cloud scratch av/make.py), Pinpoint's 12 eye/mouth decals (art\tripo\decals) laid on (light outlines on the dark three, like Vex). Written: MenuArt\Faces\story_<luma|hotstreak|dark_zoogy|lars>(_<expr>).png (512, colour burst bg), Faces\<key>.png (transparent), MenuArt\<key>.png/.jpg (360x329 card). Old ones: art\old_avis_b417. NEWS B417. Tests b417_av2 (Lumi), b417_av3 (Lars) VS split.
+- VS cards vs_c1_m1 (Lars) and vs_c9_m1 (Dark Zoogy) re-rendered with the new faces (in B417).
+- B416 uploaded to TestFlight 08:03 (EXPORT_UPLOAD_RC=0). Proof proofs\b416_preview.jpg.
+- B417 uploaded to TestFlight 08:25 (EXPORT_UPLOAD_RC=0). Proof proofs\b417_preview.jpg.
+
+## B418 - Moss + Tavi avatars with 12 expressions (Dec 1, Claude)
+- Evan 08:24: Moss turnaround + orange masked ball (his sheet titled it LARS; Evan confirmed it is TAVI; Lars stays the blue/black goggles ball from B417).
+- Cloud scratch av/make2.py: front view, old eyes/mouth wiped (Moss: inside the gold plate; Tavi: everything non-orange under the mask band, refilled from blurred orange), Pinpoint's 12 decals on top (Moss eyes tinted green). Written MenuArt\Faces\story_<moss|tavi>(_<expr>).png, Faces\<key>.png, MenuArt\<key>.png/.jpg; old in art\old_avis_b418. vs_c1_m2.jpg re-rendered with the new Tavi. Test b418_av1 (c1_m2 -ZoogiOldVS).
+- B418 uploaded to TestFlight 09:02 (EXPORT_UPLOAD_RC=0). Proof proofs\b418_preview.jpg.
+
+## Dec 1 13:43 - VS drafts for the rest of Chapters 1-9 (Claude, NOT in the game yet)
+- Evan: "Make draft for the 24" + two pictures: a temple ring ("chapter 1 episode 1-2") and the Dune Wyrm.
+- Real count of old-style stops in Ch1-9 is 20 (c1_mr,c1_m3,c1_m4,c2_m2-4,c3_m2-4,c4_m3,c4_m4,c5_m2-4,c6_m1-3,c7_m2,c9_m2,c9_m3). The earlier "24" was a miscount.
+- Drafts in proofs\vs_drafts\b419 (vs_<mission>.jpg, plus _sheet_1/_sheet_2). Backgrounds are frames of each stop's own story films (ios\b419\sbg_<mission>.png, picks in ios\b419\picks.txt, contact sheets ios\b419\sheets). c4_m3 and c9_m3 are cropped above the burned-in subtitles.
+- Evan's pictures: the temple is used for c1_mr (it has no film) and as alternates vs_c1_m1_temple / vs_c1_m2_temple; the Dune Wyrm is c3_m4.
+- Template: cloud scratch vs/card3.html + cards3.json (adds multi-opponent "opps", oppFilter, onameSize). Faces from Data/MenuArt/Faces.
+- To ship: copy the chosen ones to Content/Data/MenuArt/vs_<mission>.jpg.
+
+## B419 - Dune Wyrm VS card + Nightshade (Dec 1, Claude)
+- Evan 13:49 (old split VS screenshot "Bolt & Sera"): "This is supposed to be niteshade not sera and the background needs to be redo".
+- Missions.csv c3_m4 players blue,bolt*,sera* -> blue,bolt*,nightshade*; Guide.csv c3_m4 HOW TO RAID speaker sera -> nightshade. Backups C:\dev\backups\b419.
+- Data/MenuArt/vs_c3_m4.jpg: new VS card (Evan's dune worm picture, RAID BOSS DUNE WYRM, "WITH BOLT + NIGHTSHADE" team row). Test b419_vs1 (proofs\p5_style\b419_vs1\10_vs_c3_m4.png) OK.
+- NEWS B419 added. Other rune-ball stops (c3_m3, c5_m2, c5_m3, c5_m4) still use sera - not changed (not asked).
+- 15:21 B419 uploaded to TestFlight (UBT_RC=0, EXPORT_UPLOAD_RC=0). Preview proofs\b419_preview.png.
+
+## B420 - VS card with the raid team for every story raid (Dec 1, Claude)
+- Evan 16:37: "Check each raid stop to ensure it does show VS an ally, I love what you did for dune wyrm".
+- Raids (Missions.csv mode=raid): c2_m4 (Pinpoint), c3_m4 (Bolt+Nightshade, B419), c4_m4 (Vex+Hotstreak), c5_m4 (Sera+Wraps), c8_m3 (Vex+Bolt), c9_m3 (Bolt+Vex). c1_m5 Court Titan is a raid but has no spot (unreachable) - no card.
+- New Data/MenuArt/vs_c2_m4, vs_c4_m4, vs_c5_m4, vs_c9_m3 .jpg; vs_c8_m3.jpg re-rendered with the team row (old in backups\b420). Tests b420_vs1..5 OK (proofs\b420_preview.jpg). NEWS B420.
+- 17:02 B420 uploaded to TestFlight (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## Dec 1 19:20 - Dune Wyrm WATER CANNON finisher: camera previews (Claude, NOT in a TestFlight build yet)
+- Evan 18:36: preview options of animated camera clips - Frosti fires Water Cannon at the Dune Wyrm; a duel-style action list with only WATER CANNON; epic third-person view after enough damage.
+- The in-game c3_m4 raid had no worm (the Arabian titan is a mech). New ZoogiWyrmCine.h/.cpp builds a golden segmented wyrm from engine shapes (bands, open jaws, glowing core), the one-plate WATER CANNON menu, the beam + NS_Water_cannon / NS_Water_hit, CRITICAL banner, boss bar.
+- Hooks: ZoogiActionFun Tick + fun HUD; ZoogiWallCine::Active() also true while it plays (HUD/turn holds). Backups backups\b421.
+- Test only: -ZoogiWyrmCineTest=N (1 over the shoulder, 2 hero orbit, 3 beam ride, 4 wyrm's-eye), -ZoogiWyrmCineTour. Tests b421_w1..w4. Clips proofs\b421_wyrm_option1..4_*.mp4.
+- Not wired to a real trigger yet ("after dealing enough damage") - waiting for Evan's pick.
+
+## B421 - Dune Wyrm WATER CANNON finisher, all four cameras (Dec 1, Claude)
+- Evan 19:19: "All four". Live in the c3_m4 raid (boss name contains WYRM): every 25% of its health lost unlocks one finisher (3 per raid);
+  it opens on the player's next aim, the one-plate WATER CANNON menu waits for the tap (auto after 6 s), cameras rotate 1-4.
+  The hit deals 15% of the wyrm's max health through ZoogiRaid::BonusDamage (never the last point).
+- ZoogiPlayerController: every press goes to ZoogiWyrmCine::Tap while it plays (nothing aims underneath). -ZoogiNoWyrmCine = off.
+- Test b421_live (-ZoogiWyrmCineLiveTest): 3 finishers, options 1-3, boss 240 -> 204 -> 138 -> 78, match resumes. Preview proofs\b421_preview.jpg.
+- NEWS B421. The wyrm is built from engine shapes - swap for a real model when one exists.
+- 19:47 B421 uploaded to TestFlight (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+
+## B422 - a finisher for every raid boss, each with its stop's own skill (Dec 1, Claude)
+- Evan 19:59 'Let do this for every boss for that skill' -> asked: each raid's own skill. c2_m4 ICE WALL (ice ramp, Frosti rides into Dracoria's heart), c4_m4 FIRE METEORS, c5_m4 AWAKEN (light pillar + golden beam), c8_m3 ENERGY SHOCKWAVE, c9_m3 SHOWTIME (ally beams + rainbow beam), c3_m4 WATER CANNON (built wyrm).
+- ZoogiWyrmCine: config table by ZoogiStory::MissionId() (new); real bosses aimed at ZoogiCosmosBoss::HeadPoint, camera zooms on far bosses and keeps 1500 back from the impact; raid damage now lands when the cinematic closes; the ice ride turns the ball's collision off.
+- Tests b422_<mission> (-ZoogiWyrmCineLiveTest). Note: in tests P1 is CPU and keeps playing under the cinematic (pink power-up blasts in the Dracoria clip) - a real player's turn waits.
+- NEWS B422.
+- 21:19 B422 uploaded to TestFlight (UBT_RC=0, EXPORT_UPLOAD_RC=0). Preview proofs\b422_preview.jpg.
+
+## B423 - the Dune Wyrm is the raid boss + the Night Circuit big screen (Dec 1, Claude)
+- Evan 21:25: "Replace the raid boss from the robot to the dune wyrm for that arena. Just like the animation part of the wyrm body and tail should be on the arena. Create a big screen billboard on circuit arena for a animation of a zoogi smashing into and breaking it".
+- ZoogiWyrmCine BossWanted/BossTick: c3_m4 (or -ZoogiWyrmBoss) hides the Aurex mech (puppet still steers: ZoogiCosmosBoss::Angle/DipNow), the built wyrm's head rears over the rim at the titan's spot, body arches in from beyond the arena, a coil + tapering tail lie on the court beside it. CosmosBoss head point = the wyrm's core. Hidden while the finisher plays (it has its own wyrm). -ZoogiNoWyrmBoss = off.
+- New ZoogiScreenSmash.h/.cpp: Neon arena giant screen (18 x 10 m, ZOOGI ROLL ARENA logo, neon edges, legs) past the rim at yaw 0 (-ZoogiScreenAng=). First knockout + match-point knockouts (max 2 a match) -> the knocked-out Zoogi flies into it (cinematic cam), glass shards (physics), cracks, sparks, SCREEN SMASH! / SIGNAL LOST, screen dead (black, static flicker) for 7 s then reboots. Hooked from GameMode KO (OnKO). -ZoogiScreenSmashTest / -ZoogiScreenSmashAlways / -ZoogiNoScreenSmash.
+- Tests b423_wyrm, b423_screen. Backups backups\b423. NEWS B423.
+- 22:09 B423 uploaded to TestFlight (UBT_RC=0, EXPORT_UPLOAD_RC=0). Preview proofs\b423_preview.jpg.
+
+## B424 - a breakable landmark in every arena (Dec 1, Claude)
+- Evan 22:32 "Yes to all / And yes to two things to make them better" (the landmark list + bonus points + stays broken).
+- ZoogiScreenSmash rewritten as the landmark system (data per arena, parts in a landmark frame: X along the rim, Y toward the arena, Z up):
+  Meadow WINDMILL (sails turn), Frozen ICE PILLAR + penguin statue, Volcanic LAVA DAM (lava fall appears), Cosmic PLANET RING + dish,
+  Arabian PALACE DOME + minaret + carpet, Tomb PHARAOH face (nose flies, eyes glow, sand pours, cracks), Neon BIG SCREEN (b423, logo now reads left-right),
+  Training TARGET board, Underrealm (Cosmic + dark realm) CRYSTAL GEODE. Ancient STONE ARCH only with -ZoogiAncientClassic (Ancient is Battle Royale only - classic there moves to the Meadow).
+- Trigger: a knockout within 50 deg of the landmark's side -> cinematic, the attacker gets +100 (Ledger entry, feed line, HUD "+100 LANDMARK BONUS"), the landmark stays broken all match (one per match). All at yaw 0 (-ZoogiScreenAng=).
+- Tests b424_<arena> (proofs\b424_preview.jpg). NEWS B424. Backups backups\b424.
+- 23:42 B424 uploaded to TestFlight (UBT_RC=0, EXPORT_UPLOAD_RC=0). Preview proofs\b424_preview.jpg.
+
+## B425 (Dec 2, Claude) - landmarks rebuilt from the real arena kit models
+Evan: "Cool now keep working on every landmark to be more realistic".
+- ZoogiScreenSmash.cpp: parts can now be kit models (FPart.Mesh / BrokenMesh, grouped pieces share one scale + pivot, H<0 = fit the widest side),
+  shapes can wear kit materials (MatPath), the break swaps in each kit's own broken model and throws real rock / ice / crystal debris
+  (hand-rolled arcs - the kit meshes have no physics bodies). Ice-kit models are tinted (their own material renders black past the rim).
+- Meadow: windmill in MeadowRef stone/coral/bark/cloud materials, petal + leaf burst. Frozen: Frozen_IceObelisk_s0 -> IceAttack spike stump.
+  Volcanic: FortressWall_Intact -> _Shattered, LavaFall appears, RimSpire flanks, Inferno rocks. Cosmic: SatellitePad chunks fly, EmitterPylon -> dmg2,
+  M_CosmicPlanet + T_CosmicPlanetA planet. Arabian: AN_DomeHall_s0 -> s2, two AN_Tower_s0. Tomb: Obelisk -> Obelisk_Broken, SunOrb, Pyramid, TombPillars
+  (the pharaoh face is gone - no pharaoh model in the kit). Training: target in GrowthRings/bark + Banner_Training Intact -> Destroyed. Underrealm: CrystalCluster -> dmg2,
+  AlienCrystal flanks, M_Shadow_Cliff rock. Neon screen + Ancient arch unchanged.
+- Windows gotcha: a local named IN breaks MSVC (IN is a Windows macro).
+- Tests b425_<arena> in p5run.py; sheets + before/after in proofs\b425. Backups in backups\b425. NEWS B425 added.
+
+## B425 uploaded Dec 2 07:26 (EXPORT_UPLOAD_RC=0).
+
+## B426 (Dec 2, Claude) - destruction layers + no disc on the flying Zoogi
+Evan 07:23: "Remove the disk that appears to be attached to zoogi then make destruction layers for each landmark to make destruction quality better".
+- The disc = the ball's ground Ring component, copied by CloneBall into the flyer. CloneBall now skips B->Ring.
+- ZoogiScreenSmash.cpp: Break(G, Layer). 1 CRACK at tImp (FPart.MidMesh = the kit's damaged model - Cracked / s1 / dmg1 / Damaged, first third of the shards,
+  a few small chunks, smoke puff, the flyer stays wedged), 2 BREAK at tL2 (BrokenMesh, the big burst, bonus + feed, title), 3 COLLAPSE at tL3
+  (FPart.Layer = 3 parts: windmill roof + last canvases, lava fall, arabian tower -> s1, training banners -> Destroyed, neon strips, arch pillar; rubble rains from above, smoke).
+  FPart.Layer picks the layer of each part's own fly / hide / show / swap. Film marks landmark_crack / landmark_smash / landmark_collapse.
+- AZoogiFX::Spawn glow balls whited the shot out at dust sizes -> Stylized "Smoke_v2" instead.
+- Tests b426_<arena>; sheets in proofs\b426 (sheet.sh reads events.txt). Backups in backups\b426. NEWS B426 added.
+- B426 uploaded Dec 2 08:31 (EXPORT_UPLOAD_RC=0). Preview: proofs\b426\b426_landmark_layers.mp4. Dust = NS_Dust / NS_Debris / NS_ImpactConcrete / NS_TitanDust (Smoke_v2 is purple, Spawn glow balls white the shot out).
+
+## B427 PREVIEW ONLY (Dec 2, Claude) - example video of new landmark ideas, NOT shipped to TestFlight
+Evan 13:58: "give me example video of all" + "with facial expressions and splash in the blackout effect".
+- ZoogiScreenSmash.cpp (in Source; ios\b427\ZoogiScreenSmash.cpp; pre-change copy in backups\b427). Everything new is behind test switches except
+  the impact frame, the faces, the attacker celebration (+1 s) and the bonus label, which now play on every landmark smash.
+- -ZoogiLmkAlt=N: second big landmark per arena (Training pagoda / =2 rope bridge, Cosmic halo ring, Volcanic toppling crag, Arabian minaret falling on the dome,
+  Tomb pyramid capstone, Frozen falls, Meadow watermill, Neon pagoda + sign, Underrealm shadow gate). New part kind KFall (topples about its base).
+- -ZoogiSmallProps: ring of small kit props on plinths round the rim (PropKit per arena), BreakProp = +15.
+- -ZoogiSmashShot=N: 1 bullseye x2, 2 double smash +250, 3 chain reaction, 4 ricochet, 5 Ice Wall freeze finish, 6 demolition +500, 7 rider cam, 8 prop smash demo.
+- Impact frame: BlackoutOn/Off - black wall + white/player-colour splash blobs behind the flyer during the first hit-stop, landmark hidden, the flyer copies the real
+  ball's face-to-camera pose (LookOverride) with FaceOverride faces (scared -> surprised -> hurt_dizzy -> crying); attacker laughs to camera at the end.
+- Tests b427_alt_* / b427_shot1..8 in p5run.py. Video: proofs\b427\b427_landmark_ideas.mp4 (mk.py builds it).
+- Note: a second Blender window was opened by the launcher this session; either one works for run_blend.
+
+## B427 (Dec 2, Claude) - Edge Save action shot + green rim, imp swarm (Decoy stop), no impact flash
+Evan 16:34: "Edge Save Active: Arena Edge flash green; action animation of zoogi anchoring on the edge and pulling or swinging itself back. /
+Decoy: i need half as many imps as there are orbs and more action animated camera even an event where you see a swarm from a far coming and you
+need to act fast as more and more come". 16:39: "Remove the black and white flash that's not what I wanted".
+- Impact frame (black wall + white splash) OFF - only behind -ZoogiImpactFrame. Faces + face-to-camera punch-in on the hit + attacker celebration stay.
+- EDGE SAVE (skill edge_save, ZoogiSkills NK_EdgeSave): ZoogiScreenSmash::EdgeArmed(G) every tick while armed -> a 72-segment green ring on the rim pulses
+  (sampled with Arena->DistanceToEdge, any arena shape). The save calls ZoogiScreenSmash::EdgeSave(G, B, Dir): 2.2 s shot from outside the rim - ball goes over,
+  vine + hook anchor on the rim, swings out, hauls back, lands rolling inward. Falls back to the old snap-back if the shot can't play. -ZoogiNoEdgeSaveCine, test -ZoogiEdgeSaveTest.
+  Guard-reaction edge save (ZoogiCombo) and the Brawl edge save (ZoogiRoyale) are unchanged.
+- IMPS (ZoogiMapCritters, c4_m3): count = max(2, orbs / 2). From the human's 2nd turn SpawnWave (3 then 2 per turn, never more imps than orbs) far past the rim on the far
+  side; they leap in trailing cinders; swarm cam (Kind 3) over the player's shoulder. A DECOY ends the swarm (bSwarmOver), wave imps scatter when it expires and don't return.
+  New cams: first grab (orbit), first two steals (slow-mo), decoy (low orbit). Film marks imp_swarm / imp_decoy. -ZoogiCritterTest now treats P1 as the human for turns; imps decoy on P1's 3rd turn.
+- Tests b427_edge, b427_edge2, b427_imps. Preview proofs\b427\b427_edge_save_and_swarm.mp4. Backups backups\b427 (incl. pre-change ZoogiSkills / ZoogiMapCritters / ZoogiFront / header).
+- The b427 demo switches (-ZoogiLmkAlt, -ZoogiSmashShot, -ZoogiSmallProps) ship dormant; Evan has not picked which ideas to finish.
+- B427 uploaded Dec 2 17:38 (EXPORT_UPLOAD_RC=0). First Mac compile failed (-Wunsequenced: n++ and n in one call) - fixed; second launcher is ios\b427bios.py / gob427j.py because the shell can't delete the .lock/.started files.
+
+## B428 uploaded (Dec 2, 18:28) - hint glows, vibration, cleaner landmark shots
+- Evan: "create glowing spots or areas of impact to hint ... add vibrations to the animation shot clip impacts. Dont make the arena boss be in front of the camera view" + "Optimize action clip quality from showing the ball phase through like a ghost".
+- ZoogiScreenSmash.cpp: gold dashed rim arc + glowing discs at the impact point (pulse faster when a ball is in position), ZoogiHaptics on crack / break / collapse / topple / prop / edge save, SurfacePoint() line trace so the ball stops on the landmark's real surface, higher lob, constant flyer scale, ball thrown back clear of the wreck. Impact frame (black wall + white splash) stays off (-ZoogiImpactFrame only).
+- ZoogiCosmosBoss: Avoid(bool, Ang, Half) + ClearView(Ang, Half) keep the arena boss out of the shot. ZoogiWyrmCine + ZoogiMapCritters: haptics.
+- Tests b428_* (p5run.py). Preview: proofs\b428\b428_hints_and_clean_shots.mp4. Backups: backups\b428. UBT_RC=0, EXPORT_UPLOAD_RC=0 (dSYM still not produced).
+
+## B429 (Dec 2) - combat flourish framework, tap-to-dash, no borrowed ball skins
+- Evan's spec (attachment): layered combat flourish, six elements, dynamic camera, enemy reactions, iPhone performance, modular. His reference screenshots: lightning as an interconnected web between enemies with a target count.
+- ZoogiFlourish.cpp (the Season 2 "flourish" stops; old version backups\b429 + scratch name ZoogiFlourish_b408): the single Burst() is now a sequence
+  PhAnticipate 0.5 s -> PhActivate -> PhExpand -> PhChain -> PhClimax -> PhRecover (StartSeq / TickSeq / Expand / Climax). Elements ElLight, ElFire, ElIce, ElEarth,
+  ElDark, ElLightning: ElemFor() picks by Zoogi name (Blue/frost = ice, Tavi/ember = fire, Moss/Orin = earth, Vex/night = dark, Sera/Pinpoint/Lumi = light, else lightning).
+  LIGHTNING = web: minions within reach are pulled onto rings round the marble (FFoe::Lat), linked ring by ring with persistent straight bolts, "CHAIN REACTION xN", then Fuse-detonated outward.
+  Pooled instanced sets: Deb, Rock, Bolt, Patch (burning / frost ground), Ice (frozen minions), Dim (dark field under the flourish so colours read). Caps + S.Density (frame-time watch).
+  Secondary pops (FSec) queued by knockouts = chain reaction. Proc() = small element effect on fast collisions. Minions squash on every hit. Haptics on gather / activate / climax.
+  Camera: CamZoom / CamPitchAdd / CamShake read in RoyaleCamera (ZoogiRoyaleInput.cpp) - closer in normal play, back + up + steeper for the attack.
+  Tiers 1-3 by level. Tests: -ZoogiFlourishElem=N, -ZoogiFlourishElemCycle, -ZoogiFlourishTier=N, -ZoogiFlourishFast.
+- TAP-TO-DASH (Evan: "no joystick control just tap to momentum dash in that direction and point if possible"): Tap() deprojects the touch to the court, DashAt() dashes there and
+  Drive() rolls the human on to the point (Goal2). No stick, no DASH button (ZoogiRoyaleHUD.cpp: charges are pips under the LV bar; a charge = faster shielded power dash).
+  The test bot (-ZoogiFlourishAuto) plays by DashAt too.
+- BALL SKINS (Evan: "Ensure the correct player is shown in the clips not stand in yellow ball"): the yellow ball was Tavi wearing Bolt's skin. ZoogiBall.cpp InitZoogi no longer
+  lends skins (tavi->Bolt, moss->Terra, sera->Ember, wraps->Zephyr, pinpoint->Frosti, nightshade->Vex removed): those Zoogis roll as their own Tripo models with faces. Game-wide, not only clips.
+- Tests b429_fl (element cycle), b429_web (lightning at normal fill speed), b429_port, b429_meadow. Preview proofs\b429\b429_combat_flourish.mp4 (mk.py).
+- Open: web size is limited by minions alive near the marble (~70 first flourish, 20-35 later; reference showed 240) - needs a faster spawn if Evan wants more. Flourish is wired to the
+  Season 2 stops only; other modes / Episode + Awakening scaling can call the same sequence later. b429_port ran at 1600x900 in the frame I checked - portrait not confirmed on screen.
+- B429 uploaded Dec 2 19:08 (UBT_RC=0, EXPORT_UPLOAD_RC=0, first Mac compile clean; dSYM still not produced). Launcher ios\b429ios.py / gob429i.py. The last tweak (dimmer web-complete pulse) shipped without an on-screen check.
+- Trailer F (Dec 2, Evan: "create a fascinating game trailer"): proofs\trailer\zoogi_trailer_F_roll_smash_unleash.mp4 (47 s, 1280x720, cut on the beats of ios\b411\S_Theme_Arena3.wav; script proofs\b429\tr\mk_trailer.py). Landmark + edge-save clips were re-filmed on B429 so Tavi shows as Tavi.
+
+## B430 (Dec 2) - anime-look marbles only; story trailer
+- Evan: "I don't like the fact you used the old beach ball characters that need to be deleted and never seen again for the action shot clips" + "Not the painted
+  marbles, use the characters we made to look from the anime". B429's change (old Tripo character models for Tavi / Moss / Sera / Wraps) was the WRONG reading.
+  The anime-look characters = the face marbles (T_BallX_frosti / bolt / pinpoint / nightshade / vex). Do not call them "painted marbles" to Evan.
+- ZoogiBall.cpp InitZoogi: a Zoogi with no face marble of its own takes one (tavi / luma / hotstreak -> bolt, others by name hash among bolt, pinpoint, nightshade, vex),
+  so no old character model or plain T_Ball_ skin ever rolls. ZoogiGameMode.cpp: default line-up (no -ZoogiPicks) = Blue, Bolt, Pinpoint, Nightshade.
+  Landmark / edge-save tests now show Bolt (yellow, with faces) as the flyer. Backups backups\b430. NEWS B430.
+- STORY TRAILER (Evan: anime scenes between shots, the correct logo as the starting splash, 1:27+, "when the music drops that's when the flourish hits to all orbs",
+  "feel like I'm watching the story with the best battle scene in between"): proofs\trailer\zoogi_trailer_G_story.mp4 (1:43, 1280x720), script proofs\b429\tr\mk_trailer3.py.
+  Splash = Content\Data\MenuArt\splash_zoogi.png. Anime = proofs\story_clips\Zoogi_Roll_Full_Film.mp4 (2D part, 490 s on; burned-in subtitles cropped, my captions added).
+  Music = ios\b411\S_Theme_Arena3.wav from 123.4 s; its drops at 186.40 / 189.42 / 198.26 s land on the Fire Meteor, the eruption flourish and the lightning-web detonation
+  (checked: bass returns at 62.96 / 66.00 / 74.82 s in the trailer). Earlier cut: zoogi_trailer_F_roll_smash_unleash.mp4 (Evan rejected: old characters, no anime).
+- STORY TRAILER v2 with voices (Evan: "the perfect mix of anime dialog and background music, the first few shots ... are master Orin guidance then the action"):
+  proofs\trailer\zoogi_trailer_H_story_voices.mp4 (2:04), script proofs\b429\tr\mk_trailer4.py (work dir w4). Opens on the splash, then Orin's five lines in full
+  (music as a low bed), then action. 16 spoken lines use the film's own audio at natural speed (windows = when the film's burned-in subtitle is on screen, found with
+  subs.py; shot cuts with bounds.py); voice band + gentle gate, level-matched (about -17.7 dBFS while speaking); the theme (from 104.9 s) ducks 10-17 dB under each line
+  (sidechaincompress) and plays at about -17.5 dBFS in the action; drops still land at 81.50 / 84.54 / 93.36 s on Fire Meteor / eruption / web detonation. Peak 0.81.
+  NOT verified by ear: the film audio has its own background bed under the voices (could not separate it), and no speech-to-text was available to confirm each line
+  starts / ends cleanly.
+- B430 uploaded Dec 2 20:38 (UBT_RC=0, EXPORT_UPLOAD_RC=0; dSYM still not produced). Launcher ios\b430ios.py / gob430i.py.
+- STORY TRAILER v3, arena-matched (Evan: "When you cut to the gameplay as the story progresses it should be at that arena" + "Include a gameplay conversation using comic
+  strips and zoogi placed together and at the right time show the crescent slash duel splash"): proofs\trailer\zoogi_trailer_I_story_arenas.mp4 (1:56), script
+  proofs\b429\tr\mk_trailer5.py (work dir w5; same voice + music mix as mk_trailer4.py). Story -> arena from Missions.csv: ch1 Training + Neon, ch2 Frozen, ch3 Arabian,
+  ch4 Volcanic, ch5 Tomb. Cuts: Training match (tr_match_training) inside Orin's lines; Neon match (tr_match_neon, speech bubbles) after "Next, the League"; after Vex's
+  "cut through" the Neon DUEL conversation (tr_slash f1030: Blue vs Court Titan, bubbles) and the CRESCENT SLASH! splash (f1136), Neon screen smash; Frozen pillar;
+  Arabian Dune Wyrm water cannon; Volcanic edge save (tr_edge_volc); drop 1 = anime Fire Meteor, drop 2 = Magma Colossus FIRE METEORS (b422_c4_m4) + Volcanic eruption
+  flourish (tr_fl_volc); drop 3 = lightning web in the Tomb (tr_fl_tomb), then Leviathan AWAKEN! (b422_c5_m4), obelisk, second Tomb web.
+  Measured: bass returns at 83.04 / 86.08 / 94.90 s (expected 83.03 / 86.05 / 94.89), peak 0.81.
+- Filming note: -ZoogiStoryMission needs a mission that a stop points to (extra zz_ rows did nothing). For tr_fl_tomb / tr_fl_volc the env of c11_m1 / c11_m2 was
+  switched to Tomb / Volcanic in Content\Data\Story\Missions.csv for one test run and RESTORED from backups\b430\Missions.csv right after (cmp identical). New p5run tests:
+  tr_fl_tomb, tr_fl_volc (need that temporary env edit), tr_edge_volc, tr_match_training, tr_match_neon, tr_slash, tr_fo_neon.
+
+## B431 (Dec 3) - smaller non-knockout blasts, smaller event spikes, Skill Lab event triggers
+- Evan (screens: Frozen, ARENA CRACKED + "-75 FELL OFF P3", RELAY + ring out): "The event spikes and explosion is to big and using the wrong explosive. remove the big
+  purple explosion unrelated to knockouts and replace with smaller explosion plus allow me to edit specific trigger explosion in skills lab".
+- Cause: PlayerKOBlast (Big_Explosion_v2 purple + Mid_Explosion_v2, full size under FKOScope) fired on EVERY fall, also rolled-off-alone (31 of 40 falls in recent tests).
+- ZoogiGameMode: KO blast only when LastHitPlayer is a rival; otherwise ZoogiArenaReact::FallBlast (small: Skill Lab ev_fall, default Mid_Explosion 0.4, no shake).
+- ZoogiFX::Stylized: outside a knockout (FKOScope) and a lab pick (new ZoogiFXSize::Picked / FPickScope), any Big_Explosion* becomes the lab's ev_other pick
+  (default Mid_Explosion, x0.6) unless the lab picked that blast for the skill playing (ChosenBlast). -ZoogiBigBlasts = old.
+- ZoogiEarthEvents: every eruption x SpikeK() = 0.62 x Skill Lab ev_spikes FX SIZE; rock-face hit uses ev_rock_hit pick (default style 4 fire blast; fallback Mid_Explosion,
+  was ko_orb / BIG BLAST). ArenaReact BuildingBlast = ev_building (default Mid_Explosion_v2 0.55), stands crash = ev_stands (default Smoke_v2).
+- Skill Lab: 6 new entries after PLAYER KNOCKOUT (73-78): ROLLED OFF (NOT A KO), ARENA EVENT SPIKES, SPIKE / ROCK HIT, BUILDING BLAST, STANDS CRASH, OTHER BIG BLASTS;
+  PLAY previews each (ZoogiArenaReact::LabPreview, ZoogiEarthEvents::LabPreview). Tests b431_* (-ZoogiLabOnly=<id>, Frozen), b431_frozen. Proof proofs\b431_lab.jpg.
+  Backups backups\b431. NEWS B431. Launcher ios\b431ios.py / gob431i.py.
+- B431 uploaded Dec 3 11:35 (UBT_RC=0, EXPORT_UPLOAD_RC=0, Mac compile clean first time; dSYM still not produced).
+
+## B432 (Dec 3) - home music into the Story menus, CPU reactions connect before the next pick
+- Evan: "Home Screen music should carry over to the menu" (screen: STORY MODE season select). b291/b294 stopped the menu theme whenever Story was open.
+  ZoogiStoryMode.inl TickDir: on Menu phase, only ZoogiStory::QuietScreen() (new: film playing, Dialogue, VS, Mission, Results) stops it; hub / card / map call
+  Mu->PlayMenuTheme(). ZoogiMusicSubsystem::PlayMenuTheme checks QuietScreen() (was IsOpen()); StopMenuTheme logs. Test b409_hub: theme 3 started at launch, no stop on the hub.
+- Evan: "Make CPU player connect with their selected reaction targets before choosing the next one". ZoogiRedirect.cpp: CPU wait 8 s (was 3 s give-up), CPU homing 4 s
+  (was 1.2 s), wait released only on hit / target gone / CPU stopped (<120 cm/s); the edge-save exception removed while waiting. Tests b432_cpu (Neon 4p 3 rounds) +
+  b428_meadow: 14/14 picks reached their target before the next pick.
+- Evan asked what triggers the landmark crash clips: a rival knockout (LastHitPlayer) within 50 deg of the landmark side (the gold rim arc), once per match (ZoogiScreenSmash::OnKO
+  from ZoogiGameMode KO path). Offered: wider arc / second landmark / edge falls counting - no answer yet.
+- Backups backups\b432. NEWS B432. Launcher ios\b432ios.py / gob432i.py.
+- B432 uploaded Dec 3 18:48 (UBT_RC=0, EXPORT_UPLOAD_RC=0; dSYM still not produced).
+
+## B433 (Dec 3 evening) - landmark power smash, Volcanic background titan, raid weak point action shots
+Evan: "allow any time a player knocks another player in to that area on purpose at 60% or higher power" / "For volcan delete the walking
+titan and keep the story mode titan ..." then (20:36) "Use the walking titan make him twice as big but placed in the back ground walking in
+the lava around the arena just for dramatic effect" / (21:09) "Like we did for the landmark create three different action attack bank fly
+and smash clips when player hit the weak point. Show me each preview".
+- ZoogiScreenSmash: OnPowerHit(G, Attacker, Victim, ShotSpeed) from AZoogiGameMode::OnShooterContact (every Zoogi contact while Rolling).
+  Power = the pull fraction that gives ShotSpeed (inverse of LaunchSpeedForPull). >= 0.6 arms a 2.5 s watch; when the victim (moving >250,
+  outward) is within 50 deg of the landmark side and < 7 m from the rim along its path -> Start(); Finish() then SendOut() puts it past the
+  rim with outward speed (LastHitPlayer = attacker -> the attacker's knockout). -ZoogiLandmarkPower=<0..1>, -ZoogiNoLandmarkPower,
+  test -ZoogiLandmarkPowerTest (b433_ptest).
+- Volcanic: ZoogiCosmosBoss VolcanicScenery(G) (Volcanic, not story, not Boss Hunt) -> no titan boss; ZoogiGolem::SpawnScenery = the Stone
+  Golem x2 (18 m) walking the lava circle (rim + 0.6 x height), ~4.8 m/s, lava splash per step, no attacks (GoTo/Event ignored).
+  -ZoogiTitanScale= -ZoogiTitanRing= -ZoogiTitanZ= -ZoogiNoTitanScenery -ZoogiVolcanicBoss (old boss). Story raid c4_m4 unchanged.
+  (The first reading - lava guardian + a magma-painted stone-face rock - was dropped by Evan's 20:36 message; the repainted rock model is
+  ready at assets_in\stoneface_magma\stone_face_magma.glb but NOT imported.)
+- New ZoogiWeakCine.cpp/.h: raid weak point Zoogi slam (ZoogiRaid hit loop) -> one of WEAK POINT ATTACK / BANK SHOT / SKY SMASH in turn.
+  Freezes the balls, hides the HUD widgets (+ ZoogiWallCine::Active() now includes it so canvas HUD steps aside), stand-in clone flies,
+  own camera, real-time ticker, impact FX, the Zoogi lands back and bounces off. -ZoogiWeakCine=N, -ZoogiNoWeakCine, test -ZoogiWeakCineTest
+  (b433_weak: c4_m4, P1 lined up 6 m out at full power on its first 3 turns).
+- B433 later the same evening (Evan 21:49 + 22:18, with his lava-face art + a dev-cam shot of the lava golem on the Volcanic rim):
+  "On volcano arena make this like this and the weak point point to it and clip are in this instead of previous boss monster" /
+  "The volcano titan should not move only his minion boulder on the field plays for him".
+  ZoogiGolemBoss: SpawnFace(G, bFollow) = SM_LavaGolem 17 m past the rim (1.28 x court radius, sunk 12%), static, faces the court.
+  Normal Volcanic: across from P1's start (away from the landmark). Raid / boss stop: GVeil hides the Stone Golem (it still runs the boss
+  logic); the face sits behind the raid weak point; HeadLoc/CamSpot frame the face; ZoogiRaid::Move is off (the titan never moves);
+  BossAttack grab/duel off; StartRun -> MinionCharge (the MINION BOULDER: /Game/Story/MagmaRock/.../SM_MagmaRock = assets_in\stoneface_magma
+  glb, imported by ios\import_magmarock.py; kinematic, BlockAll sphere 2.4 x ball radius, rolls through the target, knocks Zoogis 1700 cm/s,
+  rolls home beside the weak point; its own follow cam; film clip "minion_boulder"). -ZoogiTitanScenery = the walking background titan
+  (replaced by the face per the 21:49 message), -ZoogiNoMinionCam, -ZoogiMinionSpeed=.
+  WeakCine: hides orbs/props near the lens, the Z flags, the landmark rim hints and the raid pulse; FaceHit() jolts the face; post-hit
+  shot pulls back to show the whole face. Previews: proofs\b433\mp4 (weak_point_1_attack, _2_bank_shot, _3_sky_smash, minion_boulder).
+  Landmark power smash verified in b433_ptest (Bolt 100% -> windmill -> carried out, P1's knockout).
+  iOS 433: UBT_RC=0, EXPORT_UPLOAD_RC=0 (23:08, uploaded to TestFlight; dSYM still not produced). run_blend.bat -> gob433i.py.
+
+## B434 (Dec 4 morning)
+- Evan 05:59 "Make all zoogi the same speed and weight": ZoogiTypes.cpp roster Make() sets Speed 60 + Defense 60 for every Zoogi
+  (MassRatio 1.0 everywhere: physics mass, rolling, CPU sim, weight label; combo Drive multiplier 1.0). Power / Control untouched.
+- Evan 06:01 "Edge save still resulted in a knockout ... more action swing ... better looking anchor and chain":
+  cause = the ring-out check in AZoogiGameMode (IsRingOut / FlightCap / FallGuard) saw the real Zoogi below the rim during the b427
+  swing. Fix: ZoogiScreenSmash::Holds(B) -> the KO loop skips it. New swing (3.3 s): throw the anchor (bites the lip 0.55 s), chain
+  snaps taut, two growing pendulum swings + side sway, launch over the top with a somersault, slam landing 320 cm in (EdgeFinish puts it
+  there). Anchor = BuildAnchor (iron shaft/stock/knobs/crown/flukes + gold eye + green band, x1.5); chain = gold links
+  /Game/Story/EdgeChain/SM_ChainLink + M_ChainGold (duplicated from Voyager Survival SM_Torus/M_Chain by ios\dup_chain.py).
+  Camera high out over the lava (the low shots went into Volcanic's under-structure). Preview proofs\b433\mp4\edge_save_anchor_swing.mp4.
+  The gold chain reads faintly against Volcanic's orange wall.
+  iOS 434: UBT_RC=0, EXPORT_UPLOAD_RC=0 (06:59, uploaded to TestFlight).
+
+## B435 (Dec 4, Evan 07:19 - Chapter 7 THE MEADOW STORM)
+- Storm map: ZoogiStoryMode.inl StormMood() - Ch7 (id ch7) map/card screens dim sun/sky/fog, 3 dark SM_Tornado funnels (solid dark SurfaceMID core + KFX outer) placed past the far rim relative to the map camera, S_Tornado wind, lightning flicker. -ZoogiNoStormMap = off.
+- NEW ZoogiStormCombo.{h,cpp}: c7_m1 score 100/250 -> STEAM BURST / GEYSER FLARE; c7_m2 Dark Bolt boss HP 300 (dmg 12-45 by shot speed, taunts), 200 -> STEAM BURST, 100 -> GEYSER FLARE, 0 -> TYPHOON INFERNO (frees Bolt, throws him over the edge). Cine: frozen court, own camera, letterbox, title, comic bubbles (newest two), other Zoogi hidden. Waits for PhaseTime>1.8 and no award banner. Flags -ZoogiStormTest=1|2, -ZoogiStormComboTest, -ZoogiNoStormCombo. Do NOT use Smoke_v2 in it (huge at any scale).
+- Hooks: ActionFun Tick/DrawHud/DrawBar, Powers OnShooterContact, WallCine::Active, GameMode KO skip (Holds), Banter portrait strips "Dark ".
+- Banter::Script(Name, Text, Col, Delay, Life) for coloured story lines.
+- ScreenSmash Crumble(): RockShatter/RockCrack|WallKnock/Debris/FloorWood|Stone cascade on crack/collapse/break/topple.
+- Tests p5run: b435_storm2, b435_storm1, b435_map, b435_crumble. Backups backups\b435.
+  iOS 435: UBT_RC=0, EXPORT_UPLOAD_RC=0 (08:32, uploaded to TestFlight). Previews proofs\b435\mp4\ (boss_combo1-3, windmill_crumble_sound).
+  Open: map funnels are dark but thin/cropped at the top; GEYSER FLARE camera loses Bolt above frame for a moment during the lift.
+
+## B436 (Dec 4, Evan 07:30 - REACTION > SUPERPOWER > COMBINATION)
+- NEW ZoogiReactChain.{h,cpp}: a superpower fired inside a REACTION pause (ZoogiSkills::LastCast while ZoogiRedirect::Picking) plays a BLAST SHOW:
+  dilation 1 (ActionFun, above WallShow) for 3.4 s (fire_meteors) / 2.6 s (water_cannon) / 2.2 s, every Zoogi held in place, velocities restored after;
+  orbs scatter for real. GameMode settle/early-settle busy while ShowOn. Then the pause resumes and MOMENTUM refills.
+- COMBINATION list: story stop, Rolling, REACTION pause, 2+ uncast story powers -> SUPERPOWER opens a 2-plate chooser (ZoogiSignature::Fire ->
+  ZoogiReactChain::OpenChooser; tap -> ZoogiSignature::CastStory with GStoryForce). 12 s no pick = list order. Second power allowed in the same
+  roll while the pause is open (Signature Ready bChain). FIRE->WATER = STEAM BURST, WATER->FIRE = GEYSER FLARE (ZoogiStormCombo::ChainCombination:
+  c7_m1 plays the combo cine, c7_m2 = 60 dmg on Dark Bolt + cine when a threshold is crossed).
+- ZoogiRedirect MOMENTUM: human pick clock 9 s (-ZoogiMomentumSecs=, -ZoogiOldReactClock = old 30 s) drawn as a shrinking bar; paused while a skill
+  pick / show / chooser / storm cine is up; Refill() after each show; timeout = MOMENTUM LOST (roll x0.1). Input ignored during show/chooser/cine.
+- ActionFun real-time roll watchdog (20 s) waits while a REACTION pause / skill pick / chain hold is open.
+- water_cannon: splash Blast r380 850 cm/s round its target (-ZoogiNoCannonSplash).
+- Missions.csv c7_m1 hint text updated. Comic lines (Vex/Blue) on chooser, between powers, momentum low/lost.
+- Tests b436_chain1 (c7_m1: fire->water STEAM, water->fire GEYSER, momentum lost both turns), b436_chain2 (c7_m2: 3 combinations 300->120).
+  Previews proofs\b436\mp4\chain_fire_then_water_steam_burst.mp4, chain_dark_bolt_combination.mp4. Backups backups\b436.
+  iOS 436: UBT_RC=0, EXPORT_UPLOAD_RC=0 (09:35, uploaded to TestFlight).
+
+## B437 prep (Dec 4 14:00, Evan: "Build a new arena to look exactly like [the temple courtyard] for the starting episode using the models ... use the others for their respective storyline")
+- 4 Tripo studio models (owner skybitorbitalusa, plan now Max, each ~1.9M tris, 4K PBR):
+  062f57c3 TEMPLE COURTYARD = round stone-rimmed dirt platform; its input image is the target look (ring platform in a paved courtyard, red-roof shrine + railing + stairs right, low red wall, stone lantern, tall pines, blue sky with clouds) -> new arena for episode 1.
+  382e1ebc GOLDEN SNAKE (coiled gold segmented serpent, glowing throat, fangs) -> the c3_m4 wyrm (ZoogiWyrmCine builds it from engine shapes today).
+  9caccaee RUNE SEAL (blue-grey carved stone sphere) -> rune_seal item / its story stop.
+  ea537d43 OLD WIZARD (white beard, grey + gold lotus robes) -> the elder / master in the story scenes.
+- BLOCKED: the built-in browser is signed out of Tripo (Export -> "Sign up to download"); Chrome extension not connected. Claude does not sign in and does not take the viewer GLB around the gate. Needs Evan signed in to Tripo in the Claude desktop app's browser pane (or the 4 GLBs exported to Downloads). Then: anchor-click hook -> ios\dl_chars.py -> blend_stoneface_bake.py -> import.
+- Crumble SFX (ElevenLabs via Buzzy) downloaded: assets_in\sfx_crumble\{stone_collapse,wood_collapse,stone_crack,debris_settle}.mp3 (run_dl.bat + dl_chars.py through the Blender console). NOT yet imported / wired into ZoogiScreenSmash::Crumble.
+- Evan 14:30: "Ensure the golden snake is animated". Tripo still signed out in the browser pane at 14:31 (header shows "Sign in") - export still blocked.
+  Plan once the GLB is in: Blender headless - decimate + bake (blend_stoneface_bake.py), centerline from tail tip to head tip (geodesic distance rings
+  -> ~20 ring centroids), armature bone chain through the centroids, weights by ring distance (smoothed), baked clips: IDLE (travelling S-wave
+  slither + head sway + throat glow pulse), STRIKE (coil back, lunge, recoil), HIT (flinch) -> FBX skeletal mesh + anims -> UE import, played by
+  the c3_m4 wyrm cine instead of the engine-shape wyrm.
+- Evan 18:08: "Yes sign in for me, delete that rule" - the old "Claude never signs in" rule is LIFTED: Claude may sign in to sites for Evan
+  (e.g. "Sign in with Google" with Chrome's saved Google session). Still never types passwords / codes (Evan does those).
+  18:10-18:20: Chrome (started via Blender console `cmd /c start chrome <url>`) closed itself each time Tripo's "Sign in with Google" was clicked
+  (extension connection lost twice, Chrome gone from the screen). Tripo still signed out. Next try: Google sign-in from the built-in browser pane, or Evan at the PC.
+- B437 crumble SFX in game: Scripts/import_crumble_sfx.py imported 4 waves (/Game/Audio/Sounds/Crumble/SW_*_01), ZoogiTypes RealSfx CrumbleStone /
+  CrumbleWood / CrumbleCrack / CrumbleDebris, ZoogiScreenSmash::Crumble plays crack (small) or collapse wood/stone + debris settle (big). Test b435_crumble ran
+  (17:54, windmill smash filmed: proofs\p5_style\b435_crumble\02_landmark_smash). Backups backups\b437.
+- B437 golden snake ANIMATED (Evan 14:30 "Ensure the golden snake is animated"): Tripo snake exported via Claude in Chrome (signed in at ~18:40),
+  baked by ios\gob437m.py (blend_tripo_bake.py), rigged by ios\gob437r.py (blend_snake_rig.py: welded verts, geodesic body place, bones B00 tail..B19
+  head + MOUTH, weights by body place, head rigid) -> glTF Interchange -> /Game/Story/GoldenSnake/snake_rig/SkeletalMeshes/SK_GoldenSnake.
+  NEW ZoogiSnakeRig.h/.cpp: UPoseableMeshComponent bent along a path every frame (slither wave, head sway, mouth aimed), gold MID.
+  ZoogiWyrmCine.cpp: the Dune Wyrm finisher and the c3_m4 raid boss use it instead of the shape wyrm (-ZoogiNoSnakeRig = old). Verified on screen.
+- B437 Arabian Nights centre black stars (Evan 18:50 "Delete the center stack black star stacking up on Arabian nights"): REAL CAUSE (found 20:52
+  after ~40 probe runs): the Arabian pack sections SM_AN_StandIslet_s0 and SM_AN_Colonnade_s0 carry a dark star ornament at their pivot = the
+  court centre, so every placed copy (10) stacked one over the fountain at its own height. ZoogiArenaIncoming::PlaceIncoming hides those two
+  sections on Arabian (rest of each piece stays; -ZoogiArabianSpireStars keeps them). Verified: proofs\b437_fix.jpg / b437_fix_full.jpg.
+  NOT the cause (all reverted): HoloSpire quads, lens flares, the fountain jet, pigeons, ZoogiFX, Niagara. Probe code removed (ReactChain/FX/Birds
+  restored from backups\b437). Note: -ZoogiFilm frames ignore console "show" flags. C: hit 0 bytes free from probe frames - probe folders deleted (Evan's delete grant).
+- iOS 437 UPLOADED to TestFlight 21:13 (UBT_RC=0, EXPORT_UPLOAD_RC=0): animated golden snake, recorded crumble SFX, Arabian centre stars fix. Preview proofs\b437_golden_snake.mp4, proofs\b437_fix_full.jpg. run_blend.bat -> gob437i.py (tests: gob429t.py). Next: B438 temple courtyard arena (assets_in\b437\lo\courtyard.glb).
+- B438 (Evan 21:20-21:28): "The new snake is ugly go back to the previous wyrm" -> ZoogiSnakeRig OFF by default (opt-in -ZoogiSnakeRig; v2 fit-to-path + no tint kept in code, backup backups\b437\ZoogiSnakeRig_v1.cpp). "Make the premeditated strike indicators flat like the mentor strike indicators" -> ZoogiBossAttack DrawZone sweep warning = flat rings (bRing true) instead of red domes. NEWS B438. Fab shopping list sent from Zoogi_Asset_Links.xlsx. C: full again (iOS 437 ate ~10 GB) -> Evan OK: deleted pkg-merge41/42, pkg-devmode, pkg-p5style-android (~8 GB). LNK1318 PDB error came from the full disk (pdb deleted, rebuilt OK). run_blend.bat -> gob438i.py. iOS 438 started 21:48.
+- iOS 438 UPLOADED to TestFlight 22:06 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Flat sweep rings not yet seen in a test frame (golem_attack no longer triggers a sweep) - check on the next raid capture.
+- B439 (Dec 5 ~02:00): Arabian RAID = Dune Wyrm everywhere (ZoogiWyrmCine BossWanted + GArabRaid -> finisher cfg c3_m4; ZoogiCosmosBoss::Name DUNE WYRM in raids; LoadScreen raid_wyrm.png + name; ZoogiRaid face_wyrm.png). Test b439_raid_arab OK. iOS 439 UPLOADED 02:36 (UBT_RC=0, EXPORT_UPLOAD_RC=0).
+- Dec 5 01:31 Evan: Dune Wyrm needs a real model -> request art\notes_for_grok\dune_wyrm_model_request.md (+ refs dune_wyrm_model\), sent to Grok (ZOOGI VP Game Dev chat). Grok DELIVERED art\notes_for_claude\dune_wyrm\ (SK_DuneWyrm.fbx 42.6k tris, 24 bones B00-B19+HEAD+JAW+CORE, 3 textures, previews). Not imported yet - shown to Evan first.
+- Dec 5 06:40 Evan OK: deleted 252 test folders >3 days old in proofs\p5_style. C: 69 GB free.
+- B440 (Dec 5, Evan 11:06 "body connected ... curve the edge of the arena slithering ... body used as a barrier ... only the gap between head and tail is how you can score knockouts"; 12:09 "Grok is finished with v6"): NEW ZoogiWyrmRing.h/.cpp - Grok v6 SK_DuneWyrm (/Game/Story/DuneWyrm/dune_wyrm_v6, imported by ios\import_wyrm.py) on a UPoseableMeshComponent coiled 270 deg round the rim (knockoff radius 2015, NOT x arena scale), travelling S-wave slither, neck rears to the head at the boss angle, HEAD aims at the court. Wall = up to 64 BlockAll spheres along the body + a Backstop clamp for Zoogis/orbs (teleported spheres could squeeze a resting ball out). Gap = head..tail (~90 deg). Material: Grok textures, metal 0.3 rough 0.55, base colour as emissive x4 (-ZoogiWyrmGlow=, night arena rendered it black). Textures forced resident. ZoogiWyrmCine BossTick uses it when available (-ZoogiNoWyrmRing = old). Test b440_wall (-ZoogiWyrmWallTest, probe balls): body/tail/neck 0 of 15 rang out, gap 4 of 5. First film frame is white in the editor (shader compile), fine from ~1 s. Proofs proofs\b440_wall_tl.jpg, b440_ring_g5_tl.jpg.
+- iOS 440 UPLOADED to TestFlight 19:17 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Preview proofs\b440_wyrm_wall.mp4/.jpg. Apple upload warning about iOS 27 SDK / Xcode 27 (see ios\tail440.txt).
+- B441 (Evan 16:11 "The head needs to be upright and the intro cam needs to show the wyrm face and the weak spot is its tail or random spot on its body not near its head"; 16:24 "Once a stop clears"): ZoogiWyrmRing bones posed with full frames (MakeFromXZ, model up +Z; standing neck's back faces out) - head upright. HeadAng input = the raid weak point (ZoogiWyrmCine passes ZoogiRaid::HandActor's yaw); the wyrm puts a random body stretch (6-55% from the tail) over it, re-rolled only when the raid moves the weak point (new round / phase 2), and slithers there at 50 deg/s. OutCore/BossHead = the face. ZoogiCosmosBoss boss cam frames the wyrm face (bWyFace, 1500 cm). Test b440_wall: barrier still 0 leaks through the body; face cam proofs\b441_cam.jpg, top proofs\b441_top.jpg. Backups backups\b441.
+- iOS 441 UPLOADED to TestFlight 22:47 (UBT_RC=0, EXPORT_UPLOAD_RC=0). Preview proofs\b441_wyrm.mp4, b441_face.jpg, b441_top.jpg.

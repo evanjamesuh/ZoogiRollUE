@@ -15,6 +15,8 @@
 
 class UTexture2D;
 class UWorld;
+class FSlateWindowElementList;
+struct FGeometry;
 
 namespace ZoogiP5
 {
@@ -27,6 +29,19 @@ namespace ZoogiP5
 	/** Full-screen angled-shard wipe over the game viewport; OnCovered runs once the screen is fully covered (about 0.28 s in). */
 	ZOOGIROLL_API void PlayWipe(UWorld* World, TFunction<void()> OnCovered, const FLinearColor& Tint, const FString& Shout = TEXT("LET'S ROLL!"));
 	ZOOGIROLL_API bool WipeBusy();
+	/** b351 (Evan: "animate the background like the mode selection"): the mode-select background (rotating rays, drifting halftone, wordmarks, sliding stripes) */
+	ZOOGIROLL_API void PaintMenuBg(FSlateWindowElementList& Out, const FGeometry& G, int32 L, float DW, float DH, float T, bool bPortrait, const FVector2D& RayC);
+	/** b351: a big tilted P5 feature card (the HOME SEASON 1 STORY card). Art is cropped to its top ArtV of height. */
+	/** b352 (Evan's home mockup): a slanted plate (top edge shifted right by Skew), a 5-point star, a zigzag lightning bolt */
+	ZOOGIROLL_API void PaintSlant(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& TL, const FVector2D& Sz, float Skew, const FLinearColor& Col);
+	ZOOGIROLL_API void PaintTri(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& Col);
+	/** b354: a texture mapped onto a 4-corner quad (A top-left, B top-right, C bottom-right, D bottom-left) with a UV rect */
+	ZOOGIROLL_API void PaintTexQuad(FSlateWindowElementList& Out, const FGeometry& G, int32 L, UTexture2D* T, const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, const FVector2D& Uv0, const FVector2D& Uv1, const FLinearColor& Col);
+	/** b354: centred rotated text */
+	ZOOGIROLL_API void PaintText(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FString& S, const FSlateFontInfo& F, const FVector2D& Ctr, float AngDeg, const FLinearColor& Col);
+	ZOOGIROLL_API void PaintStar(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& Ctr, float R, const FLinearColor& Col);
+	ZOOGIROLL_API void PaintBolt(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& From, const FVector2D& To, float W, const FLinearColor& Col);
+	ZOOGIROLL_API void PaintFeatureCard(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& Ctr, const FVector2D& Sz, float T, UTexture2D* Art, float ArtV, const FString& Kicker, const FString& Title, const FString& Sub);
 
 	/** Oct 30 (brief step 2): P5-style character cut-in for a critical - a slanted panel slams in over the scene with a close-up of
 	 *  the Zoogi's eyes on its element colour, the name tag and ransom impact text, then snaps away (~1.1 s; repeats 0.6 s). */

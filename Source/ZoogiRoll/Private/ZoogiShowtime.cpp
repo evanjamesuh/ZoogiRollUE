@@ -16,6 +16,7 @@
 #include "ZoogiAnimeSubsystem.h"
 #include "ZoogiSkills.h"
 #include "ZoogiArena.h"
+#include "Kismet/GameplayStatics.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -333,7 +334,36 @@ void ZoogiShowtime::Begin(AZoogiGameMode* G, AZoogiBall* B)
 	UE_LOG(LogZoogi, Log, TEXT("SHOWTIME P%d: rumble 2 s, rune seals, lights dim (%d), energy buff, then the target pick"), B->PlayerIndex + 1, GLights.Num());
 }
 
-bool ZoogiShowtime::Picking() { return GStage == EStage::Pick; }
+namespace
+{	// b355 (Evan: "Awaken I want to select landing point like we had originally"): SUPERPOWER on an armed Awaken slows the world and
+	// waits for a tap on the court; the meteor lands there and the Awaken goes off there. -ZoogiAwakenOnZoogi = the b266 drop on the Zoogi.
+	bool GLandPick = false, GLandTick = false; double GLandT0 = 0.0, GLandFx = 0.0;
+	TWeakObjectPtr<AZoogiGameMode> GLandG; TWeakObjectPtr<AZoogiBall> GLandB;
+}
+static void ShowtimeFireAt(AZoogiGameMode* G, AZoogiBall* B, const FVector& LandP);
+static void ShowtimeLandAt(const FVector& P, const TCHAR* Why)
+{
+	AZoogiGameMode* G = GLandG.Get(); AZoogiBall* B = GLandB.Get();
+	GLandPick = false;
+	if (G && G->GetWorld()) UGameplayStatics::SetGlobalTimeDilation(G->GetWorld(), 1.f);
+	if (!G || !B) return;
+	UE_LOG(LogZoogi, Log, TEXT("SHOWTIME P%d: Awaken landing picked (%s) at (%.0f, %.0f)"), B->PlayerIndex + 1, Why, P.X, P.Y);
+	ShowtimeFireAt(G, B, P);
+	if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiShowtimeTest")))
+	{	// proof frames (real time)
+		const double T0 = Now(); TWeakObjectPtr<AZoogiGameMode> Wg(G); int32* Step = new int32(0);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Wg, T0, Step](float) -> bool
+		{
+			AZoogiGameMode* Gt = Wg.Get(); if (!Gt) { delete Step; return false; }
+			const double Ts[4] = { 0.5, 1.1, 1.8, 3.0 }; const TCHAR* Nm[4] = { TEXT("awaken_land_a"), TEXT("awaken_land_b"), TEXT("awaken_land_c"), TEXT("awaken_land_d") };
+			if (*Step < 4 && Now() - T0 >= Ts[*Step]) { Gt->TakeShot(Nm[*Step]); ++(*Step); }
+			if (*Step >= 4) { delete Step; return false; }
+			return true;
+		}));
+	}
+}
+
+bool ZoogiShowtime::Picking() { return GStage == EStage::Pick || GLandPick; }
 
 bool ZoogiShowtime::Armed(const AZoogiGameMode* G, int32 Player)
 {
@@ -342,9 +372,48 @@ bool ZoogiShowtime::Armed(const AZoogiGameMode* G, int32 Player)
 
 bool ZoogiShowtime::FireArmed(AZoogiGameMode* G)
 {
+	if (GLandPick) return true; // b355: already choosing the landing - SUPERPOWER does nothing else (no Wolf Pack / power on top)
 	AZoogiBall* B = G ? G->GetActiveBall() : nullptr;
 	if (!B || !Armed(G, B->PlayerIndex) || GStage == EStage::Pick) return false;
 	GArmP = -1;
+	static const bool bOnZoogi = FParse::Param(FCommandLine::Get(), TEXT("ZoogiAwakenOnZoogi"));
+	if (B->bCPU || bOnZoogi) { ShowtimeFireAt(G, B, B->BallLocation() - FVector(0.f, 0.f, ZoogiConst::ZoogiRadius - 2.f)); return true; }
+	GLandPick = true; GLandT0 = Now(); GLandFx = 0.0; GLandG = G; GLandB = B;
+	UGameplayStatics::SetGlobalTimeDilation(G->GetWorld(), 0.06f);
+	if (UZoogiFunSys* F = UZoogiFunSys::Get(G)) F->PublicCallout(TEXT("AWAKEN!"), TEXT("TAP WHERE IT LANDS"), FLinearColor(1.f, 0.6f, 0.2f), 2.4f, 1.2f);
+	ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 0.9f, 0.8f);
+	UE_LOG(LogZoogi, Log, TEXT("SHOWTIME P%d: SUPERPOWER - pick where the Awaken lands"), B->PlayerIndex + 1);
+	if (!GLandTick)
+	{
+		GLandTick = true;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) -> bool
+		{
+			if (!GLandPick) return true;
+			AZoogiGameMode* Gl = GLandG.Get(); AZoogiBall* Bl = GLandB.Get();
+			if (!Gl || !Bl || Gl->Phase == EZoogiPhase::Menu || Gl->Phase == EZoogiPhase::GameOver) { GLandPick = false; if (Gl && Gl->GetWorld()) UGameplayStatics::SetGlobalTimeDilation(Gl->GetWorld(), 1.f); return true; }
+			const double Tl = Now() - GLandT0;
+			if (Tl - GLandFx > 0.5)
+			{	// the rivals glow as places to drop it
+				GLandFx = Tl;
+				for (AActor* Tt : Gl->PublicLiveTargets(Bl)) if (Cast<AZoogiBall>(Tt)) AZoogiFX::Spawn(Gl->GetWorld(), Tt->GetActorLocation(), FLinearColor(1.f, 0.6f, 0.2f), 140.f, 0.4f, true, 6.f, Tt);
+			}
+			static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiShowtimeTest"));
+			static int32 PickShotTurn = -1; if (bTest && Tl > 0.7 && PickShotTurn != Gl->TurnCounter) { PickShotTurn = Gl->TurnCounter; Gl->TakeShot(TEXT("awaken_pick")); }
+			if (Tl > (bTest ? 1.5 : 12.0))
+			{	// no tap: the nearest rival
+				AActor* Nr = nullptr; float Nd = 1e9f;
+				for (AActor* Tt : Gl->PublicLiveTargets(Bl)) if (Cast<AZoogiBall>(Tt)) { const float Dd = FVector::Dist2D(Tt->GetActorLocation(), Bl->BallLocation()); if (Dd < Nd) { Nd = Dd; Nr = Tt; } }
+				FVector P = Nr ? Nr->GetActorLocation() : Bl->BallLocation(); P.Z = Bl->BallLocation().Z - ZoogiConst::ZoogiRadius + 2.f;
+				ShowtimeLandAt(P, bTest ? TEXT("test - nearest rival") : TEXT("time up - nearest rival"));
+			}
+			return true;
+		}));
+	}
+	return true;
+}
+
+static void ShowtimeFireAt(AZoogiGameMode* G, AZoogiBall* B, const FVector& LandP)
+{
 	UWorld* W = G->GetWorld();
 	const FVector Ctr = G->Arena ? G->Arena->GetActorLocation() : FVector::ZeroVector;
 	const float KR = G->Arena ? G->Arena->GetKnockoffRadius() : 1800.f;
@@ -355,19 +424,20 @@ bool ZoogiShowtime::FireArmed(AZoogiGameMode* G)
 	const bool bRain = GArmKey == TEXT("MeteorStrike") || !Aw || !Aw->Skill || !*Aw->Skill;
 	const FName AwSkill = (!bRain && Aw) ? FName(Aw->Skill) : NAME_None;
 	TWeakObjectPtr<AZoogiGameMode> WG(G); TWeakObjectPtr<AZoogiBall> WB(B);
-	AZoogiAwakenFX::PlayCinematic(W, B, [WG, WB, bRain, AwSkill, Ctr, KR]()
+	AZoogiAwakenFX::SetNextLanding(LandP); // b355: the meteor drops on the picked spot
+	AZoogiAwakenFX::PlayCinematic(W, B, [WG, WB, bRain, AwSkill, Ctr, KR, LandP]()
 	{
 		AZoogiGameMode* Gx = WG.Get(); AZoogiBall* Bx = WB.Get();
 		if (!Gx || !Bx) return;
 		ZoogiSkills::SetAwakenStrength();
 		if (bRain)
 		{	// Hotstreak's METEOR STRIKE: the meteor rain over the arena, full strength
-			ZoogiSkills::MeteorRain(Gx, Ctr, KR * 0.75f, Bx->PlayerIndex, 10, 1.2f);
+			ZoogiSkills::MeteorRain(Gx, FVector(LandP.X, LandP.Y, Ctr.Z), KR * 0.45f, Bx->PlayerIndex, 10, 1.2f); // b355: around the landing point
 			UE_LOG(LogZoogi, Log, TEXT("SHOWTIME P%d: SUPERPOWER - Awaken METEOR RAIN (10 meteors, full strength)"), Bx->PlayerIndex + 1);
 		}
 		else
 		{
-			ZoogiSkills::AwakenCast(Gx, Bx, AwSkill);
+			ZoogiSkills::AwakenCastAt(Gx, Bx, AwSkill, LandP); // b355
 			UE_LOG(LogZoogi, Log, TEXT("SHOWTIME P%d: SUPERPOWER - Awaken %s"), Bx->PlayerIndex + 1, *AwSkill.ToString());
 		}
 		ZoogiHaptics::Rumble(1.5f, 0.9f, Gx->GetWorld(), TEXT("awaken_fire"));
@@ -403,11 +473,23 @@ bool ZoogiShowtime::FireArmed(AZoogiGameMode* G)
 		}));
 	}
 	if (GFireClips.Num() == 0) UE_LOG(LogZoogi, Log, TEXT("SHOWTIME: no Anime_Showtime_%s clip - effect only"), *GArmKey);
-	return true;
 }
 
 void ZoogiShowtime::Tap(AZoogiGameMode* G, APlayerController* PC, const FVector2D& Screen)
 {
+	if (GLandPick && G && PC)
+	{	// b355: the tap is where the Awaken lands (the court floor under the finger, kept inside the arena)
+		AZoogiBall* Bl = GLandB.Get(); if (!Bl) return;
+		FVector WL, WD;
+		if (!PC->DeprojectScreenPositionToWorld(Screen.X, Screen.Y, WL, WD) || WD.Z > -0.01f) return;
+		const float Fz = Bl->BallLocation().Z - ZoogiConst::ZoogiRadius + 2.f;
+		FVector P = WL + WD * ((Fz - WL.Z) / WD.Z);
+		const FVector C0 = G->Arena ? G->Arena->GetActorLocation() : FVector::ZeroVector; const float KR = G->Arena ? G->Arena->GetKnockoffRadius() : 1800.f;
+		FVector2D D(P.X - C0.X, P.Y - C0.Y); if (D.Size() > KR * 0.92f) { D = D.GetSafeNormal() * KR * 0.92f; P.X = C0.X + D.X; P.Y = C0.Y + D.Y; }
+		AZoogiFX::Spawn(G->GetWorld(), P + FVector(0.f, 0.f, 20.f), FLinearColor(1.f, 0.6f, 0.2f), 260.f, 0.5f, true, 12.f);
+		ShowtimeLandAt(P, TEXT("tap"));
+		return;
+	}
 	AZoogiBall* B = GBall.Get();
 	if (GStage != EStage::Pick || !G || !PC || !B) return;
 	AActor* Best = nullptr; float BestD = 1e9f;

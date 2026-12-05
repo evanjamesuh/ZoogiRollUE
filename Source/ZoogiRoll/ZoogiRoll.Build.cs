@@ -6,7 +6,7 @@ public class ZoogiRoll : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] {
-			"Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore", "Slate", "SlateCore", "UMG", "Niagara", "NiagaraCore", "MediaAssets", "ProceduralMeshComponent", "AudioMixer", "Json", "OnlineSubsystem", "ImageCore", "ApplicationCore", "WebBrowser", "WebBrowserWidget"
+			"Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore", "Slate", "SlateCore", "UMG", "Niagara", "NiagaraCore", "MediaAssets", "ProceduralMeshComponent", "CableComponent", "AudioMixer", "Json", "OnlineSubsystem", "ImageCore", "ApplicationCore", "WebBrowser", "WebBrowserWidget"
 		});
 		if (Target.bBuildEditor) PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "NiagaraEditor" });
 		// ZoogiHaptics vibrator feature probe needs AndroidJNI.h (Launch module) on Android Shipping/Dev cooks.

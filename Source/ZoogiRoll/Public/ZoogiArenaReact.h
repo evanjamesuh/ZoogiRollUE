@@ -30,6 +30,10 @@ namespace ZoogiArenaReact
 	ZOOGIROLL_API void PlayerKOBlast(UWorld* W, const FVector& At, const FLinearColor& Tint);
 	/** The orb knock-out burst (Skill Lab "ORB KNOCKOUT"). */
 	ZOOGIROLL_API void OrbOutBlast(UWorld* W, const FVector& At, bool bStar);
+	/** b431: a Zoogi rolled off on its own (not a knockout) - the small blast (Skill Lab "ROLLED OFF"). */
+	ZOOGIROLL_API void FallBlast(UWorld* W, const FVector& At);
+	/** b431: the Skill Lab plays an event trigger (ev_fall / ev_stands / ev_building / ev_other) at At. */
+	ZOOGIROLL_API void LabPreview(AZoogiGameMode* G, FName Id, const FVector& At);
 	/** Stands: true = this Zoogi is heading into / bouncing off the stands or being thrown back by the crowd (skip the ring-out). */
 	ZOOGIROLL_API bool StandsCheck(AZoogiGameMode* G, AZoogiBall* B, const FVector& L);
 	/** Cosmos rim: strip the rebounders (called after the arena's obstacles are placed). */

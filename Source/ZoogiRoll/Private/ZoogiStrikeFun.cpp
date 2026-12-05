@@ -9,6 +9,7 @@
 //  Forms: Vex / Hotstreak -> ember red, Tavi / Wolfgang -> white-gold fox A, Sera -> white-gold fox B, Blue / Luma -> ice crystal.
 //  -ZoogiNoStrike = off, -ZoogiStrikeTest = on every predicted hit (captures fun_strike_*), -ZoogiStrikeYaw=<deg> mesh yaw offset.
 #include "ZoogiActionFun.h"
+#include "ZoogiDrill.h" // b373
 #include "ZoogiPlayerController.h"
 #include "ZoogiHaptics.h"
 #include "ZoogiGameMode.h"
@@ -340,7 +341,7 @@ void UZoogiFunSys::MaybeStrike(AZoogiGameMode* G)
 	static const bool bOn = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoStrike"));
 	if (!bOn || Strike.bOn || bStrikeThisShot || G->Phase != EZoogiPhase::Rolling) return;
 	AZoogiBall* Sh = Shooter.Get();
-	if (!Sh || Sh->bOut || FormIndex(Sh) < 0 || ContactT >= 0.f) return;
+	if (!Sh || Sh->bOut || FormIndex(Sh) < 0 || ContactT >= 0.f || ZoogiDrill::IsBoulder(Sh)) return; // b373: the boulder never transforms
 	AActor* T = PredTarget.Get();
 	if (!T || PredT <= 0.05f || PredT > 0.42f) return;
 	const bool bAwake = Players.IsValidIndex(Sh->PlayerIndex) && Players[Sh->PlayerIndex].bAwake;
@@ -378,6 +379,7 @@ void UZoogiFunSys::SpawnFighter(int32 Side, AZoogiBall* B, int32 F)
 	Fi.Form = F;
 	UWorld* W = GetWorld();
 	if (!W || !B || F < 0) return;
+	if (ZoogiDrill::IsPost(B)) return; // b373: a training post stays a wooden post in the duel (no fighter form)
 	const ZoogiStrikeData::FForm& Fm = ZoogiStrikeData::Forms[F];
 	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("/Game/Zoogis/Ultimates/%s/%s.%s"), Fm.Folder, Fm.Folder, Fm.Folder), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Mesh) { UE_LOG(LogZoogi, Warning, TEXT("FUN clash: form mesh %s missing"), Fm.Folder); return; }

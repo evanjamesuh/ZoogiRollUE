@@ -108,6 +108,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Disc;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> DiscRim;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> DiscRim2;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Backdrop; // b348 (Evan): the mode-select P5 backdrop behind the Baller on HOME
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BackdropMID;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Model; // b203: a Zoogi with its own Tripo model (Dark) stands here instead of the Aurex
 	bool bStaticModel = false;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Key;

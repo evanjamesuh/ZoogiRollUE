@@ -19,6 +19,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ZoogiStory.h" // b294
 
 static const FName GZoogiMusicClock(TEXT("ZoogiMusic"));
 static constexpr float GThemeBus = 1.7f; // b187 (Evan: "the music is too low"): themes ride ~14 dB over the old bus (mastered quiet, ~-20 dBFS)
@@ -245,16 +246,18 @@ bool UZoogiMusicSubsystem::StartArena(EZoogiArena Theme)
 	{
 		static int32 LastTheme = -1;
 		TArray<TPair<int32, USoundBase*>> Ts;
-		for (int32 k = 1; k <= 2; ++k)
+		for (int32 k = 1; k <= NumThemes; ++k) // b411: + theme 3
 			if (USoundBase* Ts1 = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/Music/Themes/S_Theme_Arena%d.S_Theme_Arena%d"), k, k), nullptr, LOAD_NoWarn | LOAD_Quiet)) Ts.Add({ k, Ts1 });
+		if (RadioLock > 0 && Ts.ContainsByPredicate([](const TPair<int32, USoundBase*>& X) { return X.Key == RadioLock; })) Ts.RemoveAll([](const TPair<int32, USoundBase*>& X) { return X.Key != RadioLock; }); // b412: the RADIO's locked song plays in matches too
 		if (Ts.Num() > 1) Ts.RemoveAll([](const TPair<int32, USoundBase*>& X) { return X.Key == LastTheme; });
+		int32 Force = 0; if (FParse::Value(FCommandLine::Get(), TEXT("ZoogiTheme="), Force) && Force > 0) { Ts.RemoveAll([Force](const TPair<int32, USoundBase*>& X) { return X.Key != Force; }); } // b411 test: -ZoogiTheme=3
 		if (Ts.Num())
 		{
 			const TPair<int32, USoundBase*>& Pick = Ts[FMath::RandRange(0, Ts.Num() - 1)];
 			MatchTheme = Pick.Value; LastTheme = Pick.Key; ThemeIdx = Pick.Key; // b187: theme bus from the start
 			MatchTheme->VirtualizationMode = EVirtualizationMode::PlayWhenSilent;
-			BarLen = 60.0 / 158.45 * D->BeatsPerBar; // both themes run at ~158.45 BPM (DP beat tracker): the bar clock follows the theme
-			UE_LOG(LogZoogi, Log, TEXT("MUSIC theme: Zoogi Roll Arena %d (random pick, 158 bpm)"), Pick.Key);
+			BarLen = 60.0 / ThemeBpm(Pick.Key) * D->BeatsPerBar; // themes 1-2 ~158.45 BPM, theme 3 161.5 (b411): the bar clock follows the theme
+			UE_LOG(LogZoogi, Log, TEXT("MUSIC theme: Zoogi Roll Arena %d (random pick, %.1f bpm)"), Pick.Key, ThemeBpm(Pick.Key));
 		}
 	}
 
@@ -264,7 +267,7 @@ bool UZoogiMusicSubsystem::StartArena(EZoogiArena Theme)
 		FQuartzClockSettings S;
 		S.TimeSignature.NumBeats = D->BeatsPerBar;
 		H = Q->CreateNewClock(this, GZoogiMusicClock, S, /*bOverrideSettingsIfClockExists*/ true);
-		if (H) H->SetBeatsPerMinute(this, FQuartzQuantizationBoundary(EQuartzCommandQuantization::None), FOnQuartzCommandEventBP(), H, MatchTheme ? 158.45f : D->BPM);
+		if (H) H->SetBeatsPerMinute(this, FQuartzQuantizationBoundary(EQuartzCommandQuantization::None), FOnQuartzCommandEventBP(), H, MatchTheme ? ThemeBpm(ThemeIdx) : D->BPM);
 	}
 	Clock = H;
 	int32 NComp = 0;
@@ -284,8 +287,8 @@ bool UZoogiMusicSubsystem::StartArena(EZoogiArena Theme)
 			ThemeT0 = FPlatformTime::Seconds();
 			// b186 FIX: a looping wave reports GetDuration() = 10000 s - the real length (244 / 252 s) comes from the wave itself
 			ThemeLen = Cast<USoundWave>(MatchTheme) ? (double)Cast<USoundWave>(MatchTheme)->Duration : 0.0;
-			if (ThemeLen <= 1.0 || ThemeLen > 3600.0) ThemeLen = FCString::Strstr(*MatchTheme->GetName(), TEXT("Arena2")) ? 252.0 : 244.0;
-			ThemeIdx = FCString::Strstr(*MatchTheme->GetName(), TEXT("Arena2")) ? 2 : 1;
+			ThemeIdx = FCString::Strstr(*MatchTheme->GetName(), TEXT("Arena3")) ? 3 : FCString::Strstr(*MatchTheme->GetName(), TEXT("Arena2")) ? 2 : 1;
+			if (ThemeLen <= 1.0 || ThemeLen > 3600.0) ThemeLen = ThemeIdx == 2 ? 252.0 : 244.0; // b411: theme 3 is 244 s too
 		}
 		else if (H) Stem[i]->PlayQuantized(this, H, NextBar, FOnQuartzCommandEventBP(), 0.f, i == 0 ? 0.5f : 0.f, Applied[i]);
 		else { Stem[i]->Play(); Stem[i]->AdjustVolume(i == 0 ? 0.5f : 0.f, Applied[i]); }
@@ -301,23 +304,55 @@ bool UZoogiMusicSubsystem::StartArena(EZoogiArena Theme)
 }
 
 // b185: the menu theme - one of the two match themes, random, looping, from game launch (and again back in the menu)
+int32 UZoogiMusicSubsystem::RadioLock = 0;
+bool UZoogiMusicSubsystem::bRadioPaused = false;
+bool UZoogiMusicSubsystem::MenuOn() const { return MenuTheme && MenuTheme->IsPlaying(); }
+// b412 (Evan: "a radio to choose the track that plays"): play one theme in the menus now (cross-fade from the last one)
+void UZoogiMusicSubsystem::StartMenu(int32 Idx, float Fade)
+{
+	Idx = FMath::Clamp(Idx, 1, NumThemes);
+	MenuPlaying = Idx; MenuT0 = FPlatformTime::Seconds();
+	if (ZoogiUtil::GetMusicVolume() <= 0.001f || bActive || ZoogiStory::IsOpen()) return;
+	USoundBase* S = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/Music/Themes/S_Theme_Arena%d.S_Theme_Arena%d"), Idx, Idx), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!S) { UE_LOG(LogZoogi, Warning, TEXT("MUSIC menu theme %d missing"), Idx); return; }
+	StopMenuTheme(Fade > 0.f ? 0.5f : 0.f);
+	MenuTheme = UGameplayStatics::CreateSound2D(this, S, GThemeBus * ZoogiUtil::GetMusicVolume(), 1.f, 0.f, nullptr, true, false);
+	if (MenuTheme) { MenuTheme->bIsUISound = true; MenuTheme->FadeIn(FMath::Max(0.05f, Fade), GThemeBus * ZoogiUtil::GetMusicVolume()); }
+	MenuThemeVol = -1.f;
+	UE_LOG(LogZoogi, Log, TEXT("MUSIC menu theme: Zoogi Roll Arena %d (%s, radio %s)"), Idx, MenuTheme ? TEXT("playing") : TEXT("no audio device"), RadioLock > 0 ? TEXT("locked") : TEXT("shuffle"));
+}
+void UZoogiMusicSubsystem::RadioStep(int32 Dir)
+{
+	const int32 Cur = MenuPlaying > 0 ? MenuPlaying : 1;
+	const int32 Nx = ((Cur - 1 + Dir) % NumThemes + NumThemes) % NumThemes + 1;
+	if (RadioLock > 0) RadioLock = Nx; // a locked radio stays locked on the new song
+	bRadioPaused = false;
+	StartMenu(Nx, 0.5f);
+}
+void UZoogiMusicSubsystem::RadioPause(bool bPause)
+{
+	bRadioPaused = bPause;
+	if (bPause) { StopMenuTheme(0.4f); UE_LOG(LogZoogi, Log, TEXT("MUSIC radio paused")); }
+	else StartMenu(MenuPlaying > 0 ? MenuPlaying : (RadioLock > 0 ? RadioLock : 3), 0.5f);
+}
 void UZoogiMusicSubsystem::PlayMenuTheme()
 {
+	if (bRadioPaused) return; // b412: the home RADIO is paused
 	if (ZoogiUtil::GetMusicVolume() <= 0.001f || bActive) return;
+	if (ZoogiStory::QuietScreen()) return; // b432: was IsOpen() - the story menus keep the home theme // b294 (Evan: the music still played over the anime): no menu theme while Story is open
 	if (MenuTheme && MenuTheme->IsPlaying()) return;
 	static int32 LastMenu = 0;
-	const int32 Pick = LastMenu == 1 ? 2 : (LastMenu == 2 ? 1 : FMath::RandRange(1, 2));
-	USoundBase* S = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/Music/Themes/S_Theme_Arena%d.S_Theme_Arena%d"), Pick, Pick), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	if (!S) { UE_LOG(LogZoogi, Warning, TEXT("MUSIC menu theme %d missing"), Pick); return; }
+	// b411 (Evan: "add new music"): the new song opens the menus at launch, then the three themes rotate (never twice in a row)
+	int32 Pick = 3;
+	if (LastMenu != 0) { Pick = FMath::RandRange(1, NumThemes - 1); if (Pick >= LastMenu) ++Pick; }
+	if (RadioLock > 0) Pick = FMath::Clamp(RadioLock, 1, NumThemes); // b412: the RADIO's locked song
 	LastMenu = Pick;
-	MenuTheme = UGameplayStatics::CreateSound2D(this, S, GThemeBus * ZoogiUtil::GetMusicVolume(), 1.f, 0.f, nullptr, true, false);
-	if (MenuTheme) { MenuTheme->bIsUISound = true; MenuTheme->FadeIn(1.0f, GThemeBus * ZoogiUtil::GetMusicVolume()); }
-	UE_LOG(LogZoogi, Log, TEXT("MUSIC menu theme: Zoogi Roll Arena %d (%s)"), Pick, MenuTheme ? TEXT("playing") : TEXT("no audio device"));
+	StartMenu(Pick, 1.0f);
 }
 
 void UZoogiMusicSubsystem::StopMenuTheme(float Fade)
 {
-	if (MenuTheme) { if (Fade > 0.f) MenuTheme->FadeOut(Fade, 0.f); else MenuTheme->Stop(); MenuTheme = nullptr; }
+	if (MenuTheme) { if (Fade > 0.f) MenuTheme->FadeOut(Fade, 0.f); else MenuTheme->Stop(); MenuTheme = nullptr; UE_LOG(LogZoogi, Log, TEXT("MUSIC menu theme stopped (story quiet screen %d)"), ZoogiStory::QuietScreen() ? 1 : 0); } // b432 log
 }
 
 void UZoogiMusicSubsystem::Stop(float Fade)

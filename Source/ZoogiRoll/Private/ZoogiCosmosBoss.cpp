@@ -1,5 +1,7 @@
 // b136: the cosmos boss watcher (see ZoogiCosmosBoss.h).
 #include "ZoogiCosmosBoss.h"
+#include "ZoogiWyrmCine.h" // b423
+#include "ZoogiShooter.h" // b306
 #include "ZoogiVoyager.h" // b233
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
@@ -45,6 +47,7 @@
 
 namespace ZoogiCosmosBoss
 {
+	static FVector GHeadP409 = FVector::ZeroVector; static double GHeadT409 = -100.0; // b409: the boss head for BOSS HUNT hits
 	namespace
 	{
 		TWeakObjectPtr<UPrimitiveComponent> GTitanSM; // b216: the Tripo titan riding the hidden puppet (Meadow / Dark Realm); b217: or the rigged one
@@ -144,6 +147,7 @@ namespace ZoogiCosmosBoss
 			TWeakObjectPtr<AZoogiAurexPuppet> Pup; float PeekAng = 0.f, WantPeek = 0.f, Dip = 1.f, Slam = 0.f, RoarLeft = 0.f, PeekLog = 0.f; bool bMoving = false; int32 PeekTurn = -1;
 		};
 		FBoss B;
+		bool GAvoid = false; float GAvoidAng = 0.f, GAvoidHalf = 0.f; // b428: the side the boss keeps off (the landmark)
 		bool GSweepOn = false; float GSweepAng = 0.f; // b146: the hand sweep drives the peek angle
 		bool GHold = false; float GHoldAng = 0.f; bool GDefeated = false; // b151 RAID: the boss stays where the raid puts it / sinks when beaten
 		FTSTicker::FDelegateHandle Tick;
@@ -203,7 +207,7 @@ namespace ZoogiCosmosBoss
 			case EZoogiArena::Meadow:   return { TEXT("GROVE TITAN"),    TEXT("SK_Mecha_Aurex"),    FLinearColor(0.10f, 0.32f, 0.08f), FLinearColor(0.12f, 0.07f, 0.03f), FLinearColor(0.55f, 0.42f, 0.12f), FLinearColor(1.f, 0.7f, 0.1f),   FLinearColor(0.45f, 0.9f, 0.3f) };
 			case EZoogiArena::Frozen:   return { TEXT("FROST TITAN"),    TEXT("SK_Mecha_Aurex_02"), FLinearColor(0.75f, 0.88f, 1.0f),  FLinearColor(0.08f, 0.16f, 0.3f), FLinearColor(0.2f, 0.6f, 1.0f),   FLinearColor(0.2f, 0.9f, 1.f),   FLinearColor(0.5f, 0.85f, 1.f) };
 			case EZoogiArena::Volcanic: return { TEXT("MAGMA TITAN"),    TEXT("SK_Mecha_Aurex_03"), FLinearColor(0.07f, 0.05f, 0.04f), FLinearColor(0.02f, 0.01f, 0.01f), FLinearColor(1.0f, 0.32f, 0.04f), FLinearColor(1.f, 0.45f, 0.05f), FLinearColor(1.f, 0.4f, 0.1f) };
-			case EZoogiArena::Arabian:  return { TEXT("DJINN TITAN"),    TEXT("SK_Mecha_Aurex_02"), FLinearColor(0.8f, 0.6f, 0.18f),  FLinearColor(0.05f, 0.18f, 0.22f), FLinearColor(0.1f, 0.75f, 0.7f), FLinearColor(0.15f, 1.f, 0.85f), FLinearColor(0.2f, 0.9f, 0.8f) };
+			case EZoogiArena::Arabian:  return { (ZoogiRaid::Armed() || ZoogiRaid::Active() || ZoogiStory::MissionId() == TEXT("c3_m4")) ? TEXT("DUNE WYRM") : TEXT("DJINN TITAN"), /* b439: the Arabian raid boss is the Dune Wyrm */    TEXT("SK_Mecha_Aurex_02"), FLinearColor(0.8f, 0.6f, 0.18f),  FLinearColor(0.05f, 0.18f, 0.22f), FLinearColor(0.1f, 0.75f, 0.7f), FLinearColor(0.15f, 1.f, 0.85f), FLinearColor(0.2f, 0.9f, 0.8f) };
 			case EZoogiArena::Tomb:     return { (FParse::Param(FCommandLine::Get(), TEXT("ZoogiTombSpider")) /* b236: Evan - no spider boss */) ? TEXT("TOMB SPIDER") : TEXT("PHARAOH TITAN") /* b233 */,  TEXT("SK_Mecha_Aurex"),    FLinearColor(0.62f, 0.5f, 0.3f),  FLinearColor(0.1f, 0.07f, 0.04f), FLinearColor(0.9f, 0.7f, 0.15f),  FLinearColor(0.3f, 1.f, 0.35f),  FLinearColor(0.95f, 0.8f, 0.3f) };
 			case EZoogiArena::Neon:     return { TEXT("NEON TITAN"),     TEXT("SK_Mecha_Aurex_02"), FLinearColor(0.03f, 0.03f, 0.05f), FLinearColor(0.01f, 0.01f, 0.02f), FLinearColor(1.0f, 0.1f, 0.6f),  FLinearColor(0.1f, 0.95f, 1.f),  FLinearColor(1.f, 0.2f, 0.75f) };
 			case EZoogiArena::Teaser:   return { TEXT("STAR TITAN"),     TEXT("SK_Mecha_Aurex"),    FLinearColor(0.9f, 0.75f, 0.2f),  FLinearColor(0.1f, 0.1f, 0.25f),  FLinearColor(1.0f, 1.0f, 0.9f),   FLinearColor(1.f, 0.95f, 0.5f),  FLinearColor(1.f, 0.9f, 0.4f) };
@@ -211,12 +215,24 @@ namespace ZoogiCosmosBoss
 			default:                    return { TEXT("VOID TITAN"),     TEXT("SK_Mecha_Aurex_03"), FLinearColor(0.22f, 0.07f, 0.42f), FLinearColor(0.04f, 0.02f, 0.08f), FLinearColor(0.45f, 0.12f, 0.7f), FLinearColor(1.f, 0.12f, 0.08f), FLinearColor(0.6f, 0.25f, 1.f) };
 			}
 		}
+		// b433 (Evan Dec 3: "For volcan delete the walking titan and keep the story mode titan" / "Use the walking titan make him twice as
+		// big but placed in the back ground walking in the lava around the arena just for dramatic effect"): outside story mode (and Boss
+		// Hunt) Volcanic has no titan boss - the Stone Golem walks the lava in the background instead. The story raid keeps its titan.
+		bool VolcanicScenery(const AZoogiGameMode* G)
+		{
+			static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiVolcanicBoss"));
+			if (bOld || !G || !G->Arena || G->Arena->GetTheme() != EZoogiArena::Volcanic || ZoogiStory::MissionStage() >= 0) return false;
+			if (G->bRoyaleMode && ZoogiShooter::Kind() == 4) return false; // BOSS HUNT is a boss fight
+			return true;
+		}
 		bool ArenaHasBoss(const AZoogiGameMode* G)
 		{
-			if (!G || !G->Arena || G->bRoyaleMode || G->bComboMode || G->bSoloTraining) return false;
+			if (!G || !G->Arena || (G->bRoyaleMode && ZoogiShooter::Kind() != 4) || G->bComboMode || G->bSoloTraining) return false; // b306: BOSS HUNT brings the boss into a royale
 			const EZoogiArena A = G->Arena->GetTheme();
 			if (A == EZoogiArena::Ancient || ZoogiTrickShot::Active()) return false; // b156: no titan in the trick shot
 			if (A == EZoogiArena::Training && ZoogiStory::InMission()) return false; // b163: the EP1 practice spar is just two friends
+			if (ZoogiStory::MissionStage() >= 0 && !ZoogiStory::BossStop()) return false; // b378: story - the titan is only there at its own stop
+			if (VolcanicScenery(G)) return false; // b433: Volcanic's titan is background scenery outside the story raid
 			static const bool bCosmicOnly = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBossCosmicOnly"));
 			return A == EZoogiArena::Cosmic || !bCosmicOnly || FParse::Param(FCommandLine::Get(), TEXT("ZoogiCosmosBossAll"));
 		}
@@ -327,6 +343,11 @@ namespace ZoogiCosmosBoss
 					if (G->TurnCounter != B.PeekTurn) { B.PeekTurn = G->TurnCounter; if (FMath::Abs(FMath::FindDeltaAngleDegrees(B.PeekAng, B.WantPeek)) > 20.f) B.bMoving = true; }
 				}
 			}
+			if (GAvoid && !GHold && !GSweepOn)
+			{	// b428: keeps off the landmark's side, so it never stands in front of a landmark shot
+				const float Dl = FMath::FindDeltaAngleDegrees(GAvoidAng, B.WantPeek);
+				if (FMath::Abs(Dl) < GAvoidHalf) B.WantPeek = FRotator::NormalizeAxis(GAvoidAng + (Dl >= 0.f ? GAvoidHalf : -GAvoidHalf));
+			}
 			if (GHold && !GSweepOn) B.WantPeek = GHoldAng; // b151 RAID: it holds its spot (moves when the raid says)
 			if (GSweepOn) { B.PeekAng = B.WantPeek = GSweepAng; B.bMoving = false; B.Dip = FMath::FInterpConstantTo(B.Dip, 0.f, Dt, 5.f); } // b146
 			const float Dd = FMath::Abs(FMath::FindDeltaAngleDegrees(B.PeekAng, B.WantPeek));
@@ -378,8 +399,11 @@ namespace ZoogiCosmosBoss
 			B.Cool = FMath::Max(0.f, B.Cool - Dt);
 			// the boss cam: from the court, low, looking up at its face
 			FVector GolP, GolL; const bool bGol = ZoogiGolem::CamSpot(GolP, GolL); // b177g: the golem cam frames the whole body
-			FVector TitanC; float TitanHalf = 0.f; const bool bTitan = TitanFocus(TitanC, TitanHalf); // b216: the whole Tripo titan in frame
-			const FVector HeadP = ZoogiDragon::Active() ? ZoogiDragon::HeadLoc() : bGol ? GolL : bTitan ? TitanC : (P->Body ? P->Body->GetBoneLocationByName(TEXT("head"), EBoneSpaces::WorldSpace) : P->GetActorLocation());
+			FVector TitanC; float TitanHalf = 0.f; FVector WyFace; const bool bWyFace = ZoogiWyrmCine::BossHead(WyFace); // b441: the Dune Wyrm's face
+			const bool bTitan = !bWyFace && TitanFocus(TitanC, TitanHalf); // b216: the whole Tripo titan in frame
+			const FVector HeadP = bWyFace ? WyFace : ZoogiDragon::Active() ? ZoogiDragon::HeadLoc() : bGol ? GolL : bTitan ? TitanC : (P->Body ? P->Body->GetBoneLocationByName(TEXT("head"), EBoneSpaces::WorldSpace) : P->GetActorLocation());
+			GHeadP409 = HeadP; GHeadT409 = FPlatformTime::Seconds(); // b409
+			{ FVector Wh; if (ZoogiWyrmCine::BossHead(Wh)) GHeadP409 = Wh; } // b423: the Dune Wyrm's core is the head
 			if (B.CamWant > 0.f && !B.Cam.IsValid() && Pc && B.Dip < 0.2f)
 			{
 				AActor* Vt = Pc->GetViewTarget();
@@ -387,8 +411,35 @@ namespace ZoogiCosmosBoss
 				if (Vt && (Zpc ? Vt == Zpc->MainCam() : !Cast<ACameraActor>(Vt)))
 				{
 					FVector CamP = C + Dir * (ER * 0.15f) + FVector(-Dir.Y, Dir.X, 0.f) * (ER * 0.3f) + FVector(0.f, 0.f, 230.f);
+					bool bSkipCam = false;
+					if (!FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldBossCam")))
+					{	// b346 (Evan: "fix the intro boss scene - I don't want to look at the floor first shot"): the generic boss - close in front of its face, at eye level, a little off to the side
+						FVector In = C - HeadP; In.Z = 0.f; In = In.GetSafeNormal(UE_SMALL_NUMBER, -Dir);
+						const float Dh = bWyFace ? 1500.f : bTitan ? FMath::Max(900.f, TitanHalf * 2.4f) : 800.f; // b441: the whole wyrm face in frame // b346: far enough that a close peek never puts the camera inside an arm
+						CamP = HeadP + In * Dh + FVector(-In.Y, In.X, 0.f) * (Dh * 0.25f) + FVector(0.f, 0.f, bTitan ? 0.f : 90.f); // b346d: a touch above the face - nothing overhead can block it
+						{	// stay over the court, and in front of anything solid between the camera and the face
+							FVector Off2 = CamP - C; Off2.Z = 0.f; const float Mx = ER * 0.6f;
+							if (Off2.Size() > Mx) CamP = FVector(C.X, C.Y, CamP.Z) + Off2.GetSafeNormal() * Mx;
+							// b346f: never under the court (an earth shift can raise it over the boss): sit above the surface; if the face is under it, no close-up this time
+							FHitResult Hd; FCollisionObjectQueryParams Qd; Qd.AddObjectTypesToQuery(ECC_WorldStatic); FCollisionQueryParams Qdp(SCENE_QUERY_STAT(ZoogiBossCamDown), false); Qdp.AddIgnoredActor(P);
+							if (W->LineTraceSingleByObjectType(Hd, FVector(CamP.X, CamP.Y, CamP.Z + 3000.f), FVector(CamP.X, CamP.Y, CamP.Z - 3000.f), Qd, Qdp))
+							{
+								if (Hd.ImpactPoint.Z > CamP.Z - 120.f) CamP.Z = Hd.ImpactPoint.Z + 200.f;
+								if (HeadP.Z < Hd.ImpactPoint.Z + 40.f) { bSkipCam = true; UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS cam skipped: the face is under the court")); }
+							}
+							// something solid between this spot and the face (stands, a rim roof): use the old court spot instead
+							FHitResult Hc; FCollisionQueryParams Qc(SCENE_QUERY_STAT(ZoogiBossCam), true); Qc.AddIgnoredActor(P);
+							for (AZoogiBall* Bq : G->Balls) if (Bq) Qc.AddIgnoredActor(Bq);
+							if (false && !bTitan && W->LineTraceSingleByChannel(Hc, CamP, HeadP + (CamP - HeadP).GetSafeNormal() * 120.f, ECC_Visibility, Qc)) // b346d: off - it rejected good shots
+							{
+								UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS cam: face blocked by %s - court spot"), Hc.GetActor() ? *Hc.GetActor()->GetName() : TEXT("?"));
+								CamP = C + Dir * (ER * 0.15f) + FVector(-Dir.Y, Dir.X, 0.f) * (ER * 0.3f) + FVector(0.f, 0.f, 330.f);
+							}
+						}
+					}
 					{ FVector Lk; if (!ZoogiDragon::CamSpot(CamP, Lk)) ZoogiGolem::CamSpot(CamP, Lk); } // b177e/g: in front of the boss's face
 					FActorSpawnParameters SPc; SPc.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (bSkipCam) B.CamWant = 0.f; else
 					if (ACameraActor* Cm = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform((HeadP - CamP).Rotation(), CamP), SPc))
 					{
 						Cm->GetCameraComponent()->SetFieldOfView(60.f); Cm->GetCameraComponent()->bConstrainAspectRatio = false;
@@ -411,7 +462,7 @@ namespace ZoogiCosmosBoss
 					const float Dc = FMath::Max(300.f, FVector::Dist(Cm->GetActorLocation(), TitanC));
 					Cm->GetCameraComponent()->SetFieldOfView(FMath::Clamp(2.f * FMath::RadiansToDegrees(FMath::Atan(TitanHalf * 1.25f / Dc * 16.f / 9.f)), 45.f, 95.f));
 				}
-				else Cm->GetCameraComponent()->SetFieldOfView(FMath::Lerp(60.f, 42.f, FMath::Clamp(B.CamT / 2.5f, 0.f, 1.f)));
+				else Cm->GetCameraComponent()->SetFieldOfView(FMath::Lerp(50.f, 42.f, FMath::Clamp(B.CamT / 2.5f, 0.f, 1.f))); // b346
 				if (B.CamLeft <= 0.f) EndBossCam(0.5f);
 			}
 			if ((B.PeekLog -= Dt) <= 0.f)
@@ -661,7 +712,9 @@ namespace ZoogiCosmosBoss
 						GTitanSM = Gc; // b216
 						UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS: %s = Evan's Tripo %s (%.0f m, the puppet only steers)"), bDarkRealm ? TEXT("DARK REALM") : TEXT("Meadow"), *Tg->GetName(), Hg / 100.f);
 					}
-				if (ZoogiGolem::Wanted(G) && ZoogiGolem::Spawn(G)) { P->SetActorHiddenInGame(true); UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS: Volcanic = Stone Golem full body (the puppet only steers)")); } // b177g
+				if (ZoogiGolem::Wanted(G) && ZoogiGolem::Spawn(G) && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiTitanScenery"))) ZoogiGolem::SpawnFace(G, true); // b433: the lava face is the Volcanic boss
+				if (ZoogiGolem::Active()) { P->SetActorHiddenInGame(true); UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS: Volcanic = Stone Golem full body (the puppet only steers)")); } // b177g
+				if (ZoogiWyrmCine::BossWanted(G)) { P->SetActorHiddenInGame(true); UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS: the Dune Wyrm stands in (the titan puppet only steers)")); } // b423
 				if (ZoogiDragon::Wanted(G) && ZoogiDragon::Spawn(G)) { P->SetActorHiddenInGame(true); UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS: Frozen = DRACORIA (the titan puppet only steers)")); } // b177a
 				B.PeekAng = B.WantPeek = Ang0; B.Dip = 1.f; B.bMoving = false; B.PeekTurn = -1;
 				B.CamWant = 3.f; B.Eye = 0.f; B.EyeBase = 2.5f; B.Rise = 0.f; B.RiseTo = 0.f;
@@ -715,6 +768,7 @@ namespace ZoogiCosmosBoss
 		GHold = false; GDefeated = false; GSweepOn = false; // b151
 		GCameo = 0.f; GWasShown = false; B.Dip = 1.4f; // b155a: starts out of sight (the arena forms first)
 		if (Off() || !G || !G->Arena) return;
+		if (VolcanicScenery(G) && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoTitanScenery"))) { if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiTitanScenery"))) ZoogiGolem::SpawnScenery(G); else ZoogiGolem::SpawnFace(G, false); return; } // b433: the lava titan face on the rim (Evan 21:49)
 		if (!ArenaHasBoss(G)) return; // b148a: every classic map
 		Spawn(G);
 	}
@@ -783,9 +837,19 @@ namespace ZoogiCosmosBoss
 	}
 
 	bool Present(const AZoogiGameMode* G) { return G && B.G.Get() == G && B.A.IsValid() && B.Pup.IsValid(); }
-	FString Name() { return ZoogiDragon::Active() ? FString(TEXT("DRACORIA")) : FString(GTheme.Name); } // b177a
+	static FString GStoryBossName; // b323
+	void SetStoryName(const FString& N) { GStoryBossName = N; }
+	FString Name()
+	{	// b177a; b323 story name; b439: on Arabian Nights a raid's boss is the Dune Wyrm (the theme is picked before the raid arms)
+		if (ZoogiDragon::Active()) return TEXT("DRACORIA");
+		if (!GStoryBossName.IsEmpty()) return GStoryBossName;
+		const FString N(GTheme.Name);
+		return (N == TEXT("DJINN TITAN") && (ZoogiRaid::Active() || ZoogiRaid::Armed())) ? FString(TEXT("DUNE WYRM")) : N;
+	}
 	float Angle() { return B.PeekAng; }
+	float DipNow() { return B.Dip; } // b423
 	bool BossCamOn() { return B.Cam.IsValid(); } // b217 (Evan: "hide banners when showing golem")
+	bool HeadPoint(FVector& Out) { if (FPlatformTime::Seconds() - GHeadT409 > 0.5) return false; Out = GHeadP409; return true; } // b409
 	bool TitanFocus(FVector& OutCenter, float& OutHalfH)
 	{	// b216: the middle and half height of the Tripo titan (when one rides the puppet and is up)
 		UPrimitiveComponent* Gc = GTitanSM.Get();
@@ -794,6 +858,15 @@ namespace ZoogiCosmosBoss
 		return true;
 	}
 	void HoldAt(bool bOn, float AngDeg) { GHold = bOn; GHoldAng = AngDeg; if (!bOn) GDefeated = false; }
+	void Avoid(bool bOn, float AngDeg, float HalfDeg) { GAvoid = bOn; GAvoidAng = AngDeg; GAvoidHalf = HalfDeg; }
+	void ClearView(float AngDeg, float HalfDeg)
+	{
+		if (GHold || GSweepOn) return;
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(AngDeg, B.PeekAng)) > HalfDeg && !(ZoogiGolem::Active() && HalfDeg < 170.f)) return;
+		const float To = FRotator::NormalizeAxis(AngDeg + 180.f);
+		B.PeekAng = B.WantPeek = To; B.bMoving = false; ZoogiGolem::GoTo(To);
+		UE_LOG(LogZoogi, Log, TEXT("COSMOS BOSS: out of the shot (to yaw %.0f)"), To);
+	}
 	void Flinch() { ZoogiDragon::Event(TEXT("Hit")); ZoogiGolem::Event(TEXT("Hit")); GolemOnce(TEXT("hit_to_body_01"), 1.2f); B.Eye = 10.f; B.Flicker = 0.35f; B.Slam = FMath::Max(B.Slam, 0.6f); }
 	void Defeat() { GolemOnce(TEXT("defeat"), 1.f, true); /* b217: the FBX clip defeat_02 -> AS_Golem_defeat */ GDefeated = true; B.RoarLeft = 0.f; Play(Anim(TEXT("/Game/Mecha_Aurex/Anims/Actions/GEN_cast_a_spell.GEN_cast_a_spell")), 0.4f); }
 	FLinearColor Tint() { return GTheme.Tint; }

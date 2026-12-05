@@ -177,7 +177,7 @@ private:
 	int32 DetailSlot = 0;     // card shown in the detail panel (last tapped)
 	float TrayT = 0.f;        // 0 collapsed .. 1 open (slides the tray)
 
-	struct FUnitRefs { TWeakObjectPtr<UWidget> Ring, Active, Bar; TWeakObjectPtr<UImage> BarFill; TArray<TWeakObjectPtr<UWidget>> Pips; TArray<TWeakObjectPtr<UWidget>> Wolves; TWeakObjectPtr<UTextBlock> Score; TWeakObjectPtr<UTextBlock> SP; TWeakObjectPtr<UTextBlock> PipMore; float BarW = 0.f; TWeakObjectPtr<UImage> Avi; TWeakObjectPtr<UTexture2D> AviBase; bool bAviUlt = false; bool bAviClip = false; FSlateBrush AviSaved; TWeakObjectPtr<UObject> AviRes; bool bBig = false; TArray<TWeakObjectPtr<UWidget>> SpSegs, ActiveExtra; TWeakObjectPtr<UTextBlock> CrysN; };
+	struct FUnitRefs { TWeakObjectPtr<UWidget> Ring, Active, Bar; TWeakObjectPtr<UImage> BarFill; TArray<TWeakObjectPtr<UWidget>> Pips; TArray<TWeakObjectPtr<UWidget>> Wolves; TWeakObjectPtr<UTextBlock> Score; TWeakObjectPtr<UTextBlock> SP; TWeakObjectPtr<UTextBlock> PipMore; float BarW = 0.f; TWeakObjectPtr<UImage> Avi; TWeakObjectPtr<UTexture2D> AviBase; bool bAviUlt = false; bool bAviClip = false; FSlateBrush AviSaved; TWeakObjectPtr<UObject> AviRes; bool bBig = false; TArray<TWeakObjectPtr<UWidget>> SpSegs, ActiveExtra; TWeakObjectPtr<UTextBlock> CrysN; int32 BadgeFrom = -1, BadgeTo = -1; float BadgeX = 0.f; int32 SoloState = -1; /* b343 */ TArray<TPair<TWeakObjectPtr<UWidget>, ESlateVisibility>> SoloSaved; /* b345 */ TArray<TWeakObjectPtr<UWidget>> BadgeWs; /* b345: the card's own widgets (canvas indices shift later) */ };
 	void BuildBigBadge(int32 Player, float X, float Y, float Wd, float Ht); // b171d: big corner badge
 	void SyncBigBadge(class AZoogiGameMode* G, FUnitRefs& U, int32 i);
 	static bool BigBadges();
@@ -192,6 +192,7 @@ private:
 	TWeakObjectPtr<UWidget> TacGlow, TacPlate;
 	int32 LastCamKey = -1; // Oct 27: refresh the camera button when the view changes (Cinematic / Normal / Tac)
 	TWeakObjectPtr<UWidget> ComboNumBox, ComboShadeBox;
+	TArray<TWeakObjectPtr<UWidget>> ItemBtnW; // b401: the ITEM button beside MENU
 	TWeakObjectPtr<UTextBlock> ComboShade;
 	float ComboPopT = 9.f, ComboHoldT = 0.f;
 	int32 ComboLastN = 0;

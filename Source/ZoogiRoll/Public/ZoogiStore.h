@@ -39,6 +39,8 @@ public:
 	virtual void Finalize(const FZoogiStoreReceipt& R) = 0;
 	/** Unfinished transactions to resume at startup (crash between pay and grant). */
 	virtual void QueryUnfinished(TFunction<void(const TArray<FZoogiStoreReceipt>&)> Done) = 0;
+	/** b410: RESTORE PURCHASES (Settings) - ask the store for this account's past transactions again (StoreKit restore) */
+	virtual void Restore(TFunction<void(bool, const TArray<FZoogiStoreReceipt>&)> Done) { QueryUnfinished([Done](const TArray<FZoogiStoreReceipt>& Rs) { Done(true, Rs); }); }
 };
 
 /** Apple StoreKit 2 signed-transaction (JWS) checks that don't need Apple's servers: structure, payload fields (bundleId,
@@ -64,6 +66,7 @@ public:
 	virtual EZoogiVerifyResult Verify(const FZoogiStoreReceipt& R, FString& OutWhy) override;
 	virtual void Finalize(const FZoogiStoreReceipt& R) override;
 	virtual void QueryUnfinished(TFunction<void(const TArray<FZoogiStoreReceipt>&)> Done) override;
+	virtual void Restore(TFunction<void(bool, const TArray<FZoogiStoreReceipt>&)> Done) override; // b410
 private:
 	FString Store; FName OSS;
 };

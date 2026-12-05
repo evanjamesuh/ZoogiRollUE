@@ -87,6 +87,9 @@ namespace ZoogiScoringUI
 	bool PauseClockWhileRolling() { return Enabled() && Tune().bPauseClockWhileRolling; }
 	bool MirrorLayout() { return Enabled() && Tune().bMirrorLayout; }
 
+	static int32 GSoloHud = -1;
+	bool SoloLayout() { if (GSoloHud < 0) { int32 V = 0; if (GConfig) GConfig->GetInt(TEXT("ZoogiRoll.MenuSettings"), TEXT("SoloHUD"), V, GGameUserSettingsIni); GSoloHud = (V != 0 || FParse::Param(FCommandLine::Get(), TEXT("ZoogiSoloHud"))) ? 1 : 0; } return GSoloHud == 1; }
+	void SetSoloLayout(bool bOn) { GSoloHud = bOn ? 1 : 0; if (GConfig) { GConfig->SetInt(TEXT("ZoogiRoll.MenuSettings"), TEXT("SoloHUD"), bOn ? 1 : 0, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); } }
 	void SetMirrorLayout(bool bOn)
 	{
 		TuneMut().bMirrorLayout = bOn;

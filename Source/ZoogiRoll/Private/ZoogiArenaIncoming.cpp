@@ -7,6 +7,7 @@
 //    in-file _Damaged/_Destroyed nodes) swap in when a piece reaches CRACKED / BROKEN.
 //  - Forming: pieces and dressing rise in from below, staggered from the court outwards (pack forming_timeline order).
 #include "ZoogiArena.h"
+#include "ZoogiFrozenFun.h" // b372 Night Circuit crowd
 #include "ZoogiArenaPiece.h"
 #include "ZoogiArenaPlayTest.h"
 #include "ZoogiStageForming.h"
@@ -120,6 +121,12 @@ void AZoogiArena::PlaceIncoming()
 		// Oct 14: NC IMPORT.md marks the beams, light column and holo slots translucent additive. As opaque GlowMIDs they
 		// rendered as solid cyan blocks, so they get the additive FX material.
 		const FString SlotS(M.Slot);
+		static const bool bOldNcCrowd = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldNcCrowd"));
+		if (Th == (int32)EZoogiArena::Neon && !bOldNcCrowd && SlotS.Contains(TEXT("Crowd")))
+		{	// b372 (Evan: "audience ... still slipping past the stands ... floating"): the pack's crowd gems hover above the seat rows - hidden (additive black)
+			Mats.Add(FName(M.Slot), ZoogiUtil::FxMID(this, FLinearColor::Black, 0.f));
+			continue;
+		}
 		if (Th == (int32)EZoogiArena::Neon && (SlotS.Contains(TEXT("Beam")) || SlotS.Contains(TEXT("LightColumn")) || SlotS.Contains(TEXT("Holo"))))
 		{
 			Mats.Add(FName(M.Slot), ZoogiUtil::FxMID(this, Em, FMath::Max(EmS, 0.3f)));
@@ -259,6 +266,102 @@ void AZoogiArena::PlaceIncoming()
 			}
 			++NVis;
 		}
+	}
+	if (Th == (int32)EZoogiArena::Arabian && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiArabianSpireStars")))
+	{	// b437 (Evan Dec 4: "Delete the center stack black star stacking up on Arabian nights"): the pack's StandIslet_s0 and Colonnade_s0
+		// sections carry a dark star ornament at their pivot, which is the court centre - every placed copy stacked one over the fountain
+		// at its own height. Those two dark-trim sections are not drawn (the rest of each piece stays). -ZoogiArabianSpireStars = keep them.
+		TArray<UStaticMeshComponent*> All; GetComponents(All);
+		int32 NOff = 0;
+		for (UStaticMeshComponent* C : All)
+		{
+			const FString Mn = C && C->GetStaticMesh() ? C->GetStaticMesh()->GetName() : FString();
+			if (Mn == TEXT("SM_AN_StandIslet_s0") || Mn == TEXT("SM_AN_Colonnade_s0")) { C->SetHiddenInGame(true); C->SetCastShadow(false); ++NOff; }
+		}
+		UE_LOG(LogZoogi, Log, TEXT("ARABIAN centre stars: %d pack sections hidden"), NOff);
+	}
+	if (Th == (int32)EZoogiArena::Neon && FParse::Param(FCommandLine::Get(), TEXT("ZoogiNcSeatDiag")))
+	{	// b372 diag: the stand profile along one radial line (all surface layers), to seat a crowd
+		TArray<UStaticMeshComponent*> All; GetComponents(All);
+		int32 Nd = 0;
+		for (UStaticMeshComponent* C : All)
+		{
+			if (!C || !C->GetStaticMesh() || !C->GetStaticMesh()->GetName().Contains(TEXT("NC_Stands_s0")) || Nd++ > 0) continue;
+			const FBox Bx = C->Bounds.GetBox();
+			const float Yw = C->GetComponentRotation().Yaw;
+			UE_LOG(LogZoogi, Log, TEXT("NCSEAT comp %s yaw %.1f box (%.0f,%.0f,%.0f)-(%.0f,%.0f,%.0f) coll %d"), *C->GetStaticMesh()->GetName(), Yw, Bx.Min.X, Bx.Min.Y, Bx.Min.Z, Bx.Max.X, Bx.Max.Y, Bx.Max.Z, (int32)C->GetCollisionEnabled());
+			const ECollisionEnabled::Type Was = C->GetCollisionEnabled();
+			C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+			for (float A : { Yw, Yw + 4.f, Yw - 4.f })
+			for (float Rr = 1500.f; Rr < 9000.f; Rr += 100.f)
+			{
+				const FVector Dir(FMath::Cos(FMath::DegreesToRadians(A)), FMath::Sin(FMath::DegreesToRadians(A)), 0.f);
+				FVector Top = GetActorLocation() + Dir * Rr; Top.Z = Bx.Max.Z + 200.f;
+				FString Ls; float Zc = Top.Z;
+				for (int32 k = 0; k < 5; ++k)
+				{
+					FHitResult H; FCollisionQueryParams Qp(SCENE_QUERY_STAT(ZoogiNcSeat), true);
+					if (!C->LineTraceComponent(H, FVector(Top.X, Top.Y, Zc), FVector(Top.X, Top.Y, Bx.Min.Z - 50.f), Qp)) break;
+					Ls += FString::Printf(TEXT(" %.0f(n%.2f)"), H.ImpactPoint.Z, H.ImpactNormal.Z);
+					Zc = H.ImpactPoint.Z - 3.f;
+				}
+				if (!Ls.IsEmpty()) UE_LOG(LogZoogi, Log, TEXT("NCSEAT a %.1f r %.0f:%s"), A, Rr, *Ls);
+			}
+			C->SetCollisionEnabled(Was);
+		}
+	}
+	static const bool bOldNcCrowd2 = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldNcCrowd"));
+	if (Th == (int32)EZoogiArena::Neon && !bOldNcCrowd2 && !bNoInc && ZoogiShow::On(TEXT("ZoogiNoCrowd")))
+	{	// b372: a real seated toon crowd on the Night Circuit stand rows - each fan dropped onto the row it sits on (traced), none in the air
+		TArray<FVector> Seats; TArray<int32> SeatStand;
+		TArray<UStaticMeshComponent*> AllC; GetComponents(AllC);
+		FRandomStream Rng(4242);
+		const FVector Ctr = GetActorLocation();
+		int32 NStand = 0, NMissNc = 0;
+		for (UStaticMeshComponent* C : AllC)
+		{
+			if (!C || !C->GetStaticMesh() || !C->GetStaticMesh()->GetName().Contains(TEXT("NC_Stands"))) continue;
+			const FBox Bx = C->Bounds.GetBox();
+			const FVector Bc = Bx.GetCenter() - Ctr;
+			const float Yc = FMath::RadiansToDegrees(FMath::Atan2(Bc.Y, Bc.X));
+			const float RIn = FMath::Max(800.f, FVector2D(Bc).Size() - 1400.f), ROut = FVector2D(Bc).Size() + 1400.f;
+			const float ZTop = Bx.Max.Z - 150.f;
+			const ECollisionEnabled::Type Was = C->GetCollisionEnabled();
+			C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+			FCollisionQueryParams Qp(SCENE_QUERY_STAT(ZoogiNcSeat), true);
+			const float Step = FMath::RadiansToDegrees(80.f / FMath::Max(FVector2D(Bc).Size(), 500.f));
+			int32 Here = 0;
+			for (float A = Yc - 8.f; A <= Yc + 8.f; A += Step)
+			{
+				const FVector Dir(FMath::Cos(FMath::DegreesToRadians(A)), FMath::Sin(FMath::DegreesToRadians(A)), 0.f);
+				float PrevZ = -1e9f;
+				for (float Rr = RIn; Rr < ROut; Rr += 25.f)
+				{
+					const FVector P = Ctr + Dir * Rr;
+					FHitResult H;
+					if (!C->LineTraceComponent(H, FVector(P.X, P.Y, Bx.Max.Z + 200.f), FVector(P.X, P.Y, Bx.Min.Z - 50.f), Qp)) continue;
+					if (H.ImpactNormal.Z < 0.95f || H.ImpactPoint.Z > ZTop) continue;
+					if (H.ImpactPoint.Z > PrevZ + 40.f)
+					{	// a new row starts here: one fan just in from its front edge (re-traced so it stands on that exact tread)
+						PrevZ = H.ImpactPoint.Z;
+						const FVector Q = Ctr + Dir * (Rr + 45.f);
+						FHitResult H2;
+						if (!C->LineTraceComponent(H2, FVector(Q.X, Q.Y, H.ImpactPoint.Z + 60.f), FVector(Q.X, Q.Y, H.ImpactPoint.Z - 60.f), Qp)) { ++NMissNc; continue; }
+						if (Rng.FRand() < 0.12f) continue; // a few empty seats
+						Seats.Add(FVector(Q.X, Q.Y, H2.ImpactPoint.Z + 2.f)); SeatStand.Add(NStand); ++Here;
+					}
+				}
+			}
+			C->SetCollisionEnabled(Was);
+			++NStand;
+		}
+		if (Seats.Num())
+			if (AZoogiFrozenCrowd* Cr = Cast<AZoogiFrozenCrowd>(SpawnPiece(FVector::ZeroVector, 0.f, TEXT("crowd"), TEXT("Wood"), 100.f, true, AZoogiFrozenCrowd::StaticClass())))
+			{
+				Cr->BuildCrowd(Seats, SeatStand);
+				if (UZoogiShowSys* Sh = GetWorld()->GetSubsystem<UZoogiShowSys>()) Sh->Crowd = Cr;
+			}
+		UE_LOG(LogZoogi, Log, TEXT("NIGHT CIRCUIT CROWD: %d fans seated on %d stand sections (%d row probes missed); the floating crowd gems hidden"), Seats.Num(), NStand, NMissNc);
 	}
 	if (NGapMoved) UE_LOG(LogZoogi, Log, TEXT("Incoming pack b62 stand gap: %d placements moved out %.0f (kit units)"), NGapMoved, PackGap);
 	UE_LOG(LogZoogi, Log, TEXT("Incoming pack (theme %d): %d pieces, %d pillars, %d visual, %d with damage meshes, %d missing meshes, %d materials"), Th, NPieces, NPillars, NVis, NSwap, NMiss, Mats.Num());

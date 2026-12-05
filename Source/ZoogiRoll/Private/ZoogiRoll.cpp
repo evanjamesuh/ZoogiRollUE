@@ -8,6 +8,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/UObjectArray.h"
 #include "CoreGlobals.h"
+#include "ZoogiCrash.h" // b410
 
 DEFINE_LOG_CATEGORY(LogZoogi);
 
@@ -38,8 +39,10 @@ public:
 	virtual void StartupModule() override
 	{
 		ZoogiLaunchDiag::Write(TEXT("=== Zoogi Roll launch (build 252) ===\n") + ZoogiLaunchDiag::Pool(TEXT("module start")), false);
+		ZoogiCrash::Init(); // b410: crash reporter (session file + reports at the next launch)
 		FCoreDelegates::OnHandleSystemError.AddLambda([]()
 		{
+			ZoogiCrash::OnFatal(); // b410
 			ZoogiLaunchDiag::Write(FString(TEXT("FATAL: ")) + GErrorHist + TEXT("\n") + ZoogiLaunchDiag::Pool(TEXT("at fatal")), true);
 		});
 		FCoreDelegates::OnPostEngineInit.AddLambda([]() { ZoogiLaunchDiag::Write(ZoogiLaunchDiag::Pool(TEXT("engine init done")), true); });

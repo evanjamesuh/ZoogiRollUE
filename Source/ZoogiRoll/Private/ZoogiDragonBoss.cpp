@@ -245,7 +245,10 @@ namespace ZoogiDragon
 			if (APlayerController* Pc = IntroPc())
 			{
 				FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				if (ACameraActor* Cm = G->GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform(FRotator::ZeroRotator, D.Ctr + FVector(0, 0, 400.f)), SP))
+				// b345 (Evan: "I don't want to look at the floor first shot"): the camera starts already at shot A, aimed up at the dragon in the clouds
+				const FVector CamA = D.Ctr + Dir(HY + 140.f + 180.f + 40.f) * D.ER * 1.05f + FVector(0.f, 0.f, D.ER * 0.7f);
+				D.CamP = CamA; D.CamFov = 42.f; D.CamShot = 0;
+				if (ACameraActor* Cm = G->GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform((D.Pos - CamA).Rotation(), CamA), SP))
 				{
 					Cm->GetCameraComponent()->bConstrainAspectRatio = false; Cm->GetCameraComponent()->SetFieldOfView(50.f);
 					D.ICam = Cm; D.IPrev = Pc->GetViewTarget(); Pc->SetViewTarget(Cm);
@@ -271,7 +274,7 @@ namespace ZoogiDragon
 			int32 Shot = 0; FVector Want = Cm->GetActorLocation(); float Fov = 55.f;
 			if (D.S == ES::FlyIn && D.T < D.Dur * 0.42f)
 			{	// A: low on the court, across from where it comes from, looking up as it breaks out of the clouds
-				Shot = 0; Want = D.Ctr + Dir(HY + 140.f + 180.f + 40.f) * D.ER * 1.05f + FVector(0.f, 0.f, D.ER * 0.4f); // off to the side + higher: the centre spire / orbs blocked it Fov = FMath::Lerp(42.f, 58.f, D.T / (D.Dur * 0.42f));
+				Shot = 0; Want = D.Ctr + Dir(HY + 140.f + 180.f + 40.f) * D.ER * 1.05f + FVector(0.f, 0.f, D.ER * 0.7f); /* b345: higher - sky, not floor */ // off to the side + higher: the centre spire / orbs blocked it Fov = FMath::Lerp(42.f, 58.f, D.T / (D.Dur * 0.42f));
 			}
 			else if (D.S == ES::FlyIn)
 			{	// B: ahead of it and off to the side, looking back into its face as it sweeps over the court

@@ -15,10 +15,14 @@ namespace ZoogiSkills
 {
 	enum class EAim : uint8 { Self, Area, Line, Tap, MultiTap, Spots };
 	ZOOGIROLL_API bool IsSkill(FName Id);
+	/** b322 RUNE SEAL: this player has no skills and no REACTION this turn */
+	ZOOGIROLL_API bool Sealed(const AZoogiGameMode* G, int32 Player);
 	/** b179 (Evan Nov 7): the Earthbender effects kept OUT of the skills list (map events / Skill Lab only) - all but Sapphire Wall, Pillar Field, Long Rampart, Fault Line. -ZoogiAllEarthSkills = all in the list */
 	ZOOGIROLL_API bool IsEventOnlyEarth(FName Id);
 	/** b107c: every skill a match hand can hold (not the SKILL LAB) */
 	ZOOGIROLL_API TArray<FName> AllSkillIds();
+	/** b337 (Evan): skills taken out of the skill list (now items, pickups, map events, boss attacks or gone). Their effects still run when the game casts them. */
+	ZOOGIROLL_API bool Retired(FName Id);
 	/** b108 SKILL LAB RESET: every skill leftover off the field (walls, mines, shields, buffs, bolts, wolves, timed hits, Fab effects) */
 	ZOOGIROLL_API void ClearField(AZoogiGameMode* G);
 	ZOOGIROLL_API EAim AimOf(FName Id);
@@ -36,6 +40,8 @@ namespace ZoogiSkills
 	/** b67 (Evan: "the CPU must play as a real person would"): the CPU opens the same target pick, its cursor glides to the
 	 *  targets it chose, then FIRE - the skill runs (the card was already paid by its commit). Self skills run straight away. */
 	ZOOGIROLL_API void CpuCast(AZoogiGameMode* G, FName Id);
+	/** b335 (Evan: "superpowers aren't activating at the place of the zoogi"): CpuCast centred on the caster - areas / spots land on the Zoogi, walls rise right in front of it. */
+	ZOOGIROLL_API void SelfCast(AZoogiGameMode* G, FName Id);
 	/** b67: a CPU pick is on screen */
 	ZOOGIROLL_API bool CpuPicking();
 	/** b76: a skill's effect is still playing out (the menu stays hidden meanwhile) */
@@ -57,6 +63,8 @@ namespace ZoogiSkills
 	ZOOGIROLL_API void SetAwakenStrength();
 	/** b100: a Zoogi's Awaken power = one of the skills at its full (pre-b100) strength, auto-aimed, no SP. */
 	ZOOGIROLL_API void AwakenCast(AZoogiGameMode* G, AZoogiBall* B, FName Id);
+	/** b355: the Awaken goes off at the landing point the player picked (area / spot / line skills centred there; self skills from the Zoogi). Never the Wolf Pack. */
+	ZOOGIROLL_API void AwakenCastAt(AZoogiGameMode* G, AZoogiBall* B, FName Id, const FVector& At);
 	/** b107 SKILL LAB: cast Id from Caster (auto-aimed, card strength x the lab tuning), whoever's turn it is. */
 	ZOOGIROLL_API void LabCast(AZoogiGameMode* G, AZoogiBall* Caster, FName Id);
 	/** b77 (Evan: "when Wolf Pack is selected you get a separate wolf icon that replaces the CONTROL button and activates the
@@ -104,13 +112,29 @@ namespace ZoogiSkills
 	ZOOGIROLL_API bool BeginGrenade(AZoogiGameMode* G, AZoogiBall* B);
 	/** b137: ITEM -> a weapon from the collection (grenade / sword / staff / gatling / disc): its pick, or straight away (sword) */
 	ZOOGIROLL_API bool BeginWeapon(AZoogiGameMode* G, AZoogiBall* B, FName Weapon);
+	/** b334 (Evan: GUARD = ICE WALL, draw the line, the game pauses): the skill's normal pick with no card - FIRE spends Cost SP and casts it, CANCEL spends nothing. */
+	ZOOGIROLL_API bool BeginFreeCast(AZoogiGameMode* G, AZoogiBall* B, FName Id, int32 Cost);
+	/** b337: a SUPERPOWER skill's target pick (already paid; cancel / 30 s = cast on the best target). */
+	ZOOGIROLL_API bool BeginPowerPick(AZoogiGameMode* G, AZoogiBall* B, FName Id);
+	/** b366: the GUARD pick opened during a rival's roll (stays open when that Zoogi is the active one, not the caster). */
+	ZOOGIROLL_API bool BeginRollGuard(AZoogiGameMode* G, AZoogiBall* B, FName Id, int32 Cost);
+	/** b368 test: direction away from this player's two banded (TETHER) rivals; false when none. */
+	ZOOGIROLL_API bool TetherAwayDir(AZoogiGameMode* G, int32 Pi, FVector& OutDir);
 	/** b139a: the Volcano's world meteor strike (the old FIRE METEORS effect) at At */
 	ZOOGIROLL_API void WorldFireMeteors(AZoogiGameMode* G, const FVector& At, float R);
+	/** b338 (Evan): GLACIER LANCE is a Frozen map event - anything in the circle is launched up and out of the arena. */
+	ZOOGIROLL_API void WorldGlacierLance(AZoogiGameMode* G, const FVector& At, float R);
+	/** b338 (Evan): boss attacks - tide_shift / hex (every raid boss), pillar_field / fault_line (Meadow boss). Aimed at the Zoogi Target. */
+	ZOOGIROLL_API bool BossCast(AZoogiGameMode* G, FName Id, AZoogiBall* Target);
+	/** b338 (Evan): field pickups from the orb generator - ricochet / star_magnet act at once for B, rune_seal goes into ITEM (a CPU seals its nearest rival). */
+	ZOOGIROLL_API bool FieldPickup(AZoogiGameMode* G, AZoogiBall* B, FName Id);
 	/** b130: a thrown grenade landed - the Energy Shockwave (pull, then blast) bursts at At */
 	ZOOGIROLL_API void GrenadeBoom(AZoogiGameMode* G, AZoogiBall* B, const FVector& At);
 	/** b83 (Evan: GUARD "can only be selected once; once the turn ends it activates and the Zoogi is covered by a solid barrier until
 	 *  its next turn; it cracks more and more over three perfect hits and two critical hits"). -ZoogiOldGuard = the card only. */
 	ZOOGIROLL_API bool GuardBusy(const AZoogiGameMode* G, int32 Player);
+	/** b373: this Zoogi has a WOOD SHIELD up right now */
+	ZOOGIROLL_API bool IsShielded(const AZoogiBall* B);
 	/** b272 HEX: this player's next turn has no aim line and 70% max power */
 	ZOOGIROLL_API bool Hexed(const AZoogiGameMode* G, int32 Player);
 	ZOOGIROLL_API void GuardArm(AZoogiGameMode* G, int32 Player);

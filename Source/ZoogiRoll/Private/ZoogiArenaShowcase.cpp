@@ -63,6 +63,13 @@ void AZoogiArenaShowcase::MaybeStart(UWorld* World, const FString& ArenaSlug)
 		S->Poses.Insert(FPose{ TEXT("buzzy_34"),     FVector(0, -300, -100),   270.f, 29.f, 4400.f, 80.f }, 0);
 		S->Poses.Insert(FPose{ TEXT("buzzy_top"),    FVector(0, 0, 0),         270.f, 86.f, 5400.f, 62.f }, 0);
 	}
+	if (ArenaSlug.Contains(TEXT("neon")) || ArenaSlug.Contains(TEXT("night")) || FParse::Param(FCommandLine::Get(), TEXT("ZoogiStandShots")))
+	{	// b372: crowd / stands review (pods at r ~2950 z 300, the stand ring beyond)
+		S->Poses.Insert(FPose{ TEXT("stand_pod"),    FVector(-2416.f, -1692.f, 320.f), 215.f, 14.f, 1300.f, 70.f }, 0);
+		S->Poses.Insert(FPose{ TEXT("stand_pod_hi"), FVector(-2416.f, -1692.f, 320.f), 215.f, 40.f, 1600.f, 70.f }, 0);
+		S->Poses.Insert(FPose{ TEXT("stand_ring"),   FVector(2700.f, 2700.f, 400.f), 45.f, 12.f, 2600.f, 70.f }, 0);
+		S->Poses.Insert(FPose{ TEXT("stand_ring_side"), FVector(3600.f, 0.f, 400.f), 90.f, 10.f, 1800.f, 75.f }, 0);
+	}
 	if (ArenaSlug.Contains(TEXT("ice")) || ArenaSlug.Contains(TEXT("frozen")))
 	{
 		// Buzzy Frozen Ring compositions (screen up = -Y, the art orientation): top-down, 3/4, hero, hub, plus a damaged top.

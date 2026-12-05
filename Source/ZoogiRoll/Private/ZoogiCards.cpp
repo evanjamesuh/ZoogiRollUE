@@ -120,6 +120,8 @@ void FZoogiCardTune::Load()
 		GConfig->GetInt(S, TEXT("DrawPerTurn"), DrawPerTurn, GGameIni);
 		GConfig->GetInt(S, TEXT("HandCap"), HandCap, GGameIni);
 		GConfig->GetInt(S, TEXT("EnergyPerTurn"), EnergyPerTurn, GGameIni);
+		GConfig->GetInt(S, TEXT("EnergyStart"), EnergyStart, GGameIni);
+		GConfig->GetInt(S, TEXT("EnergyGrow"), EnergyGrow, GGameIni);
 		GConfig->GetInt(S, TEXT("DeckSize"), DeckSize, GGameIni);
 		GConfig->GetInt(S, TEXT("MaxCopies"), MaxCopies, GGameIni);
 		GConfig->GetInt(S, TEXT("MaxCardsPerCommit"), MaxCardsPerCommit, GGameIni);
@@ -360,6 +362,7 @@ bool FZoogiCardRules::Init(TSharedPtr<IZoogiCardBackend> InBackend, const FZoogi
 	{
 		// b111 (Evan: "selected skills aren't making it to gameplay"): a hand of 1..DeckSize picked skills is legal - a hand short of
 		// DeckSize used to fail here and the whole starter deck (Heavy Roll / Storm / Guard / Precision...) replaced it
+		if (Decks[P].Num() == 0 && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiAnyHand"))) { OutLog += FString::Printf(TEXT(" P%d no skills (empty loadout);"), P + 1); continue; } // b321
 		const int32 WantN = (Decks[P].Num() >= 1 && Decks[P].Num() <= TuneV.DeckSize) ? Decks[P].Num() : TuneV.DeckSize;
 		const bool bOk = ZoogiCards::ValidateDeck(Decks[P], *BackendPtr, WantN, TuneV.MaxCopies, Err);
 		if (!bOk) OutLog += FString::Printf(TEXT(" P%d deck invalid (%s) -> fallback;"), P + 1, *Err);
@@ -435,7 +438,11 @@ void FZoogiCardRules::BeginStandby(int32 P, int32 Turn)
 	S.bStandbyOpen = true;
 	S.bCommitted = false;
 	S.Selected.Reset();
-	S.Energy = TuneV.EnergyPerTurn; // refresh, not accumulate
+	{	// b288: SP grows over the match - 3 on your first turn, +2 every turn after, up to the full refresh
+		static const bool bFullSP = FParse::Param(FCommandLine::Get(), TEXT("ZoogiFullSP"));
+		S.Energy = bFullSP ? TuneV.EnergyPerTurn : FMath::Min(TuneV.EnergyPerTurn, TuneV.EnergyStart + TuneV.EnergyGrow * S.StandbyN);
+		++S.StandbyN;
+	}
 	if (int32* Debt = EnergyDebt.Find(P)) { const int32 Take = FMath::Min(*Debt, S.Energy); S.Energy -= Take; if (Spent.IsValidIndex(P)) Spent[P] += Take; EnergyDebt.Remove(P); } // b58: edge hang save paid from this turn
 	if (int32* Bonus = EnergyBonus.Find(P)) { S.Energy += *Bonus; EnergyBonus.Remove(P); } // b87: purple SP orbs collected since
 	Log(P, TEXT("standby"), nullptr, 0, 0, FString::Printf(TEXT("energy=%d"), S.Energy));

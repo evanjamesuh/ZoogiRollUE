@@ -1,6 +1,9 @@
 // BATTLE ROYALE rules + CPU brain (see ZoogiRoyale.h). Free-for-all, real time: every Zoogi drives at once, ring-outs cost a
 // life, the last Zoogi with lives left wins.
 #include "ZoogiRoyale.h"
+#include "Kismet/GameplayStatics.h" // b309 KO cam
+#include "Engine/Engine.h" // b314 playtest
+#include "Engine/GameViewportClient.h"
 #include "ZoogiVoyager.h" // b237
 #include "ZoogiShooter.h" // b234
 #include "ZoogiRoyaleMix.h"
@@ -29,6 +32,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UnrealClient.h"
+#include "ZoogiFlourish.h" // b408
 
 // ------------------------------------------------------------------ tuning / bookkeeping
 
@@ -169,6 +173,79 @@ void AZoogiGameMode::RoyaleSetMode(bool bOn)
 	UE_LOG(LogZoogi, Log, TEXT("Mode: %s (%s)"), bOn ? TEXT("BATTLE ROYALE") : (bComboMode ? TEXT("2v2 COMBO") : TEXT("CLASSIC")), *ZoogiUtil::ArenaName(MenuArena));
 }
 
+namespace ZoogiBrawl
+{
+	static bool GOn = false;
+	bool On() { static const bool bCmd = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBrawl")); return GOn || bCmd; }
+	void SetOn(bool b) { GOn = b; }
+	// b309
+	static const TCHAR* GSkillNames[NumSkills] = { TEXT("ENERGY SHOCKWAVE"), TEXT("WATER CANNON"), TEXT("CRESCENT SLASH"), TEXT("FIRE METEORS"), TEXT("ENERGY BUFF"), TEXT("RECOVERY ROLL"), TEXT("EDGE SAVE") };
+	static const float GSkillCD[NumSkills] = { 6.f, 5.f, 4.f, 8.f, 12.f, 5.f, 10.f };
+	const TCHAR* SkillName(int32 i) { return (i >= 0 && i < NumSkills) ? GSkillNames[i] : TEXT(""); }
+	float SkillCooldown(int32 i) { return (i >= 0 && i < NumSkills) ? GSkillCD[i] : 5.f; }
+	bool& MenuOpen() { static bool b = false; return b; }
+	bool& DashAim() { static bool b = false; return b; }
+	FVector2D& DashBase() { static FVector2D v = FVector2D::ZeroVector; return v; }
+	FVector2D& DashNow() { static FVector2D v = FVector2D::ZeroVector; return v; }
+	FVector2D MenuAnchorPx(const FVector2D& View)
+	{	// same clamp as ZoogiP5Command PlaceAnchor (b276); portrait: a fixed spot above the move stick (the Zoogi moves too much)
+		const float Sc = FMath::Clamp(FMath::Min(View.X, View.Y) / 1080.f, 0.45f, 2.f) * (View.X < View.Y ? 1.25f : 1.f);
+		FVector2D Pc = View.X > View.Y ? FVector2D(View.X * 0.76f, View.Y * 0.80f) : FVector2D(View.X - 16.f - 495.f * Sc, View.Y * 0.58f);
+		const float MaxX = View.X - 16.f - 495.f * Sc, MinX = 16.f + 390.f * Sc;
+		Pc.X = MaxX >= MinX ? FMath::Clamp(Pc.X, MinX, MaxX) : MaxX;
+		Pc.Y = FMath::Clamp(Pc.Y, 215.f * Sc, View.Y - 140.f * Sc);
+		return Pc;
+	}
+	FHud Hud(const FVector2D& View)
+	{	// b310: the same spots the classic pad uses - REACTION (right edge, 60% down, 1.3x) and SUPERPOWER (landscape 76% / 80%)
+		const ZoogiRoyaleUI::FPad Pad = ZoogiRoyaleUI::Layout(View);
+		const float U = Pad.U, W = View.X, Ht = View.Y;
+		const bool bPortrait = Ht > W;
+		FHud O; O.U = U;
+		O.GuardR = Pad.JumpR * 1.3f;
+		O.GuardC = FVector2D(W - 1.55f * O.GuardR, Ht * 0.6f);
+		O.StickR = Pad.MorphR;
+		{	// b311: the SUPERPOWER star's place in the P5 menu - just left of ATTACK's left end (ATTACK = anchor + (250, 95), 330 wide)
+			const float Sc = FMath::Clamp(FMath::Min(W, Ht) / 1080.f, 0.45f, 2.f) * (bPortrait ? 1.25f : 1.f);
+			const FVector2D A = MenuAnchorPx(View);
+			O.StickC = FVector2D(A.X + 85.f * Sc - O.StickR - 22.f * Sc, A.Y + 30.f * Sc);
+		}
+		O.ImpR = O.SkillR = Pad.MorphR * 0.72f;
+		if (bPortrait)
+		{
+			O.SkillC = FVector2D(O.StickC.X - O.StickR - O.SkillR - 60.f * U, O.StickC.Y + O.StickR * 0.25f);
+			O.ImpC = FVector2D(O.StickC.X, O.StickC.Y - O.StickR - O.ImpR - 70.f * U);
+		}
+		else
+		{
+			O.SkillC = FVector2D(O.GuardC.X, Ht - O.SkillR - 40.f * U);
+			O.ImpC = FVector2D(O.StickC.X, O.StickC.Y - O.StickR - O.ImpR - 70.f * U);
+		}
+		// skills menu: a column left of GUARD, its bottom just above the stick row
+		const float RowW = (bPortrait ? 460.f : 400.f) * U, RowH = (bPortrait ? 78.f : 66.f) * U, Gap = 10.f * U;
+		const float RowR = bPortrait ? W - 2.9f * O.GuardR : O.GuardC.X - O.GuardR * 1.5f;
+		const float RowB = bPortrait ? O.ImpC.Y + O.ImpR : O.StickC.Y - O.StickR - 24.f * U;
+		for (int32 i = 0; i < NumSkills; ++i)
+		{
+			const float Bt = RowB - (NumSkills - 1 - i) * (RowH + Gap);
+			O.Rows.Add(FBox2D(FVector2D(RowR - RowW, Bt - RowH), FVector2D(RowR, Bt)));
+		}
+		return O;
+	}
+	static double GKOUntil = 0.0;
+	void KOCam(UWorld* W)
+	{
+		if (!W) return;
+		GKOUntil = FPlatformTime::Seconds() + 1.1;
+		UGameplayStatics::SetGlobalTimeDilation(W, 0.25f);
+	}
+	float KOCamLeft() { return FMath::Max(0.f, (float)(GKOUntil - FPlatformTime::Seconds())); }
+	void TickKOCam(UWorld* W)
+	{
+		if (GKOUntil > 0.0 && FPlatformTime::Seconds() >= GKOUntil) { GKOUntil = 0.0; if (W) UGameplayStatics::SetGlobalTimeDilation(W, 1.f); }
+	}
+}
+
 void AZoogiGameMode::RoyaleStartMatch()
 {
 	const FZoogiRoyaleTune& T = FZoogiRoyaleTune::Get();
@@ -178,7 +255,7 @@ void AZoogiGameMode::RoyaleStartMatch()
 	if (Arena->GetTheme() != MenuArena) Arena->Build(MenuArena);
 	Arena->ResetRocks();
 	Arena->ResetPieces(); // no stage-forming intro in the brawl: the stage is up from the first frame
-	SpawnOrbs();          // the arena's orbs stay: knocking one off feeds the Awaken charge
+	if (!ZoogiBrawl::On()) SpawnOrbs(); // the arena's orbs stay: knocking one off feeds the Awaken charge (b300: BRAWL has none)
 	const TArray<FZoogiDef>& Roster = ZoogiUtil::Roster();
 	const int32 N = bRoyaleTraining ? FMath::Clamp(1 + RoyaleTrainBots, 1, 4) : FMath::Clamp(MenuNumPlayers, 2, 4);
 	Royale.Reset(N, T.Lives);
@@ -201,7 +278,7 @@ void AZoogiGameMode::RoyaleStartMatch()
 		B->SpawnYaw = Yaw;
 		B->AimYaw = Yaw;
 		B->SetActiveTurn(true); // everyone is "live": rings, trails, sparkles
-		B->EnableMorph();       // every Zoogi is the transforming model here (ZoogiMorph.h)
+		if (!ZoogiBrawl::On()) B->EnableMorph(); // every Zoogi is the transforming model here (ZoogiMorph.h); b300 BRAWL: plain marbles
 		Balls.Add(B);
 	}
 	Royale.P.SetNum(Balls.Num());
@@ -219,7 +296,7 @@ void AZoogiGameMode::RoyaleStartMatch()
 	Banner.Reset();
 	Royale.Step = EZoogiRoyaleStep::Countdown;
 	Royale.StepTime = 0.f;
-	BigText = TEXT("BATTLE ROYALE");
+	BigText = ZoogiBrawl::On() ? TEXT("BRAWL!") : TEXT("BATTLE ROYALE");
 	BigColor = FLinearColor(1.f, 0.78f, 0.2f);
 	BigAge = 0.f;
 	NotifyMatchEvent(EZoogiMatchEvent::MatchStart, 0); // arena music + announcer
@@ -228,7 +305,8 @@ void AZoogiGameMode::RoyaleStartMatch()
 	UE_LOG(LogZoogi, Log, TEXT("ROYALE start: %d Zoogis, %d lives each, human %s, arena %s"), Balls.Num(), T.Lives,
 		Royale.HumanIndex >= 0 ? *FString::Printf(TEXT("P%d"), Royale.HumanIndex + 1) : TEXT("none (spectate)"), *ZoogiUtil::ArenaName(MenuArena));
 	TakeShotDelayed(TEXT("royale_countdown"), 1.2f);
-	RoyaleHeroStart(); // Oct 31: the human as the new crystal-mech model (bots keep the transform model)
+	if (!ZoogiBrawl::On()) RoyaleHeroStart(); // Oct 31: the human as the new crystal-mech model (bots keep the transform model)
+	ZoogiFlourish::OnStart(this); // b408
 	ZoogiShooter::OnStart(this); // b234: SHOOTER modes (Voyager soldiers, lives / teams / waves)
 	ZoogiStageShift::OnMatchStart(this); // b46
 	if (bRoyaleTraining)
@@ -348,6 +426,7 @@ void AZoogiGameMode::RoyaleTick(float Dt)
 {
 	const FZoogiRoyaleTune& T = FZoogiRoyaleTune::Get();
 	Royale.StepTime += Dt;
+	RoyaleBrawlTick(Dt); // b309
 	{
 		const float Now = GetWorld()->GetTimeSeconds();
 		Royale.Dmg.RemoveAll([Now](const FZoogiRoyaleDmg& D) { return Now - D.Born > 1.4f; });
@@ -412,6 +491,11 @@ void AZoogiGameMode::RoyaleTick(float Dt)
 			}
 			R.MorphCD = FMath::Max(0.f, R.MorphCD - Dt);
 			R.MorphT += Dt;
+			R.GuardLeft = FMath::Max(0.f, R.GuardLeft - Dt); R.GuardCD = FMath::Max(0.f, R.GuardCD - Dt); R.ImpulseCD = FMath::Max(0.f, R.ImpulseCD - Dt); // b300
+			R.FrozenLeft = FMath::Max(0.f, R.FrozenLeft - Dt); // b312
+			R.GripLeft = FMath::Max(0.f, R.GripLeft - Dt); // b315
+			R.DashCD = FMath::Max(0.f, R.DashCD - Dt); R.EdgeSaveLeft = FMath::Max(0.f, R.EdgeSaveLeft - Dt); for (float& Cd : R.SkillCD) Cd = FMath::Max(0.f, Cd - Dt); // b309
+			if (R.BuffLeft > 0.f) { R.BuffLeft -= Dt; if (R.BuffLeft <= 0.f) { R.BuffLeft = 0.f; B->SetMassScale(1.f); B->SetModelScale(1.f); } }
 			R.FireCD = FMath::Max(0.f, R.FireCD - Dt);
 			R.JumpCD = FMath::Max(0.f, R.JumpCD - Dt);
 			R.DodgeCD = FMath::Max(0.f, R.DodgeCD - Dt);
@@ -438,12 +522,14 @@ void AZoogiGameMode::RoyaleTick(float Dt)
 					if (Push > 0.f) R.Move -= Out * Push * 0.8f;
 				}
 			}
+			else if (ZoogiFlourish::On()) R.Move = FVector2D::ZeroVector; // b408: the ally rolls with you (no rival brain)
 			else RoyaleTickCPU(i, Dt);
+			ZoogiFlourish::Drive(this, i, R.Move); // b408
 			if (R.StunLeft > 0.f) { R.StunLeft -= Dt; R.Move = FVector2D::ZeroVector; } // knocked back: momentum carries it
 			const bool bMorphing = R.MorphT < ZoogiRoyaleFeel::MorphSeconds;
 			B->DriveInput = R.Move.GetClampedToMaxSize(1.f) * (bMorphing ? T.MorphDriveMul : 1.f);
-			B->DriveAccel = T.Accel * (R.IsAwake() ? T.AwakenAccelMul : 1.f) * (R.bRobot ? T.RobotAccelMul : 1.f);
-			B->DriveMaxSpeed = T.MaxSpeed * (R.IsAwake() ? T.AwakenSpeedMul : 1.f) * (R.bRobot ? T.RobotSpeedMul : 1.f);
+			B->DriveAccel = T.Accel * (R.IsAwake() ? T.AwakenAccelMul : 1.f) * (R.bRobot ? T.RobotAccelMul : 1.f) * ZoogiFlourish::AccelMul(this, i);
+			B->DriveMaxSpeed = T.MaxSpeed * (R.IsAwake() ? T.AwakenSpeedMul : 1.f) * (R.bRobot ? T.RobotSpeedMul : 1.f) * ZoogiFlourish::SpeedMul(this, i);
 			if (R.bRobot) B->AimYaw = R.FacingYaw;
 			else if (!B->DriveInput.IsNearlyZero(0.15f)) B->AimYaw = FMath::RadiansToDegrees(FMath::Atan2(B->DriveInput.Y, B->DriveInput.X));
 			if (B->Morph) B->Morph->SetFacingYaw(R.bRobot ? R.FacingYaw : B->AimYaw);
@@ -479,6 +565,7 @@ void AZoogiGameMode::RoyaleTick(float Dt)
 	}
 	RoyaleHeroTick(Dt); // Oct 31: hero model + relics
 	ZoogiShooter::Tick(this, Dt); // b234: the Voyager soldiers
+	ZoogiFlourish::Tick(this, Dt); // b408
 	ZoogiStageShift::RoyaleTick(this, Dt); // b46: Ancient eruption phase
 	RoyaleFrameDump(Dt);
 }
@@ -597,6 +684,19 @@ void AZoogiGameMode::RoyaleCheckOuts()
 
 void AZoogiGameMode::RoyaleRingOut(AZoogiBall* B)
 {
+	if (ZoogiBrawl::On() && B && Royale.Step == EZoogiRoyaleStep::Fight) // b309 KNOCKOUT CAM
+	{
+		if (Royale.P.IsValidIndex(B->PlayerIndex))
+		{	// b314: why did they fall - knocked (hit in the last 2.5 s) or on their own
+			const FZoogiRoyalePlayer& Rp = Royale.P[B->PlayerIndex];
+			const float Since = Clock - Rp.LastHitAt;
+			UE_LOG(LogZoogi, Log, TEXT("BRAWL ringout P%d%s: %s (last hit by P%d %.1f s ago, own dash %.1f s ago)"), B->PlayerIndex + 1, B->PlayerIndex == Royale.HumanIndex ? TEXT(" (HUMAN)") : TEXT(""),
+				(Since < 2.5f && Rp.LastHitBy >= 0) ? TEXT("KNOCKED") : TEXT("SELF"), Rp.LastHitBy + 1, Since, Clock - Rp.DashAt);
+		}
+		ZoogiBrawl::KOCam(GetWorld());
+		BigText = TEXT("KNOCKOUT!"); BigColor = FLinearColor(0.95f, 0.08f, 0.12f); BigAge = 0.f;
+		ZoogiUtil::PlaySfx(this, TEXT("CritBoom"), 0.8f, 0.8f);
+	}
 	RoyaleLoseLife(B, false);
 }
 
@@ -635,7 +735,7 @@ void AZoogiGameMode::RoyaleLoseLife(AZoogiBall* B, bool bDestroyed)
 	const int32 By = R.LastHitBy;
 	const bool bCredit = Royale.P.IsValidIndex(By) && By != i && Balls.IsValidIndex(By) && (Clock - R.LastHitAt) <= T.CreditSeconds;
 	if (R.IsAwake()) RoyaleEndAwaken(i);
-	if (!bRoyaleTraining && !ZoogiRoyaleMix::ActionRound() && !ZoogiShooter::KeepLives(this)) R.Lives = FMath::Max(0, R.Lives - 1); // training: endless; b149: a royale-mix action round too (falls cost points)
+	if (!bRoyaleTraining && !ZoogiRoyaleMix::ActionRound() && !ZoogiShooter::KeepLives(this) && !(ZoogiFlourish::On() && i != Royale.HumanIndex) /* b408: the ally stays */) R.Lives = FMath::Max(0, R.Lives - 1); // training: endless; b149: a royale-mix action round too (falls cost points)
 	R.Falls++;
 	R.LastHitBy = -1;
 	if (!bRoyaleTraining && i != Royale.HumanIndex) RoyaleRelicDrop(i, B->BallLocation()); // Oct 31: bots leave a relic behind
@@ -795,6 +895,7 @@ bool AZoogiGameMode::RoyaleAwaken(int32 Idx, const TCHAR* Who)
 	FZoogiRoyalePlayer& R = Royale.P[Idx];
 	AZoogiBall* B = Balls[Idx];
 	if (!B || B->bOut || !R.IsIn() || R.RespawnIn >= 0.f || R.IsAwake() || R.Charge < 0.999f) return false;
+	if (ZoogiBrawl::On()) return false; // b300: BRAWL has GUARD + IMPULSE instead
 	const EZoogiArtifact A = ZoogiArtifacts::Affinity(B->Def.Id);
 	const FLinearColor Col = ZoogiArtifacts::Color(A);
 	R.Charge = 0.f;
@@ -846,6 +947,341 @@ bool AZoogiGameMode::RoyaleAwaken(int32 Idx, const TCHAR* Who)
 	return true;
 }
 
+bool AZoogiGameMode::RoyaleBrawlGuard(int32 Idx, const TCHAR* Who)
+{
+	if (!ZoogiBrawl::On() || !bRoyaleMode || Royale.Step != EZoogiRoyaleStep::Fight || !Balls.IsValidIndex(Idx) || !Royale.P.IsValidIndex(Idx)) return false;
+	FZoogiRoyalePlayer& R = Royale.P[Idx];
+	AZoogiBall* B = Balls[Idx];
+	if (!B || B->bOut || !R.IsIn() || R.RespawnIn >= 0.f || R.GuardCD > 0.f) return false;
+	if (R.FrozenLeft > 0.f) return false; // b312
+	R.GuardLeft = ZoogiBrawl::GuardSeconds;
+	R.GuardCD = ZoogiBrawl::GuardCooldown;
+	R.DashLen = 0.f;
+	const FVector L = B->BallLocation();
+	if (B->Sphere) B->Sphere->SetPhysicsLinearVelocity(FVector(0.f, 0.f, FMath::Min(0.f, (float)B->GetBallVelocity().Z))); // b312: the shield plants you
+	{	// b312: shield faces the nearest rival until the stick aims it
+		float Bd = 1e9f;
+		for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+		{
+			if (j == Idx || !Balls[j] || Balls[j]->bOut || !Royale.P[j].IsIn()) continue;
+			const FVector D = Balls[j]->BallLocation() - L; const float Ds = D.Size2D();
+			if (Ds < Bd && Ds > 1.f) { Bd = Ds; R.ShieldDir = FVector2D(D.X, D.Y) / Ds; }
+		}
+	}
+	ZoogiUtil::PlaySfx(this, TEXT("UiConfirm"), 0.7f, 0.8f);
+	if (Idx == Royale.HumanIndex) AddPopup(TEXT("GUARD!"), L + FVector(0, 0, 170.f), FLinearColor(0.35f, 0.85f, 1.f));
+	UE_LOG(LogZoogi, Log, TEXT("BRAWL guard P%d (%s)"), Idx + 1, Who);
+	return true;
+}
+
+bool AZoogiGameMode::RoyaleBrawlImpulse(int32 Idx, const TCHAR* Who)
+{
+	if (!ZoogiBrawl::On() || !bRoyaleMode || Royale.Step != EZoogiRoyaleStep::Fight || !Balls.IsValidIndex(Idx) || !Royale.P.IsValidIndex(Idx)) return false;
+	FZoogiRoyalePlayer& R = Royale.P[Idx];
+	AZoogiBall* B = Balls[Idx];
+	if (!B || B->bOut || !R.IsIn() || R.RespawnIn >= 0.f || R.ImpulseCD > 0.f || R.FrozenLeft > 0.f) return false;
+	const FZoogiRoyaleTune& T = FZoogiRoyaleTune::Get();
+	R.ImpulseCD = ZoogiBrawl::ImpulseCooldown;
+	const FVector L = B->BallLocation();
+	const FLinearColor Col = ZoogiUtil::PlayerColor(Idx);
+	AZoogiFX::Spawn(GetWorld(), FVector(L.X, L.Y, RoyaleFloorZ + 4.f), Col.CopyWithNewOpacity(0.7f), ZoogiBrawl::ImpulseRadius, 0.4f, true, 7.f); // b315: ring only (the dome wave hid the field)
+	ZoogiUtil::PlaySfx(this, TEXT("CritBoom"), 0.6f, 1.15f);
+	int32 Hit = 0;
+	for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+	{
+		AZoogiBall* O = Balls[j];
+		FZoogiRoyalePlayer& RO = Royale.P[j];
+		if (j == Idx || !O || O->bOut || !RO.IsIn() || RO.ShieldLeft > 0.f || RO.RespawnIn >= 0.f) continue;
+		FVector D = O->BallLocation() - L; D.Z = 0.f;
+		const float Dist = D.Size();
+		if (Dist > ZoogiBrawl::ImpulseRadius || Dist < 1.f) continue;
+		if (RO.GuardLeft > 0.f) { AddPopup(TEXT("BLOCKED!"), O->BallLocation() + FVector(0, 0, 130.f), FLinearColor(0.35f, 0.85f, 1.f)); continue; }
+		const float K = (1.f - 0.45f * Dist / ZoogiBrawl::ImpulseRadius) * Royale.Surge;
+		FZoogiRoyaleKick Kick;
+		Kick.Victim = j;
+		Kick.DeltaV = D / Dist * ZoogiBrawl::ImpulseSpeed * K + FVector(0, 0, 200.f * K);
+		Royale.Kicks.Add(Kick);
+		RO.LastHitBy = Idx;
+		RO.LastHitAt = Clock;
+		RO.StunLeft = FMath::Max(RO.StunLeft, T.HitStun);
+		++Hit;
+	}
+	AddPopup(TEXT("IMPULSE!"), L + FVector(0, 0, 190.f), Col);
+	if (Idx == Royale.HumanIndex) if (AZoogiPlayerController* PC = Cast<AZoogiPlayerController>(GetWorld()->GetFirstPlayerController())) PC->OnImpact(0.5f);
+	UE_LOG(LogZoogi, Log, TEXT("BRAWL impulse P%d (%s): %d rival(s) blasted"), Idx + 1, Who, Hit);
+	return true;
+}
+
+// b309 BRAWL: DASH + real-time skills -----------------------------------------------------------------------------------
+namespace { struct FBrawlMeteor { FVector P; float T; int32 Owner; }; TArray<FBrawlMeteor> GBrMeteors; }
+
+bool AZoogiGameMode::RoyaleBrawlDash(int32 Idx, const FVector2D& WorldDir, float Frac, const TCHAR* Who)
+{
+	if (!ZoogiBrawl::On() || !bRoyaleMode || Royale.Step != EZoogiRoyaleStep::Fight || !Balls.IsValidIndex(Idx) || !Royale.P.IsValidIndex(Idx) || WorldDir.IsNearlyZero()) return false;
+	FZoogiRoyalePlayer& R = Royale.P[Idx];
+	AZoogiBall* B = Balls[Idx];
+	if (!B || B->bOut || !R.IsIn() || R.RespawnIn >= 0.f || R.DashCD > 0.f || !B->Sphere || R.FrozenLeft > 0.f) return false;
+	const float F = FMath::Clamp(Frac, 0.15f, 1.f);
+	R.GuardLeft = 0.f; // b312: dashing drops the shield
+	{ const FVector L0 = B->BallLocation(); R.DashFrom = FVector2D(L0.X, L0.Y); R.DashLen = 260.f + 760.f * F; } // b312: the lunge stops itself
+	const FVector2D D = WorldDir.GetSafeNormal();
+	{	// b316 EDGE BRAKE: shorten the lunge so it stops a step before the edge
+		for (float Dd = 60.f; Dd <= R.DashLen + 120.f; Dd += 40.f)
+			if (RoyaleDanger(R.DashFrom + D * Dd)) { R.DashLen = FMath::Max(0.f, Dd - 160.f); UE_LOG(LogZoogi, Log, TEXT("BRAWL edge brake P%d: lunge cut to %.0f"), Idx + 1, R.DashLen); break; }
+	}
+	R.DashCD = ZoogiBrawl::DashCooldown; R.DashAt = Clock; R.StunLeft = 0.f;
+	B->Sphere->WakeRigidBody();
+	B->Sphere->SetPhysicsLinearVelocity(FVector(D.X, D.Y, 0.f) * (1100.f + 1000.f * F) + FVector(0, 0, 40.f)); // b312: a bit less top speed
+	B->AimYaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+	const FVector L = B->BallLocation();
+	AZoogiFX::Spawn(GetWorld(), FVector(L.X, L.Y, RoyaleFloorZ + 3.f), ZoogiUtil::PlayerColor(Idx), 150.f, 0.3f, true, 9.f);
+	ZoogiUtil::PlaySfx(this, TEXT("Dash"), Idx == Royale.HumanIndex ? 0.8f : 0.4f, 0.9f + 0.3f * F);
+	return true;
+}
+
+bool AZoogiGameMode::RoyaleBrawlSkill(int32 Idx, int32 Sk, const TCHAR* Who)
+{
+	if (!ZoogiBrawl::On() || !bRoyaleMode || Royale.Step != EZoogiRoyaleStep::Fight || !Balls.IsValidIndex(Idx) || !Royale.P.IsValidIndex(Idx) || Sk < 0 || Sk >= ZoogiBrawl::NumSkills) return false;
+	FZoogiRoyalePlayer& R = Royale.P[Idx];
+	AZoogiBall* B = Balls[Idx];
+	if (!B || B->bOut || !R.IsIn() || R.RespawnIn >= 0.f || R.SkillCD[Sk] > 0.f || !B->Sphere || R.FrozenLeft > 0.f) return false;
+	const FVector L = B->BallLocation();
+	// aim: the nearest rival (in front first) - fast on a phone, the DASH is the precise part
+	FVector V = B->GetBallVelocity(); V.Z = 0.f;
+	FVector Face = V.Size() > 150.f ? V.GetSafeNormal() : FVector(Royale.HumanCamDir.X, Royale.HumanCamDir.Y, 0.f).GetSafeNormal();
+	if (Face.IsNearlyZero()) Face = FVector::ForwardVector;
+	int32 Tg = -1; float Best = 1e9f;
+	for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+	{
+		const AZoogiBall* O = Balls[j];
+		if (j == Idx || !O || O->bOut || !Royale.P[j].IsIn() || Royale.P[j].RespawnIn >= 0.f) continue;
+		FVector D = O->BallLocation() - L; D.Z = 0.f; const float Ds = D.Size(); if (Ds < 1.f) continue;
+		const float Score = Ds * (FVector::DotProduct(D / Ds, Face) > 0.5f ? 0.6f : 1.f);
+		if (Score < Best) { Best = Score; Tg = j; }
+	}
+	const FVector TgL = Tg >= 0 ? Balls[Tg]->BallLocation() : L + Face * 600.f;
+	FVector Aim = TgL - L; Aim.Z = 0.f; Aim = Aim.GetSafeNormal(); if (Aim.IsNearlyZero()) Aim = Face;
+	const FLinearColor Col = ZoogiUtil::PlayerColor(Idx);
+	auto Knock = [&](int32 j, const FVector& Dv, float Stun)
+	{
+		FZoogiRoyalePlayer& RO = Royale.P[j];
+		if (RO.GuardLeft > 0.f) { AddPopup(TEXT("BLOCKED!"), Balls[j]->BallLocation() + FVector(0, 0, 130.f), FLinearColor(0.35f, 0.85f, 1.f)); return; }
+		FZoogiRoyaleKick Kk; Kk.Victim = j; Kk.DeltaV = Dv * Royale.Surge; Royale.Kicks.Add(Kk);
+		RO.LastHitBy = Idx; RO.LastHitAt = Clock; RO.SkillHitAt = Clock; RO.StunLeft = FMath::Max(RO.StunLeft, Stun); RO.FrozenLeft = 0.f;
+	};
+	int32 Hits = 0;
+	switch (Sk)
+	{
+	case 0: // ENERGY SHOCKWAVE: a pulse just ahead blasts everyone around it away
+	{
+		const FVector C = L + Aim * 260.f;
+		AZoogiFX::Spawn(GetWorld(), FVector(C.X, C.Y, RoyaleFloorZ + 4.f), FLinearColor(0.6f, 0.9f, 1.f, 0.7f), 520.f, 0.4f, true, 7.f); // b315: ring only
+		for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+		{
+			if (j == Idx || !Balls[j] || Balls[j]->bOut || !Royale.P[j].IsIn()) continue;
+			FVector D = Balls[j]->BallLocation() - C; D.Z = 0.f; const float Ds = D.Size();
+			if (Ds > 520.f || Ds < 1.f) continue;
+			Knock(j, D / Ds * 1500.f * (1.f - 0.4f * Ds / 520.f) + FVector(0, 0, 160.f), 0.4f); ++Hits;
+		}
+		break;
+	}
+	case 1: // WATER CANNON: a straight jet - the first rival on the line is blasted away
+	{
+		for (int32 k = 1; k <= 8; ++k) AZoogiFX::Spawn(GetWorld(), L + Aim * (k * 160.f) + FVector(0, 0, 30.f), FLinearColor(0.3f, 0.65f, 1.f), 55.f, 0.35f, false, 10.f);
+		int32 Hit = -1; float Hd = 1e9f;
+		for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+		{
+			if (j == Idx || !Balls[j] || Balls[j]->bOut || !Royale.P[j].IsIn()) continue;
+			FVector D = Balls[j]->BallLocation() - L; D.Z = 0.f; const float Along = FVector::DotProduct(D, Aim);
+			if (Along < 0.f || Along > 1400.f || (D - Aim * Along).Size() > 160.f) continue;
+			if (Along < Hd) { Hd = Along; Hit = j; }
+		}
+		if (Hit >= 0) { Knock(Hit, Aim * 1900.f + FVector(0, 0, 140.f), 0.5f); ++Hits; }
+		break;
+	}
+	case 2: // CRESCENT SLASH: a wide slash ahead stuns - follow it with a DASH for a CRITICAL
+	{
+		AZoogiFX::Spawn(GetWorld(), FVector(L.X, L.Y, RoyaleFloorZ + 4.f) + Aim * 250.f, FLinearColor(0.45f, 0.75f, 1.f, 0.7f), 260.f, 0.25f, true, 8.f); // b315: flat, smaller
+		for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+		{
+			if (j == Idx || !Balls[j] || Balls[j]->bOut || !Royale.P[j].IsIn()) continue;
+			FVector D = Balls[j]->BallLocation() - L; D.Z = 0.f; const float Ds = D.Size();
+			if (Ds > 620.f || Ds < 1.f || FVector::DotProduct(D / Ds, Aim) < 0.35f) continue;
+			Knock(j, D / Ds * 500.f, 1.1f); ++Hits;
+			AddPopup(TEXT("SLASHED!"), Balls[j]->BallLocation() + FVector(0, 0, 150.f), FLinearColor(0.45f, 0.75f, 1.f));
+		}
+		break;
+	}
+	case 3: // FIRE METEORS: three meteors fall on the rival's spot - a red ring warns first
+	{
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const FVector P = TgL + FVector(FMath::FRandRange(-140.f, 140.f), FMath::FRandRange(-140.f, 140.f), 0.f);
+			GBrMeteors.Add({ FVector(P.X, P.Y, RoyaleFloorZ), 0.7f + 0.3f * k, Idx });
+			AZoogiFX::Spawn(GetWorld(), FVector(P.X, P.Y, RoyaleFloorZ + 4.f), FLinearColor(1.f, 0.3f, 0.1f), 260.f, 0.7f + 0.3f * k, true, 7.f);
+		}
+		Hits = 1;
+		break;
+	}
+	case 4: // ENERGY BUFF: 5 s heavier + harder hits
+		R.BuffLeft = 5.f; B->SetMassScale(1.8f); B->SetModelScale(1.12f);
+		AZoogiFX::Spawn(GetWorld(), L, FLinearColor(1.f, 0.8f, 0.2f, 0.45f), 130.f, 5.f, false, 5.f, B); // b315: a soft glow, not a sphere over the field
+		Hits = 1; break;
+	case 5: // RECOVERY ROLL: brake hard right now (and a nudge back in near the edge)
+	{
+		FVector In = (Arena ? Arena->GetActorLocation() : FVector::ZeroVector) - L; In.Z = 0.f; In = In.GetSafeNormal();
+		const bool bEdge = RoyaleDanger(FVector2D(L.X, L.Y) + FVector2D(V.X, V.Y) * 0.4f);
+		B->Sphere->SetPhysicsLinearVelocity(V * 0.05f + (bEdge ? In * 450.f : FVector::ZeroVector));
+		AZoogiFX::Spawn(GetWorld(), FVector(L.X, L.Y, RoyaleFloorZ + 3.f), FLinearColor(0.4f, 0.85f, 1.f), 170.f, 0.4f, true, 12.f);
+		Hits = 1; break;
+	}
+	case 6: // EDGE SAVE: for 6 s, rolling off the edge pulls you back in once
+		R.EdgeSaveLeft = 6.f;
+		AZoogiFX::Spawn(GetWorld(), L, FLinearColor(0.45f, 1.f, 0.55f), 150.f, 0.6f, true, 9.f);
+		Hits = 1; break;
+	default: break;
+	}
+	R.SkillCD[Sk] = ZoogiBrawl::SkillCooldown(Sk);
+	AddPopup(FString(ZoogiBrawl::SkillName(Sk)), L + FVector(0, 0, 210.f), Col);
+	ZoogiUtil::PlaySfx(this, TEXT("Zap"), Idx == Royale.HumanIndex ? 0.6f : 0.3f, 1.1f);
+	UE_LOG(LogZoogi, Log, TEXT("BRAWL skill P%d %s (%s): %d hit"), Idx + 1, ZoogiBrawl::SkillName(Sk), Who, Hits);
+	return true;
+}
+
+void AZoogiGameMode::RoyaleBrawlTick(float Dt)
+{
+	ZoogiBrawl::TickKOCam(GetWorld());
+	if (!ZoogiBrawl::On() || Royale.Step != EZoogiRoyaleStep::Fight) { GBrMeteors.Reset(); return; }
+	for (int32 m = GBrMeteors.Num() - 1; m >= 0; --m)
+	{
+		FBrawlMeteor& Mt = GBrMeteors[m];
+		Mt.T -= Dt;
+		if (Mt.T > 0.f) continue;
+		AZoogiFX::Spawn(GetWorld(), Mt.P + FVector(0, 0, 4.f), FLinearColor(1.f, 0.45f, 0.1f, 0.75f), 300.f, 0.35f, true, 8.f); // b315: ring only
+		ZoogiUtil::PlaySfx(this, TEXT("CritBoom"), 0.5f, 1.3f);
+		for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+		{
+			if (j == Mt.Owner || !Balls[j] || Balls[j]->bOut || !Royale.P[j].IsIn() || Royale.P[j].GuardLeft > 0.f) continue;
+			FVector D = Balls[j]->BallLocation() - Mt.P; D.Z = 0.f; const float Ds = D.Size();
+			if (Ds > 300.f) continue;
+			FZoogiRoyaleKick Kk; Kk.Victim = j; Kk.DeltaV = (Ds > 1.f ? D / Ds : FVector(1, 0, 0)) * 1300.f + FVector(0, 0, 260.f); Royale.Kicks.Add(Kk);
+			Royale.P[j].LastHitBy = Mt.Owner; Royale.P[j].LastHitAt = Clock; Royale.P[j].SkillHitAt = Clock;
+		}
+		GBrMeteors.RemoveAtSwap(m);
+	}
+	// b314 PLAYTEST: a bot drives the human side through the real controls (-ZoogiBrawlPlaytest)
+	static const bool bPlaytest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBrawlPlaytest"));
+	if (bPlaytest && !ZoogiFlourish::On() && Royale.P.IsValidIndex(Royale.HumanIndex) && Balls.IsValidIndex(Royale.HumanIndex) && Balls[Royale.HumanIndex] && !Balls[Royale.HumanIndex]->bOut
+		&& Royale.P[Royale.HumanIndex].IsIn() && Royale.P[Royale.HumanIndex].RespawnIn < 0.f)
+	{
+		static float NextAct = 1.5f, AimT = -1.f, SkillT = 6.f; static FVector2D AimDir(1, 0); static float AimFrac = 1.f; static int32 NAim = 0, NShield = 0, NSkill = 0, NDash = 0;
+		const int32 Hi = Royale.HumanIndex;
+		FZoogiRoyalePlayer& Me = Royale.P[Hi];
+		AZoogiBall* Mb = Balls[Hi];
+		const FVector ML = Mb->BallLocation();
+		const AZoogiPlayerController* Zpc = Cast<AZoogiPlayerController>(GetWorld()->GetFirstPlayerController());
+		const float YR = FMath::DegreesToRadians(Zpc ? Zpc->GetRoyaleYaw() : 0.f);
+		const FVector2D Fwd(FMath::Cos(YR), FMath::Sin(YR)), Right(-FMath::Sin(YR), FMath::Cos(YR));
+		FVector2D VS(1600, 900); if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(VS);
+		const ZoogiBrawl::FHud Hb = ZoogiBrawl::Hud(VS);
+		int32 Tg = -1, Fr = -1, Th = -1; float Td = 1e9f;
+		for (int32 j = 0; j < Balls.Num() && j < Royale.P.Num(); ++j)
+		{
+			if (j == Hi || !Balls[j] || Balls[j]->bOut || !Royale.P[j].IsIn() || Royale.P[j].RespawnIn >= 0.f) continue;
+			const FVector OL = Balls[j]->BallLocation(), OV = Balls[j]->GetBallVelocity();
+			const float D = FVector::Dist2D(ML, OL);
+			if (D < Td) { Td = D; Tg = j; }
+			if (Royale.P[j].FrozenLeft > 0.f) Fr = j;
+			const FVector2D Dv(ML.X - OL.X, ML.Y - OL.Y);
+			if (D < 650.f && D > 1.f && FVector2D::DotProduct(FVector2D(OV.X, OV.Y), Dv / D) > 450.f) Th = j;
+		}
+		auto StickFor = [&](const FVector2D& Dd) { ZoogiBrawl::DashAim() = true; ZoogiBrawl::DashBase() = Hb.StickC; ZoogiBrawl::DashNow() = Hb.StickC + Dd; };
+		NextAct -= Dt; SkillT -= Dt;
+		if (Me.GuardLeft > 0.f)
+		{	// shield up: the stick points the shield; a frozen rival = tap ATTACK (shield down) and slingshot into them
+			StickFor(FVector2D(FVector2D::DotProduct(Me.ShieldDir, Right), -FVector2D::DotProduct(Me.ShieldDir, Fwd)) * Hb.StickR * 0.8f);
+			if (Fr >= 0)
+			{
+				Me.GuardLeft = 0.f; ZoogiBrawl::DashAim() = false;
+				UE_LOG(LogZoogi, Log, TEXT("PLAYTEST ATTACK (shield down) -> slingshot at frozen P%d"), Fr + 1);
+				const FVector FL = Balls[Fr]->BallLocation(); AimDir = FVector2D(FL.X - ML.X, FL.Y - ML.Y).GetSafeNormal(); AimFrac = FMath::Clamp(FVector::Dist2D(ML, FL) / 1000.f, 0.35f, 1.f); AimT = 0.35f;
+			}
+		}
+		else if (AimT >= 0.f)
+		{	// aiming: thumb holds the DASH stick (you are planted), pulled back opposite the dash
+			const FVector2D Dd = FVector2D(-FVector2D::DotProduct(AimDir, Right), FVector2D::DotProduct(AimDir, Fwd)) * Hb.StickR * (0.3f + 0.7f * AimFrac);
+			StickFor(Dd);
+			if (NAim < 2 && AimT < 0.3f && AimT + Dt >= 0.3f) TakeShot(FString::Printf(TEXT("pt_aim_%d"), ++NAim));
+			AimT -= Dt;
+			if (AimT < 0.f)
+			{
+				ZoogiBrawl::DashAim() = false;
+				const bool bOk = RoyaleBrawlDash(Hi, AimDir, AimFrac, TEXT("playtest"));
+				UE_LOG(LogZoogi, Log, TEXT("PLAYTEST dash %s (pull %.0f%%, edge ahead %d)"), bOk ? TEXT("released") : TEXT("refused"), AimFrac * 100.f, RoyaleDanger(FVector2D(ML.X, ML.Y) + AimDir * (260.f + 760.f * AimFrac)) ? 1 : 0);
+				if (bOk && NDash++ < 2) TakeShotDelayed(FString::Printf(TEXT("pt_dash_%d"), NDash), 0.25f);
+				NextAct = FMath::FRandRange(1.2f, 2.4f);
+			}
+		}
+		else if (Th >= 0 && Me.GuardCD <= 0.f && Me.FrozenLeft <= 0.f)
+		{	// a rival rams in: GUARD, shield toward them
+			if (RoyaleBrawlGuard(Hi, TEXT("playtest")))
+			{
+				const FVector OL = Balls[Th]->BallLocation(); Me.ShieldDir = FVector2D(OL.X - ML.X, OL.Y - ML.Y).GetSafeNormal();
+				UE_LOG(LogZoogi, Log, TEXT("PLAYTEST GUARD toward P%d"), Th + 1);
+				if (NShield++ < 2) TakeShotDelayed(FString::Printf(TEXT("pt_shield_%d"), NShield), 0.1f);
+			}
+		}
+		else if (SkillT <= 0.f && Tg >= 0 && Td < 900.f)
+		{
+			SkillT = FMath::FRandRange(5.f, 8.f);
+			for (int32 Tries = 0; Tries < 7; ++Tries) { const int32 Sk = FMath::RandRange(0, ZoogiBrawl::NumSkills - 1); if (Me.SkillCD[Sk] <= 0.f && RoyaleBrawlSkill(Hi, Sk, TEXT("playtest"))) { if (NSkill++ < 2) TakeShotDelayed(FString::Printf(TEXT("pt_skill_%d"), NSkill), 0.2f); break; } }
+		}
+		else if (NextAct <= 0.f && Me.DashCD <= 0.f && Me.FrozenLeft <= 0.f && Tg >= 0)
+		{	// line up a dash at the nearest rival (like a person: no edge check)
+			const FVector OL = Balls[Tg]->BallLocation();
+			AimDir = FVector2D(OL.X - ML.X, OL.Y - ML.Y).GetSafeNormal(); AimFrac = FMath::Clamp(Td / 1000.f, 0.3f, 1.f); AimT = FMath::FRandRange(0.6f, 1.0f);
+		}
+		else if (Me.GuardLeft <= 0.f && AimT < 0.f) ZoogiBrawl::DashAim() = false;
+	}
+	// b312: PLANT (aiming the DASH stick, or behind the shield), FROZEN (held in place), the self-stopping lunge
+	for (int32 i = 0; i < Balls.Num() && i < Royale.P.Num(); ++i)
+	{
+		FZoogiRoyalePlayer& R = Royale.P[i];
+		AZoogiBall* B = Balls[i];
+		if (!B || B->bOut || !B->Sphere) continue;
+		const FVector V = B->GetBallVelocity();
+		const bool bPlant = R.GuardLeft > 0.f || (i == Royale.HumanIndex && ZoogiBrawl::DashAim());
+		if (R.FrozenLeft > 0.f) B->Sphere->SetPhysicsLinearVelocity(FVector(0.f, 0.f, FMath::Min(0.f, (float)V.Z)));
+		else if (bPlant) { const float Kp = FMath::Max(0.f, 1.f - 9.f * Dt); B->Sphere->SetPhysicsLinearVelocity(FVector(V.X * Kp, V.Y * Kp, V.Z)); }
+		if (R.DashLen > 0.f)
+		{
+			const FVector L = B->BallLocation();
+			if (FVector2D::Distance(FVector2D(L.X, L.Y), R.DashFrom) >= R.DashLen || Clock - R.DashAt > 1.1f)
+			{
+				const bool bNearEdge = RoyaleDanger(FVector2D(L.X, L.Y) + FVector2D(V.X, V.Y).GetSafeNormal() * 220.f); // b316: no leftover roll toward the edge
+				B->Sphere->SetPhysicsLinearVelocity(bNearEdge ? FVector(0.f, 0.f, FMath::Min(0.f, (float)V.Z)) : FVector(V.X * 0.18f, V.Y * 0.18f, V.Z));
+				R.DashLen = 0.f;
+				R.GripLeft = ZoogiBrawl::GripSeconds; // b315: dig in where the lunge ends
+			}
+		}
+	}
+	// EDGE SAVE: heading off the court -> pulled back in (once)
+	for (int32 i = 0; i < Balls.Num() && i < Royale.P.Num(); ++i)
+	{
+		FZoogiRoyalePlayer& R = Royale.P[i];
+		AZoogiBall* B = Balls[i];
+		if (R.EdgeSaveLeft <= 0.f || !B || B->bOut || !B->Sphere) continue;
+		const FVector L = B->BallLocation(), V = B->GetBallVelocity();
+		if (FVector2D(V.X, V.Y).Size() > 200.f && RoyaleDanger(FVector2D(L.X, L.Y) + FVector2D(V.X, V.Y) * 0.25f))
+		{
+			FVector In = (Arena ? Arena->GetActorLocation() : FVector::ZeroVector) - L; In.Z = 0.f; In = In.GetSafeNormal();
+			B->Sphere->SetPhysicsLinearVelocity(In * FMath::Max(600.f, (float)V.Size2D() * 0.6f) + FVector(0, 0, 120.f));
+			AddPopup(TEXT("EDGE SAVE!"), L + FVector(0, 0, 190.f), FLinearColor(0.45f, 1.f, 0.55f));
+			R.EdgeSaveLeft = 0.f;
+		}
+	}
+}
+
 void AZoogiGameMode::RoyaleEndAwaken(int32 Idx)
 {
 	if (!Royale.P.IsValidIndex(Idx)) return;
@@ -862,6 +1298,7 @@ void AZoogiGameMode::RoyaleEndAwaken(int32 Idx)
 void AZoogiGameMode::RoyaleOnBallHit(AZoogiBall* Self, AActor* Other, const FVector& NormalImpulse, const FHitResult& Hit)
 {
 	if (!Self || !IsRoyaleMatch() || Royale.Step != EZoogiRoyaleStep::Fight) return;
+	if (ZoogiFlourish::On()) return; // b408: you and your ally do not knock each other about
 	if (AZoogiOrb* Orb = Cast<AZoogiOrb>(Other)) { Orb->LastHitBy = Self->PlayerIndex; return; }
 	AZoogiBall* O = Cast<AZoogiBall>(Other);
 	if (!O || O == Self) return;
@@ -884,7 +1321,31 @@ void AZoogiGameMode::RoyaleOnBallHit(AZoogiBall* Self, AActor* Other, const FVec
 		FZoogiRoyalePlayer& RA = Royale.P[Att];
 		FZoogiRoyalePlayer& RV = Royale.P[Vic];
 		if (RV.ShieldLeft > 0.f || RA.ShieldLeft > 0.f) return;
+		const bool bShieldFaces = !ZoogiBrawl::On() || FVector2D::DotProduct(RV.ShieldDir, FVector2D(-Dir.X, -Dir.Y).GetSafeNormal()) >= FMath::Cos(FMath::DegreesToRadians(ZoogiBrawl::ShieldHalfAngle));
+		if (RV.GuardLeft > 0.f && bShieldFaces) // b300 BRAWL GUARD; b312: only from the side the shield faces - the attacker is FROZEN in place
+		{
+			const float Fz = Vic == Royale.HumanIndex ? ZoogiBrawl::FreezeByHuman : (Att == Royale.HumanIndex ? ZoogiBrawl::FreezeByCpu : ZoogiBrawl::FreezeByCpu);
+			RA.FrozenLeft = Fz; RA.DashLen = 0.f;
+			UE_LOG(LogZoogi, Log, TEXT("BRAWL freeze P%d by P%d's shield (%.0f s)"), Att + 1, Vic + 1, Fz); // b314
+			if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiBrawlPlaytest"))) { static int32 NF = 0; if (NF++ < 3) TakeShotDelayed(FString::Printf(TEXT("pt_frozen_%d"), NF), 0.25f); }
+			RA.LastHitBy = Vic; RA.LastHitAt = Now; RA.StunLeft = FMath::Max(RA.StunLeft, Fz);
+			if (Balls.IsValidIndex(Att) && Balls[Att]) { const FVector Va = Balls[Att]->GetBallVelocity(); FZoogiRoyaleKick Stop; Stop.Victim = Att; Stop.DeltaV = FVector(-Va.X, -Va.Y, 0.f); Royale.Kicks.Add(Stop); }
+			if (Balls.IsValidIndex(Att) && Balls[Att]) AddPopup(TEXT("STUNNED!"), Balls[Att]->BallLocation() + FVector(0, 0, 220.f), FLinearColor(1.f, 0.85f, 0.2f));
+			const FVector Mid = (Self->BallLocation() + O->BallLocation()) * 0.5f;
+			AZoogiFX::Spawn(GetWorld(), Mid, FLinearColor(0.35f, 0.85f, 1.f), 200.f, 0.35f, false, 10.f);
+			AddPopup(TEXT("BLOCKED!"), Mid + FVector(0, 0, 130.f), FLinearColor(0.35f, 0.85f, 1.f));
+			ZoogiUtil::PlaySfx(this, TEXT("Clack"), 0.8f, 0.8f);
+			return;
+		}
 		float K = FMath::Min(Closing * T.KnockFrac, T.KnockMax) * Royale.Surge;
+		if (ZoogiBrawl::On()) // b309: a DASH hits twice as hard; dashing into a rival your skill just hit = CRITICAL
+		{
+			if (Now - RA.DashAt < 0.7f) K *= 2.f;
+			if (RA.BuffLeft > 0.f) K *= 1.4f;
+			if ((Now - RV.SkillHitAt < 1.2f && Now - RA.DashAt < 0.7f) || RV.FrozenLeft > 0.f) { K *= 1.5f; RV.FrozenLeft = 0.f; /* b312: a frozen rival = CRITICAL */ UE_LOG(LogZoogi, Log, TEXT("BRAWL CRITICAL P%d -> P%d"), Att + 1, Vic + 1); if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiBrawlPlaytest"))) { static int32 NC = 0; if (NC++ < 3) TakeShotDelayed(FString::Printf(TEXT("pt_critical_%d"), NC), 0.05f); } AddPopup(TEXT("CRITICAL!"), O->BallLocation() + FVector(0, 0, 200.f), FLinearColor(1.f, 0.85f, 0.2f)); ZoogiUtil::PlaySfx(this, TEXT("CritBoom"), 0.7f, 1.2f); }
+			K = FMath::Min(K, T.KnockMax * 3.2f);
+		}
+		if (ZoogiBrawl::On() && RV.GripLeft > 0.f) K *= ZoogiBrawl::GripTaken; // b315: gripping after a lunge
 		if (RA.IsAwake()) K *= T.AwakenKnockMul;
 		if (RV.IsAwake()) K *= T.AwakenTakenMul;
 		if (RV.bRobot) K *= T.RobotTakenMul;
@@ -892,6 +1353,13 @@ void AZoogiGameMode::RoyaleOnBallHit(AZoogiBall* Self, AActor* Other, const FVec
 		Kick.Victim = Vic;
 		Kick.DeltaV = Dir * K + FVector(0, 0, T.KnockLift * FMath::Clamp(K / FMath::Max(1.f, T.KnockMax), 0.f, 1.5f));
 		Royale.Kicks.Add(Kick);
+		RV.FrozenLeft = 0.f; // b312: a hit always breaks the freeze
+		if (ZoogiBrawl::On() && Now - RA.DashAt < 0.9f && Balls.IsValidIndex(Att) && Balls[Att])
+		{	// b312: the dash hands its speed to the rival - you nearly stop where you hit
+			const FVector Va = Balls[Att]->GetBallVelocity();
+			FZoogiRoyaleKick Keep; Keep.Victim = Att; Keep.DeltaV = FVector(-Va.X * 0.85f, -Va.Y * 0.85f, 0.f); Royale.Kicks.Add(Keep);
+			RA.DashLen = 0.f; RA.GripLeft = ZoogiBrawl::GripSeconds; // b315
+		}
 		RV.LastHitBy = Att;
 		RV.LastHitAt = Now;
 		RV.StunLeft = FMath::Max(RV.StunLeft, T.HitStun * FMath::Clamp(K / FMath::Max(1.f, T.KnockMax), 0.2f, 1.f));
@@ -947,6 +1415,34 @@ void AZoogiGameMode::RoyaleTickCPU(int32 Idx, float Dt)
 	{
 		return Balls.IsValidIndex(j) && Royale.P.IsValidIndex(j) && Balls[j] && !Balls[j]->bOut && Royale.P[j].IsIn() && Royale.P[j].RespawnIn < 0.f;
 	};
+	if (ZoogiBrawl::On() && Royale.Step == EZoogiRoyaleStep::Fight && R.FrozenLeft <= 0.f && (R.BrawlThink -= Dt) <= 0.f) // b300 BRAWL: CPU guards incoming rams, impulses rivals near the edge
+	{
+		R.BrawlThink = 0.25f;
+		{	// b309: CPUs dash at a rival in range and use their skills too
+			int32 Tg = -1; float Td = 1e9f;
+			for (int32 j = 0; j < Balls.Num(); ++j) if (j != Idx && Usable(j)) { const float D = FVector::Dist2D(L3, Balls[j]->BallLocation()); if (D < Td) { Td = D; Tg = j; } }
+			if (Tg >= 0)
+			{
+				const FVector Tl = Balls[Tg]->BallLocation();
+				if (R.DashCD <= 0.f && Td > 350.f && Td < 1000.f && FMath::FRand() < 0.3f + 0.3f * Skill)
+				{ const FVector2D Dd(Tl.X - L3.X, Tl.Y - L3.Y); if (!RoyaleDanger(FVector2D(L3.X, L3.Y) + Dd.GetSafeNormal() * FMath::Min(Td + 300.f, 1200.f))) RoyaleBrawlDash(Idx, Dd, FMath::Clamp(Td / 1000.f, 0.4f, 1.f), TEXT("cpu")); }
+				else if (FMath::FRand() < 0.18f + 0.2f * Skill)
+				{ const int32 Sk = FMath::RandRange(0, ZoogiBrawl::NumSkills - 1); if (R.SkillCD[Sk] <= 0.f) RoyaleBrawlSkill(Idx, Sk, TEXT("cpu")); }
+			}
+		}
+		for (int32 j = 0; j < Balls.Num(); ++j)
+		{
+			if (j == Idx || !Usable(j)) continue;
+			const FVector OL3 = Balls[j]->BallLocation(), OV3 = Balls[j]->GetBallVelocity();
+			const FVector2D D(L3.X - OL3.X, L3.Y - OL3.Y);
+			const float Dist = D.Size();
+			const float Closing = Dist > 1.f ? (OV3.X * D.X + OV3.Y * D.Y) / Dist : 0.f;
+			if (R.GuardCD <= 0.f && Dist < 520.f && Closing > 650.f && FMath::FRand() < 0.35f + 0.4f * Skill) { if (RoyaleBrawlGuard(Idx, TEXT("cpu"))) R.ShieldDir = (-D).GetSafeNormal(); break; } // b312: shield toward the rammer
+			const FVector2D OL(OL3.X, OL3.Y);
+			const bool bEdge = OL.Size() > KR * 0.6f;
+			if (R.ImpulseCD <= 0.f && Dist < ZoogiBrawl::ImpulseRadius * 0.8f && (bEdge || FMath::FRand() < 0.15f) && FMath::FRand() < 0.4f + 0.4f * Skill) { RoyaleBrawlImpulse(Idx, TEXT("cpu")); break; }
+		}
+	}
 	FVector2D Want = FVector2D::ZeroVector;
 	FVector2D Home = L.IsNearlyZero() ? FVector2D::ZeroVector : -L.GetSafeNormal();
 	const bool bAnc = Arena && Arena->GetTheme() == EZoogiArena::Ancient; // Oct 31: Royale field - route along the bridges
@@ -1058,7 +1554,7 @@ void AZoogiGameMode::RoyaleTickCPU(int32 Idx, float Dt)
 			const FVector D = L3 - Bo.Pos;
 			if (D.Size() > 520.f || FVector::DotProduct(Bo.Vel.GetSafeNormal(), D.GetSafeNormal()) < 0.93f) continue;
 			R.DodgeCD = 1.2f;
-			if (FMath::FRand() < 0.25f + 0.45f * Skill) RoyaleJump(Idx, TEXT("cpu dodge"));
+			if (!ZoogiBrawl::On() && FMath::FRand() < 0.25f + 0.45f * Skill) RoyaleJump(Idx, TEXT("cpu dodge"));
 			break;
 		}
 	}
@@ -1251,6 +1747,12 @@ void AZoogiGameMode::RoyaleTickBolts(float Dt)
 			if (Copy.Actor.IsValid()) Copy.Actor->Destroy();
 			Royale.Bolts.RemoveAtSwap(k);
 			RoyaleBoltHit(HitBall, Copy, From + Step * HitT);
+			continue;
+		}
+		if (ZoogiShooter::BossHit(this, From, Step, Bo.Owner, Bo.Power)) // b306 BOSS HUNT: the boss's head
+		{
+			if (Bo.Actor.IsValid()) Bo.Actor->Destroy();
+			Royale.Bolts.RemoveAtSwap(k);
 			continue;
 		}
 		if (bWall || Bo.Travel + Step.Size() > T.BoltRange || To.Z < RoyaleFloorZ - 400.f)

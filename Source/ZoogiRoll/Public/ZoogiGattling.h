@@ -29,5 +29,6 @@ namespace ZoogiGattling
 	ZOOGIROLL_API bool Ready(AZoogiGameMode* G);
 	ZOOGIROLL_API bool StartFromMenu(AZoogiGameMode* G, bool bMidRoll = false); // b195: a COMBO can start it mid-roll
 	ZOOGIROLL_API float Meter(int32 Player);
+	ZOOGIROLL_API void AddMeter(int32 Player, float Amount); // b391
 	ZOOGIROLL_API void Reset();
 }

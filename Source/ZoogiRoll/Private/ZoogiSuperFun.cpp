@@ -10,6 +10,7 @@
 //  #7 ARENA EVENTS every second round: Meteor Shower, Low Gravity, Whirlwind, Power Surge.
 //  #8 ULTIMATE FINISH: a knockout during an ultimate replays right away.
 #include "ZoogiActionFun.h"
+#include "ZoogiRoyale.h" // b317
 #include "ZoogiHaptics.h"
 #include "HAL/PlatformTime.h"
 #include "ZoogiRedirect.h"
@@ -33,6 +34,8 @@ namespace ZoogiDuelV2 { bool ReplacesClash(); }
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h" // b340 whirlwinds
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -571,6 +574,8 @@ void UZoogiFunSys::TickUltimate(AZoogiGameMode* G, float Dt, float RealDt)
 
 void UZoogiFunSys::StartClash(AZoogiGameMode* G, AZoogiBall* Att, AZoogiBall* Def)
 {
+	static const bool bPvp = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPvpDuel"));
+	if ((!bPvp && !ZoogiStory::DuelStop() /* b360 */) || ZoogiBrawl::On()) { UE_LOG(LogZoogi, Log, TEXT("CLASH skipped (player vs player duels are off)")); return; } // b317/b319 (Evan)
 	// build 27 (Evan): the clash is a real fight - both Zoogis burst into their ultimate forms, square up at the contact point
 	// and trade punches (world nearly frozen, the forms run at full speed) while the players tap; the winner lands its
 	// signature move, the loser takes the hit and falls, then the roll resumes with the clash result on the knock
@@ -774,7 +779,7 @@ void UZoogiFunSys::SuperContact(AZoogiGameMode* G, AZoogiBall* Sh, AActor* Hit, 
 	const bool bCanAnswer = R->Charges > 0 || Meter(Ri) >= 50.f;
 	static const bool bClashOn = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoClash"));
 	static const bool bClashTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiClashTest")); // proofs: every Zoogi-vs-Zoogi hit clashes
-	if (bClashOn && !bClassicDef && !bClashThisShot && ((bPowered && bCanAnswer) || bClashTest)) { if (ZoogiDuelV2::ReplacesClash()) StartDuel(G, Sh, R); else StartClash(G, Sh, R); return; } // b90 (Evan): no more button-mash - the new duel // build 27: CPU vs CPU clashes too (both transform)
+	if (bClashOn && !bClassicDef && !bClashThisShot && ((bPowered && bCanAnswer) || bClashTest || ZoogiStory::DuelStop() /* b360: the critical-strike stop */)) { if (ZoogiDuelV2::ReplacesClash()) StartDuel(G, Sh, R); else StartClash(G, Sh, R); return; } // b90 (Evan): no more button-mash - the new duel // build 27: CPU vs CPU clashes too (both transform)
 	if (bUltThisShot && !bFusedThisShot)
 	{
 		bFusedThisShot = true;
@@ -833,13 +838,83 @@ void UZoogiFunSys::SetAwakened(AZoogiGameMode* G, int32 Player, bool bOn)
 }
 
 // ------------------------------------------------------------------ arena events
+// b340 (Evan: "fix the whirl winds to be vertical" / "whirl wind slowly attract orbs"): WHIRLWIND puts standing twisters on the court
+namespace ZoogiTwister
+{
+	struct FTw { TWeakObjectPtr<AStaticMeshActor> A; FVector P = FVector::ZeroVector, V = FVector::ZeroVector; };
+	static TArray<FTw> GTw;
+	static void Clear() { for (FTw& T : GTw) if (AStaticMeshActor* A = T.A.Get()) A->Destroy(); GTw.Reset(); }
+	static void Spawn(AZoogiGameMode* G)
+	{
+		Clear();
+		UWorld* W = G ? G->GetWorld() : nullptr;
+		if (!W || !G->Arena) return;
+		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/VFX/KriptoFX/Effect11/Meshes/SM_Tornado.SM_Tornado"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UMaterialInterface* Mi = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/VFX/KriptoFX/Effect11/Materials/MI_KFX_Effect11_TornadoMesh.MI_KFX_Effect11_TornadoMesh"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const FVector C0 = G->Arena->GetActorLocation();
+		float Fz = C0.Z; for (const AZoogiBall* B : G->Balls) if (B && !B->bOut) { Fz = B->BallLocation().Z - ZoogiConst::ZoogiRadius; break; }
+		const float RingR = G->Arena->OrbRingRadiusOverride > 0.f ? G->Arena->OrbRingRadiusOverride : ZoogiConst::OrbRingRadius;
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const float Ang = FMath::FRandRange(0.f, 2.f * PI) + k * PI;
+			FTw T; T.P = FVector(C0.X + FMath::Cos(Ang) * RingR * 0.55f, C0.Y + FMath::Sin(Ang) * RingR * 0.55f, Fz);
+			T.V = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * 90.f;
+			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AStaticMeshActor* A = W->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(T.P), SP);
+			if (A)
+			{
+				A->SetMobility(EComponentMobility::Movable);
+				UStaticMeshComponent* Mc = A->GetStaticMeshComponent();
+				if (M) { Mc->SetStaticMesh(M); if (Mi) Mc->SetMaterial(0, Mi); const FBox Bx = M->GetBoundingBox(); const float H = FMath::Max(1.f, Bx.GetSize().Z); A->SetActorScale3D(FVector(380.f / H)); }
+				else { Mc->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Cone"))); Mc->SetMaterial(0, ZoogiUtil::FxMID(A, FLinearColor(0.85f, 0.95f, 1.f), 3.f)); A->SetActorScale3D(FVector(1.6f, 1.6f, -3.5f)); }
+				Mc->SetCollisionEnabled(ECollisionEnabled::NoCollision); Mc->SetCastShadow(false);
+				A->SetActorRotation(FRotator::ZeroRotator); // standing up
+				T.A = A;
+			}
+			GTw.Add(T);
+		}
+		UE_LOG(LogZoogi, Log, TEXT("WHIRLWIND: %d standing twisters (mesh %s)"), GTw.Num(), M ? TEXT("SM_Tornado") : TEXT("fallback cone"));
+	}
+	static void Tick(AZoogiGameMode* G, float Dt)
+	{
+		if (!G || !G->Arena || GTw.Num() == 0) return;
+		UWorld* W = G->GetWorld();
+		const FVector C0 = G->Arena->GetActorLocation();
+		const float RingR = G->Arena->OrbRingRadiusOverride > 0.f ? G->Arena->OrbRingRadiusOverride : ZoogiConst::OrbRingRadius;
+		static double NextFx = 0.0; const double Now = FPlatformTime::Seconds();
+		for (FTw& T : GTw)
+		{	// drift slowly, turning back toward the middle near the ring
+			T.P += T.V * Dt;
+			FVector Off = T.P - C0; Off.Z = 0.f;
+			if (Off.Size() > RingR * 0.8f) T.V = (-Off).GetSafeNormal() * 90.f;
+			T.V = T.V.RotateAngleAxis(25.f * Dt, FVector::UpVector);
+			if (AStaticMeshActor* A = T.A.Get()) { A->SetActorLocation(T.P); A->AddActorWorldRotation(FRotator(0.f, 540.f * Dt, 0.f)); }
+			// orbs nearby are slowly drawn in, spiralling
+			for (AZoogiOrb* O : G->Orbs)
+			{
+				if (!O || O->bOut || !O->Sphere || !O->Sphere->IsSimulatingPhysics()) continue;
+				FVector D = T.P - O->OrbLocation(); D.Z = 0.f; const float Dd = D.Size();
+				if (Dd > 650.f || Dd < 40.f) continue;
+				const FVector N = D / Dd, Tan(-N.Y, N.X, 0.f);
+				const float K = 1.f - Dd / 650.f;
+				O->Sphere->WakeAllRigidBodies();
+				O->Sphere->SetPhysicsLinearVelocity(O->Sphere->GetPhysicsLinearVelocity() + (N * 260.f + Tan * 160.f) * K * Dt);
+			}
+			if (Now >= NextFx) AZoogiFX::Spawn(W, T.P + FVector(0, 0, 4.f), FLinearColor(0.85f, 0.95f, 1.f), 220.f, 0.6f, true, 6.f);
+		}
+		if (Now >= NextFx) NextFx = Now + 0.5;
+	}
+}
+
 
 void UZoogiFunSys::StartArenaEvent(AZoogiGameMode* G)
 {
 	static const bool bOn = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoArenaEvents"));
 	if (!bOn) return;
+	if (ZoogiStory::MissionStage() >= 0 && !ZoogiStory::BossStop()) return; // b378: story - no random arena events outside the titan fights (the anime has none)
 	EventKind = 1 + (EventSerial++ + FMath::RandRange(0, 3)) % 4;
 	if (bTest) EventKind = 1 + (EventSerial - 1) % 4;
+	if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiWhirlTest"))) EventKind = 3; // b340
 	const TCHAR* Names[] = { TEXT(""), TEXT("METEOR SHOWER"), TEXT("LOW GRAVITY"), TEXT("WHIRLWIND"), TEXT("POWER SURGE") };
 	const TCHAR* Subs[] = { TEXT(""), TEXT("ROCKS RAIN ON THE COURT THIS ROUND"), TEXT("EVERYTHING FLIES HIGHER THIS ROUND"), TEXT("THE ARENA SPINS EVERYTHING THAT ROLLS"), TEXT("EVERYONE +1 CHARGE  +40 SUPER") };
 	EventName = Names[EventKind];
@@ -854,6 +929,7 @@ void UZoogiFunSys::StartArenaEvent(AZoogiGameMode* G)
 			WS->bWorldGravitySet = true; WS->WorldGravityZ = SavedGravity * 0.42f;
 		}
 	}
+	if (EventKind == 3) ZoogiTwister::Spawn(G); // b340
 	if (EventKind == 4)
 		for (int32 i = 0; i < G->Balls.Num(); ++i) if (G->Balls[i]) { G->Balls[i]->Charges = FMath::Min(3, G->Balls[i]->Charges + 1); AddMeter(G, i, 40.f, TEXT("power surge")); }
 	UE_LOG(LogZoogi, Log, TEXT("FUN ARENA EVENT round %d: %s"), G->RoundNumber, Names[EventKind]);
@@ -865,11 +941,13 @@ void UZoogiFunSys::EndArenaEvent()
 	if (bGravityChanged && GetWorld())
 		if (AWorldSettings* WS = GetWorld()->GetWorldSettings()) { WS->WorldGravityZ = SavedGravity; WS->bWorldGravitySet = bSavedWorldGravitySet; }
 	bGravityChanged = false;
+	ZoogiTwister::Clear(); // b340
 	EventKind = 0; EventName.Reset();
 }
 
 void UZoogiFunSys::TickArenaEvent(AZoogiGameMode* G, float Dt)
 {
+	if (EventKind == 3) ZoogiTwister::Tick(G, Dt); // b340: the twisters turn and pull orbs all round (aiming too)
 	if (EventKind == 0 || G->Phase != EZoogiPhase::Rolling) return;
 	UWorld* W = GetWorld();
 	if (EventKind == 1 && G->PhaseTime > 0.4f && G->PhaseTime < 4.5f && Now() >= MeteorNext)

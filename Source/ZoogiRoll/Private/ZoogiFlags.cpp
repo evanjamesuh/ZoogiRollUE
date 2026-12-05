@@ -174,4 +174,5 @@ namespace ZoogiFlags
 		GT += FMath::Min(Dt, 0.05f);
 		for (FFlag& F : GF) Wave(F, false);
 	}
+	void SetHidden(bool bHide) { for (TWeakObjectPtr<AActor>& A : GActors) if (AActor* X = A.Get()) X->SetActorHiddenInGame(bHide); } // b433
 }

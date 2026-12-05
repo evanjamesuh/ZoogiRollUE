@@ -1,5 +1,7 @@
 // b180: Earthbender map events - see ZoogiEarthEvents.h
 #include "ZoogiEarthEvents.h"
+namespace ZoogiFXSize { extern int32 Picked; } // b431 (ZoogiFX.cpp)
+#include "ZoogiStory.h" // b377
 #include "ZoogiWallCine.h" // b238
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
@@ -50,6 +52,8 @@ namespace ZoogiEarthEvents
 		struct FEv { const TCHAR* Name; int32 V; EK K; bool bWall; };
 		struct FSet { TArray<FEv> Ev; FLinearColor Col = FLinearColor::White; bool bSnow = false; FLinearColor Stone = FLinearColor(0.45f, 0.43f, 0.4f); };
 
+		// b431 (Evan: "the event spikes ... too big"): every event eruption at 62% x the Skill Lab ARENA EVENT SPIKES FX SIZE
+		float SpikeK() { return 0.62f * ZoogiSkillLab::SizeOf(FName(TEXT("ev_spikes"))); }
 		FString FxPath(int32 V) { return FString::Printf(TEXT("/Game/EarthbenderV1/Particles/NiagaraSystems/NS_Earthbender_V%02d.NS_Earthbender_V%02d"), V, V); }
 
 		const FSet& SetFor(const AZoogiGameMode* G)
@@ -117,6 +121,8 @@ namespace ZoogiEarthEvents
 		{
 			static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoEarthEvents"));
 			if (G && G->Arena && G->Arena->GetTheme() == EZoogiArena::Cosmic) return false; // b192 (Evan): no Earthbender events on Cosmos
+			if (ZoogiStory::InChapter1()) return false; // b377 (Evan): no earth bending yet on League Court (Chapter 1)
+			if (ZoogiStory::MissionStage() >= 0 && !ZoogiStory::BossStop()) return false; // b378: story skill stops are only the stop's power (no earth events, like the anime)
 			return !bOff && G && G->Arena && !G->bRoyaleMode && !G->bComboMode && SetFor(G).Ev.Num() > 0;
 		}
 		double Now(const AZoogiGameMode* G) { return G && G->GetWorld() ? G->GetWorld()->GetTimeSeconds() : 0.0; } // game time: frozen while a pick waits
@@ -198,7 +204,8 @@ namespace ZoogiEarthEvents
 			if (bGround) { ZoogiArenaReact::OrbOutBlast(W, P, false); return; }
 			if (bBall && Vn >= 600.f && RockFrameVariant() > 0 && (GForceBlast == 0 || GForceBlast == 6)) { ZoogiShow::ImpactFrame(W, P, RockFrameVariant()); UE_LOG(LogZoogi, Log, TEXT("EARTH rock impact frame V%02d"), RockFrameVariant()); }
 			const float K = FMath::Clamp((Vn - 250.f) / 1100.f, 0.f, 1.f);
-			const int32 Style = BlastStyle();
+			const TCHAR* LabRh = ZoogiSkillLab::BlastFor(FName(TEXT("ev_rock_hit"))); // b431: Skill Lab SPIKE / ROCK HIT pick replaces the style
+			const int32 Style = LabRh ? 1 : BlastStyle();
 			const FRotator RotOut = FRotationMatrix::MakeFromZ((N + FVector(0.f, 0.f, 0.22f)).GetSafeNormal()).Rotator();
 			const float Sk = FMath::Lerp(0.75f, 1.15f, K);
 			bool bDone = true;
@@ -244,9 +251,9 @@ namespace ZoogiEarthEvents
 			default: bDone = false; break; // 1 = BIG BLAST, 6 = BIG BLAST + the manga impact frame
 			}
 			if (bDone) { /* the throw-back below still runs */ }
-			const TCHAR* Bx = bDone ? TEXT("") : ZoogiSkillLab::BlastFor(FName(TEXT("ko_orb")));
-			if (!Bx) Bx = TEXT("Big_Explosion"); // Evan's pick: BIG BLAST
-			const float Sz = FMath::Clamp(ZoogiSkillLab::BlastSizeFor(FName(TEXT("ko_orb"))), 0.5f, 2.f) * FMath::Lerp(0.32f, 0.6f, K);
+			const TCHAR* Bx = bDone ? TEXT("") : (LabRh ? LabRh : TEXT("Mid_Explosion")); // b431: was ko_orb's pick / BIG BLAST
+			const float Sz = FMath::Clamp(ZoogiSkillLab::BlastSizeFor(FName(TEXT("ev_rock_hit"))), 0.3f, 3.f) * FMath::Lerp(0.32f, 0.6f, K) * (LabRh ? 0.5f : 1.f);
+			struct FPk { bool b; FPk(bool x) : b(x) { if (b) ++ZoogiFXSize::Picked; } ~FPk() { if (b) --ZoogiFXSize::Picked; } } PkScope(LabRh != nullptr); // b431: a lab pick keeps its size
 			// the blast's "up" points out of the rock (a touch upward), so it bursts sideways from the face
 			const FRotator Rot = FRotationMatrix::MakeFromZ((N + FVector(0.f, 0.f, 0.22f)).GetSafeNormal()).Rotator();
 			const FLinearColor Col = SetFor(G).Col;
@@ -366,7 +373,7 @@ namespace ZoogiEarthEvents
 		AZoogiFabFX* Erupt(AZoogiGameMode* G, const FEv& E, const FVector& At, float Scl, float KnockR)
 		{
 			UWorld* W = G->GetWorld();
-			AZoogiFabFX* Fx = AZoogiFabFX::Play(W, *FxPath(E.V), At, Scl, 8.f);
+			AZoogiFabFX* Fx = AZoogiFabFX::Play(W, *FxPath(E.V), At, Scl * SpikeK(), 8.f); // b431
 			AZoogiFX::Spawn(W, At + FVector(0, 0, 6.f), SetFor(G).Col, KnockR, 0.5f, true, 10.f);
 			ZoogiUtil::PlaySfx(G, TEXT("Rumble"), 0.9f, 0.85f); ZoogiUtil::PlaySfx(G, TEXT("RockSmash"), 1.f, 0.9f);
 			TWeakObjectPtr<AZoogiGameMode> WG = G;
@@ -607,7 +614,7 @@ namespace ZoogiEarthEvents
 				{
 					TArray<const FEv*> Sh; for (const FEv& Ev2 : Set.Ev) if (Ev2.K == EK::Shift && !Ev2.bWall) Sh.Add(&Ev2);
 					const int32 Vh = Sh.Num() ? Sh[R.RandRange(0, Sh.Num() - 1)]->V : E.V;
-					AZoogiFabFX* Hf = AZoogiFabFX::Play(G->GetWorld(), *FxPath(Vh), P, 1.2f, 8.f);
+					AZoogiFabFX* Hf = AZoogiFabFX::Play(G->GetWorld(), *FxPath(Vh), P, 1.2f * SpikeK(), 8.f); // b431
 					if (Hf) { Hf->FreezeAt = FreezeSec(); Hf->DieAt = Hf->BornAt + 1.e6; }
 					Rock(G, P, R.FRandRange(0.f, 360.f), 240.f, Set.bSnow, Vh, Hf); ++N;
 				}
@@ -862,6 +869,21 @@ namespace ZoogiEarthEvents
 				}
 			}
 		}
+	}
+
+	void LabPreview(AZoogiGameMode* G, FName Id, const FVector& At)
+	{	// b431: Skill Lab ARENA EVENT SPIKES (an eruption on the rack spot, the arena's own kind) / SPIKE / ROCK HIT (a hit out of a rock face)
+		if (!G) return;
+		const FSet& Set = SetFor(G);
+		if (Id == FName(TEXT("ev_spikes")))
+		{
+			TArray<const FEv*> Pool; for (const FEv& E : Set.Ev) if (E.K == EK::Shift) Pool.Add(&E);
+			if (!Pool.Num()) return;
+			const FEv& E = *Pool[R.RandRange(0, Pool.Num() - 1)];
+			if (AZoogiFabFX* Fx = Erupt(G, E, At, E.bWall ? 1.1f : 1.3f, 300.f)) Fx->DieAt = Fx->BornAt + 3.0;
+			UE_LOG(LogZoogi, Log, TEXT("SKILL LAB spikes %s x%.2f"), E.Name, SpikeK());
+		}
+		else BlastStyleAt(G, At + FVector(0, 0, 60.f), FVector(1.f, 0.f, 0.f), 900.f, 1);
 	}
 
 	void BlastStyleAt(AZoogiGameMode* G, const FVector& P, const FVector& Out, float Vn, int32 Style)

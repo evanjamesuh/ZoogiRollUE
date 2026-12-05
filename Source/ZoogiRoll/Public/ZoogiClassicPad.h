@@ -18,4 +18,10 @@ namespace ZoogiClassicPad
 	ZOOGIROLL_API FVector2D PowerCenterPx(const FVector2D& ViewportPx);
 	/** b278: the left edge (viewport pixels) of the REACTION starburst, so overlays never cover it */
 	ZOOGIROLL_API float ReactLeftPx(const FVector2D& ViewportPx);
+	/** b370: a tap the command menu covers - if it lands on SUPERPOWER / REACTION, press that button (true) */
+	ZOOGIROLL_API bool PressAt(const FVector2D& ScreenPos);
+	/** b370: the lift of a passed-on press */
+	ZOOGIROLL_API void ReleaseFwd();
+	/** b370 test: SUPERPOWER button centre in screen space (-1,-1 when hidden) */
+	ZOOGIROLL_API FVector2D PowerScreenCenter();
 }

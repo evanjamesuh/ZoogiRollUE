@@ -649,12 +649,13 @@ void AZoogiArena::BuildFrozen()
 				const float Top = FMath::Lerp(-800.f, 4800.f, FMath::Pow(Back, 1.2f)) + MRng.FRandRange(-500.f, 900.f) + (bFar ? 2600.f : 0.f); // r5: low on the camera-side corners
 				const float Hm = Top - Z0;
 				const float Wm = Hm * MRng.FRandRange(1.1f, 1.6f);
-				float Sz3 = Hm / (float)Sz.Z;
+				static float MtnK = -1.f; if (MtnK < 0.f) { MtnK = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldFrozenMtn")) ? 1.f : 0.45f; FParse::Value(FCommandLine::Get(), TEXT("ZoogiFrozenMtnK="), MtnK); }
+				float Sz3 = (Top - (Top - Z0) * (1.f - MtnK) - Z0) / (float)Sz.Z; // b373 (Evan: "ice spikes ... extremely huge ... so the tip never goes off screen"): peaks 55% lower, same width
 				const float Sxy = Wm / FMath::Max3((float)Sz.X, (float)Sz.Y, 1.f);
 				// behind the arena (where the spires are dropped) they come in close; on the flanks they sit behind the spires
 				// r5: the flanks come in to the old spire radius (6400-10600) now that the hand-built spires are gone
 				const float R = (bFar ? MRng.FRandRange(13000.f, 15500.f) : Back > 0.4f ? MRng.FRandRange(7600.f, 9000.f) : MRng.FRandRange(7000.f, 9000.f)) + Wm * 0.2f;
-				{ const float Cap = SkyCapZ(FVector2D(Pol(R, A))); if (Top > Cap) Sz3 = FMath::Max(Cap - Z0, 900.f) / (float)Sz.Z; } // r6: sky band (width kept: low wide ridges)
+				{ const float Cap = SkyCapZ(FVector2D(Pol(R, A))); if (Top > Cap) Sz3 = FMath::Max((Cap - Z0) * MtnK, 900.f) / (float)Sz.Z; } // r6: sky band (width kept: low wide ridges)
 				const FRotator Rot(0.f, MRng.FRandRange(0.f, 360.f), 0.f);
 				const FVector Scale(Sxy, Sxy, Sz3);
 				const FVector Pivot = Rot.RotateVector(FVector(B.GetCenter().X, B.GetCenter().Y, B.Min.Z) * Scale);

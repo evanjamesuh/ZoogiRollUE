@@ -3,6 +3,7 @@
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiArena.h"
+#include "ZoogiSkills.h" // b338 boss attacks
 #include "ZoogiBall.h"
 #include "ZoogiOrb.h"
 #include "ZoogiFX.h"
@@ -29,6 +30,8 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "ZoogiBossAttack.h"
+#include "ZoogiWeakCine.h" // b433
+#include "ZoogiGolemBoss.h" // b433
 #include "ZoogiGattling.h"
 #include "ZoogiBounty.h"
 #include "ZoogiParty.h" // b273
@@ -122,6 +125,7 @@ namespace ZoogiRaid
 		void Popup(AZoogiGameMode* G, const FString& T, const FVector& At, const FLinearColor& C) { G->PublicPopup(T, At + FVector(0, 0, 200.f), C); }
 		void Move(AZoogiGameMode* G, const TCHAR* Why)
 		{	// a new spot on the rim, at least 60 deg away
+			if (ZoogiGolem::FaceActive()) { UE_LOG(LogZoogi, Log, TEXT("RAID: the lava titan does not move (%s)"), Why); return; } // b433 (Evan 22:18)
 			if (Dragon() && S.Phase < 3) { S.Ang = DragonAng(); PlaceHand(G); return; } // Dracoria guards her islet until she is enraged
 			const float Step = FMath::FRandRange(70.f, 150.f) * (FMath::RandBool() ? 1.f : -1.f);
 			S.Ang = FRotator::NormalizeAxis(S.Ang + Step);
@@ -209,7 +213,7 @@ namespace ZoogiRaid
 	bool Active() { return S.bOn; }
 	float Rage() { return S.bOn && S.Phase >= 3 ? 1.3f : 1.f; }
 	AActor* HandActor() { return S.bOn ? S.Hand.Get() : nullptr; }
-	bool HasResult() { return S.bResult; }
+	bool HasResult() { return S.bResult || S.bEnding; } // b378: a cleared raid ends through Tick (bOn off before OnFinished) - still a result
 	bool Cleared() { return S.bCleared; }
 	int32 DamageOf(int32 P) { return S.Dmg.IsValidIndex(P) ? S.Dmg[P] : 0; }
 	int32 HitsOf(int32 P) { return S.Hits.IsValidIndex(P) ? S.Hits[P] : 0; }
@@ -287,11 +291,29 @@ namespace ZoogiRaid
 		for (int32 i = 0; i < G->Balls.Num(); ++i) if (G->Balls[i]) G->Balls[i]->Score = DamageOf(i); // scoreboard = damage
 		if (S.EndIn >= 0.f) { S.EndIn -= RealDt; if (S.EndIn < 0.f && G->Phase != EZoogiPhase::GameOver) { S.bOn = false; if (!ZoogiParty::BossRushNext(G, S.bCleared, S.Lives)) G->PublicFinishGame(); } return; } // b273 BOSS RUSH: the next titan
 		PlaceHand(G);
+		{	// b338 (Evan): boss attacks - Tide Shift / Hex for every raid boss, + Pillar Field / Fault Line on the Meadow; every 3rd turn, at a human's aim
+			static int32 GBossTurn = -1;
+			AZoogiBall* Ab = G->GetActiveBall();
+			static const bool bBt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiBossSkillTest"));
+			if (Ab && !Ab->bCPU && !Ab->bOut && G->Phase == EZoogiPhase::Aiming && G->PhaseTime > 1.f && GBossTurn != G->TurnCounter && !ZoogiSkills::Picking())
+			{
+				GBossTurn = G->TurnCounter;
+				if (bBt || (G->TurnCounter > 0 && G->TurnCounter % 3 == 0))
+				{
+					TArray<FName> Pool = { FName(TEXT("tide_shift")), FName(TEXT("hex")) };
+					if (G->Arena && G->Arena->GetTheme() == EZoogiArena::Meadow) { Pool.Add(FName(TEXT("pillar_field"))); Pool.Add(FName(TEXT("fault_line"))); }
+					static int32 GBossN = 0;
+					static FString GForce = [](){ FString F; FParse::Value(FCommandLine::Get(), TEXT("ZoogiBossSkill="), F); return F; }(); // b342 test
+					ZoogiSkills::BossCast(G, GForce.IsEmpty() ? Pool[(GBossN++ + FMath::RandRange(0, Pool.Num() - 1)) % Pool.Num()] : FName(*GForce), Ab);
+				}
+			}
+		}
 		const FVector Hp = HandPos(G);
 		// the weak point glows
 		S.Pulse -= RealDt;
-		if (S.Pulse <= 0.f) { S.Pulse = 0.7f; AZoogiFX::Spawn(W, Hp + FVector(0, 0, -40.f), Gold, HandR + 60.f, 0.65f, true, 10.f); AZoogiFX::Spawn(W, Hp, Gold, 120.f, 0.4f, false, 8.f); }
+		if (S.Pulse <= 0.f && !ZoogiWeakCine::Active()) { S.Pulse = 0.7f; AZoogiFX::Spawn(W, Hp + FVector(0, 0, -40.f), Gold, HandR + 60.f, 0.65f, true, 10.f); AZoogiFX::Spawn(W, Hp, Gold, 120.f, 0.4f, false, 8.f); }
 		// hits: a Zoogi or an orb driving into the hand
+		ZoogiWeakCine::TestTick(G, Hp); // b433 test
 		const double Now = W->GetTimeSeconds();
 		for (AZoogiBall* B : G->Balls)
 		{
@@ -303,6 +325,8 @@ namespace ZoogiRaid
 			if (Sp < 220.f || Now - Cd < 0.6) continue;
 			Cd = Now;
 			Damage(G, B->PlayerIndex, FMath::Min(20, FMath::RoundToInt(6.f + Sp / 120.f)), (P + Hp) * 0.5f, TEXT("Zoogi slam"));
+			ZoogiBossAttack::DuelFromHit(G, B); // b319 (Evan): a roll / REACTION slam into the titan = the duel
+			ZoogiWeakCine::Play(G, B, Hp); // b433 (Evan): an action shot - ATTACK, BANK SHOT or SKY SMASH - into the weak point
 		}
 		for (AZoogiOrb* O : G->Orbs)
 		{
@@ -543,17 +567,17 @@ namespace ZoogiRaid
 		struct FHowCard { int32 Kind = 0; FString Title; double At = -1.0; };
 		TArray<FHowCard> GHow;
 		FString GTickLine; FLinearColor GTickCol = FLinearColor::White; double GTickAt = -100.0;
-		UTexture2D* GFace[2] = { nullptr, nullptr }; bool GFaceTried[2] = { false, false };
+		UTexture2D* GFace[3] = { nullptr, nullptr, nullptr }; bool GFaceTried[3] = { false, false, false };
 		float GHpShow = 1.f;
 		constexpr float CardSec = 3.f;
 		bool OldHud() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldRaidHud")); return b; }
 		UTexture2D* Face()
 		{
-			const int32 I = Dragon() ? 0 : 1;
+			const int32 I = Dragon() ? 0 : ZoogiCosmosBoss::Name().Contains(TEXT("WYRM")) ? 2 : 1; // b439: the Dune Wyrm's own face
 			if (!GFaceTried[I])
 			{
 				GFaceTried[I] = true;
-				const FString P = FPaths::ProjectContentDir() / (I == 0 ? TEXT("Data/MenuArt/Raid/face_frozen.png") : TEXT("Data/MenuArt/Raid/face_generic.png"));
+				const FString P = FPaths::ProjectContentDir() / (I == 0 ? TEXT("Data/MenuArt/Raid/face_frozen.png") : I == 2 ? TEXT("Data/MenuArt/Raid/face_wyrm.png") : TEXT("Data/MenuArt/Raid/face_generic.png"));
 				if (FPaths::FileExists(P)) GFace[I] = FImageUtils::ImportFileAsTexture2D(P);
 				if (GFace[I]) GFace[I]->AddToRoot();
 			}

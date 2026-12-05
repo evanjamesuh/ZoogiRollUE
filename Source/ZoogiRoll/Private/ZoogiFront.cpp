@@ -2,6 +2,7 @@
 #include "ZoogiFront.h"
 #include "ZoogiPlayerController.h" // b187
 #include "ZoogiSkills.h"
+#include "ZoogiSkillLab.h"
 #include "ZoogiBall.h"
 #include "ZoogiWolfPack.h"
 #include "ZoogiMenuRoot.h"
@@ -10,6 +11,9 @@
 #include "ZoogiFrontProfile.h"
 #include "ZoogiMorph.h"
 #include "ZoogiP5Style.h"
+#include "TimerManager.h" // b351
+#include "ZoogiStory.h" // b356 test
+#include "ZoogiLoadScreen.h" // b354 test
 #include "ZoogiUIFx.h"
 #include "ZoogiTypes.h"
 #include "ZoogiRoll.h"
@@ -46,6 +50,13 @@
 #include "ZoogiHaptics.h"
 #include "ZoogiTrickShot.h"
 #include "ZoogiTutorial.h" // b211
+#include "ZoogiSignature.h" // b327
+#include "ZoogiStory.h" // b360
+#include "ZoogiCrash.h" // b410
+#include "ZoogiMusicSubsystem.h" // b412 radio
+#include "ZoogiStore.h" // b410
+#include "ZoogiProgressionSubsystem.h" // b410
+#include "HAL/PlatformApplicationMisc.h" // b410
 #include "Engine/StaticMesh.h"
 
 // ================================================================================================ data
@@ -78,7 +89,7 @@ namespace ZoogiFront
 	{
 		static const FAwaken AwTable[] = {
 			{ TEXT("Hotstreak"), TEXT("METEOR STRIKE"), TEXT(""), TEXT("A huge fire blast where you roll, then a meteor shower rains across the whole arena.") },
-			{ TEXT("Vex"), TEXT("VOID PACK"), TEXT("wolf_pack"), TEXT("Three hologram wolves at full power: time slows, pick 3 targets and they hunt them down.") },
+			{ TEXT("Vex"), TEXT("VOID METEOR"), TEXT("energy_shockwave"), TEXT("Pick where it lands: a void meteor slams down there and the blast throws everything around it away.") }, // b355 (Evan): no Wolf Pack in an Awaken
 			{ TEXT("Blue"), TEXT("TIDAL CANNON"), TEXT("water_cannon"), TEXT("A full-power water jet blasts the nearest rival or orb straight away from you.") },
 			{ TEXT("Frosti"), TEXT("GLACIER WALL"), TEXT("ice_wall"), TEXT("A solid wall of ice rises across the arena - it cracks and bursts into ice blocks.") },
 			{ TEXT("Lumi"), TEXT("SOLAR BOLTS"), TEXT("bolt_balls"), TEXT("Your ball crackles with sun lightning - every redirect shocks the 3 nearest away.") },
@@ -133,7 +144,17 @@ namespace ZoogiFrontDraw
 	static const FLinearColor Paper = FLinearColor::White;
 	static FLinearColor Mag() { return ZoogiP5::Accent(); }
 	static bool ZInvRobot() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiInvRobot")); return b; } // b179 (Evan: "remove model from inventory"): -ZoogiInvRobot = the robot back
+	static bool ZHomeCard() { static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoHomeCard")); return !bOff; } // b351 (Evan): HOME = the SEASON 1 STORY card on the mode-select background (no model / name / logo)
+	static FVector2D ZHomeCardSize(float DW) { const float Av = DW - 780.f - 270.f; /* b360 (Evan): a bigger LOADOUT - the card gives up 140 */ const float W = FMath::Clamp(Av - 30.f, 520.f, 860.f); return FVector2D(W, FMath::Min(W * 0.58f, 420.f)); }
+	static FVector2D ZHomeCardCtr(float DW) { return FVector2D(270.f + (DW - 780.f - 270.f) * 0.5f, 335.f); }
+	static bool ZHomeNew() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldHomeStyle")); return !bOld && ZHomeCard(); } // b352 (Evan's mockup): slanted P5 plates with icons
+	static bool ZInvH() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldInvStyle")); return !bOld; } // b358 (Evan: "Restyle"): inventory + chest in the home look (gated by ZHomeNew too)
+	static bool ZTrio() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldLoadoutHome")); return !bOld; } // b412 (Evan: "Stacked trio"): RADIO + EVENT + DAILY STREAK where the LOADOUT was
 	static bool ZHomeB() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldHome")); return !bOld; } // b209 (Evan: "Home B"): hero + LOADOUT card on the home screen
+	// b409: the GUARD / WALL slots (old saves: sapphire as guard = wooden shield)
+	static FName ZGuardOf(const UZoogiFrontProfileSubsystem* P) { const FName Gs = P ? P->Data().GuardSkill : NAME_None; return (Gs == FName(TEXT("wood_shield")) || Gs == FName(TEXT("sapphire_wall"))) ? FName(TEXT("wood_shield")) : FName(TEXT("hex_shield")); }
+	static FName ZWallOf(const UZoogiFrontProfileSubsystem* P) { return P && P->Data().WallSkill == FName(TEXT("sapphire_wall")) ? FName(TEXT("sapphire_wall")) : FName(TEXT("ice_wall")); }
+	static bool ZSkillsOneTap() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldSkillTaps")); return !bOld; } // b409: tap = select, tap again = details popup
 	static bool ZNewSkillsUi() { static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldSkillGrid")); return !bOld; } // b179: -ZoogiOldSkillGrid = the tile grid
 	static const FLinearColor Red = FLinearColor::FromSRGBColor(FColor(232, 32, 42));
 	static const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(255, 198, 26));
@@ -210,7 +231,7 @@ namespace ZoogiFrontDraw
 		return T;
 	}
 	/** b136 (Evan): old cards that have no way to be played in classic yet */
-	static bool ZoogiCardLockedInClassic(FName Id) { return Id == FName(TEXT("bank_strike")) || Id == FName(TEXT("orb_relay")) || Id == FName(TEXT("recovery_roll")) || Id == FName(TEXT("fire_meteors")); } // b139a: fire meteors = Volcano event
+	static bool ZoogiCardLockedInClassic(FName Id) { (void)Id; return false; } // b322: every skill plays in Classic // b139a: fire meteors = Volcano event
 	static UTexture2D* ZBallIcon(const FString& Ball) { return ZLoadPng(TEXT("Data/MenuArt/Front/ball_") + Ball.ToLower()); }
 	/** b138 (Evan): the BALLERS tiles show the Zoogi itself (front view) when its art is in, else the ball */
 	static UTexture2D* ZBallerArt(const FString& Ball)
@@ -409,6 +430,33 @@ namespace ZoogiFrontDraw
 	static int32 ZPackLockLv(int32 N, int32 Price) { return Price == 0 ? 1 : 2 + N; }
 	static int32 ZChestLockLv(FName Id) { return Id == FName(TEXT("epic")) ? 5 : Id == FName(TEXT("royal")) ? 3 : 1; }
 	static constexpr int32 HotstreakLockLv = 4;
+	// b413 (Evan: "a better avi for each"): the Wolfgang ball rendered in each pack colour (Data/MenuArt/Front/pack_<id>.png)
+	static UTexture2D* ZPackArt(FName Skin) { return ZLoadPng(FString(TEXT("Data/MenuArt/Front/pack_")) + (Skin.IsNone() ? FString(TEXT("frost")) : Skin.ToString())); }
+	/** b413: a skill / equipment picture fitted in a box - the painted IconsNew art (its LV badge cropped off), else the card, else the line icon */
+	static bool ZSkillArt(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FString& Id, const FVector2D& TL, const FVector2D& Box, const FLinearColor& C)
+	{
+		if (UTexture2D* T = ZLoadPng(TEXT("Data/CardArt/Anime/") + Id))
+		{	// b414 (Evan: "For tether use a screenshot from the season 2 anime"): a still from the anime, cropped to fill the box
+			const float A = (float)T->GetSizeX() / FMath::Max(1, T->GetSizeY()), Ab = Box.X / FMath::Max(1.f, Box.Y);
+			FVector2D Uv0(0.f, 0.f), Uv1(1.f, 1.f);
+			if (Ab > A) { const float Vh = A / Ab; Uv0.Y = (1.f - Vh) * 0.5f; Uv1.Y = Uv0.Y + Vh; } else { const float Uw = Ab / A; Uv0.X = (1.f - Uw) * 0.5f; Uv1.X = Uv0.X + Uw; }
+			ZRect(Out, G, L, TL - FVector2D(4.f, 4.f), Box + FVector2D(8.f, 8.f), Ink.CopyWithNewOpacity(C.A));
+			ZoogiP5::PaintTexQuad(Out, G, L + 1, T, TL, TL + FVector2D(Box.X, 0.f), TL + Box, TL + FVector2D(0.f, Box.Y), Uv0, Uv1, C);
+			return true;
+		}
+		if (UTexture2D* T = ZLoadPng(TEXT("Data/CardArt/IconsNew/") + Id))
+		{
+			const float V0 = 0.2f, A = (float)T->GetSizeX() / FMath::Max(1.f, T->GetSizeY() * (1.f - V0));
+			FVector2D Sz = Box; if (Box.X / FMath::Max(1.f, Box.Y) > A) Sz.X = Box.Y * A; else Sz.Y = Box.X / A;
+			const FVector2D P0 = TL + (Box - Sz) * 0.5f;
+			ZRect(Out, G, L, P0 - FVector2D(4.f, 4.f), Sz + FVector2D(8.f, 8.f), Ink.CopyWithNewOpacity(C.A));
+			ZoogiP5::PaintTexQuad(Out, G, L + 1, T, P0, P0 + FVector2D(Sz.X, 0.f), P0 + Sz, P0 + FVector2D(0.f, Sz.Y), FVector2D(0.f, V0), FVector2D(1.f, 1.f), C);
+			return true;
+		}
+		if (UTexture2D* T = ZLoadPng(TEXT("Data/CardArt/") + Id)) { ZTexFit(Out, G, L, T, TL, Box, C); return true; }
+		if (UTexture2D* T = ZLoadPng(TEXT("Data/CardArt/Icons/") + Id)) { const FVector2D B2 = Box * 0.86f; ZTexFit(Out, G, L, T, TL + (Box - B2) * 0.5f, B2, C); return true; }
+		return false;
+	}
 	static UTexture2D* ZCoinIcon() { return ZLoadPng(TEXT("Data/MenuArt/Front/icon_coin3d")); }
 	static UTexture2D* ZGemIcon() { return ZLoadPng(TEXT("Data/MenuArt/Front/icon_gem3d")); }
 }
@@ -418,9 +466,9 @@ namespace ZoogiFrontDraw
 namespace ZoogiFrontDraw
 {
 	static float SettingsRows(FSlateWindowElementList& Out, const FGeometry& G, int32 L, float RX, float Y, float RW,
-		TFunctionRef<void(const FVector2D&, const FVector2D&, TFunction<void()>)> Hit, TFunction<void(float)> Click)
+		TFunctionRef<void(const FVector2D&, const FVector2D&, TFunction<void()>)> Hit, TFunction<void(float)> Click, bool bCompact = false)
 	{
-		const float RowH = 62.f; // b93: 11 rows fit the pause panel
+		const float RowH = bCompact ? 58.f : 62.f; // b93: 11 rows fit the pause panel; b410: compact in the SETTINGS card (+ the ACCOUNT row)
 		auto Row = [&](const TCHAR* Label, const FString& Val, float Fill, TFunction<void()> Minus, TFunction<void()> Plus)
 		{
 			ZTextAt(Out, G, L + 7, Label, Font(0, 30.f), FVector2D(RX + 30.f, Y + 8.f), Ink);
@@ -502,7 +550,7 @@ public:
 	SLATE_BEGIN_ARGS(SZoogiFront) {}
 	SLATE_END_ARGS()
 
-	enum class EPop : uint8 { None, Item, Login, Chest, Tasks, News, Settings, Confirm, LevelUp, Trick };
+	enum class EPop : uint8 { None, Item, Login, Chest, Tasks, News, Settings, Confirm, LevelUp, Trick, Skill /* b409 */, Radio /* b412 */ };
 	struct FHit { FBox2D R; TFunction<void()> Fn; };
 	struct FItem { FString Name, Sub, Desc, Ball, CardId, WeaponKey, Icon; int32 Rarity = 0, Level = 1, Price = 0, PriceKind = 0; bool bOwned = true, bEquipped = false; int32 Kind = 0; int32 HandSlot = -1; int32 Count = -1; /* b227: items - how many you carry */ int32 NewN = 0; /* b228: +N NEW from chests */ };
 
@@ -567,6 +615,7 @@ public:
 	/** design point -> 0..1 of the whole screen (the 3D stage places the robot in screen space) */
 	FVector2D ScrN(const FVector2D& D) const { return (OffPx + D * S) / FVector2D(FMath::Max(1.f, ScrPx.X), FMath::Max(1.f, ScrPx.Y)); }
 	mutable FBox2D RobotBox = FBox2D(ForceInit);
+	mutable FVector2D LoTL = FVector2D::ZeroVector; mutable float LoW = 0.f, LoH = 0.f; // b361: portrait LOADOUT placement (LoW > 0)
 
 	// b67 (Evan: "fix skills inventory to not exit when I tap a skill"): a SKILLS tap saves the hand -> profile save -> the menu root
 	// rebuilds and this widget is created again (it came back on HOME). A rebuild within 2 s restores the screen / tab / details.
@@ -591,6 +640,60 @@ public:
 	static float SplashLen() { return 3.4f; }
 	void Sfx(const TCHAR* N, float V = 0.8f, float P = 1.f) const { if (UObject* C = Ctx.Get()) ZoogiUtil::PlaySfx(C, N, V, P); }
 	void Say(const FString& M) { Toast = M; ToastT = T; UE_LOG(LogZoogi, Log, TEXT("FRONT toast: %s"), *M); }
+	// b412 home RADIO actions (the choice is saved: 0 = shuffle, 1..3 = that song in the menus and in every match)
+	void RadioSave() { if (UZoogiFrontProfileSubsystem* P = FP()) { P->Mutable().RadioTrack = UZoogiMusicSubsystem::RadioLock; P->Save(); } }
+	void RadioPick(int32 Idx)
+	{
+		UZoogiMusicSubsystem::RadioLock = FMath::Clamp(Idx, 0, UZoogiMusicSubsystem::NumThemes);
+		UZoogiMusicSubsystem::bRadioPaused = false;
+		RadioSave(); Sfx(TEXT("UiConfirm"), 0.8f);
+		UZoogiMusicSubsystem* Mu = Ctx.IsValid() ? UZoogiMusicSubsystem::Get(Ctx.Get()) : nullptr;
+		if (Idx > 0) { if (Mu) Mu->StartMenu(Idx, 0.5f); Say(UZoogiMusicSubsystem::ThemeName(Idx) + TEXT(" - IN THE MENUS AND EVERY MATCH")); }
+		else { if (Mu && !Mu->MenuOn()) Mu->PlayMenuTheme(); Say(TEXT("SHUFFLE - THE SONGS TAKE TURNS")); }
+		UE_LOG(LogZoogi, Log, TEXT("FRONT radio pick %d"), Idx);
+	}
+	void RadioStep(int32 Dir)
+	{
+		if (UZoogiMusicSubsystem* Mu = Ctx.IsValid() ? UZoogiMusicSubsystem::Get(Ctx.Get()) : nullptr) Mu->RadioStep(Dir);
+		RadioSave(); Sfx(TEXT("UiClick"), 0.7f, Dir > 0 ? 1.1f : 0.9f);
+	}
+	void RadioToggle()
+	{
+		if (UZoogiMusicSubsystem* Mu = Ctx.IsValid() ? UZoogiMusicSubsystem::Get(Ctx.Get()) : nullptr) Mu->RadioPause(!UZoogiMusicSubsystem::bRadioPaused);
+		else UZoogiMusicSubsystem::bRadioPaused = !UZoogiMusicSubsystem::bRadioPaused;
+		Sfx(TEXT("UiClick"), 0.7f);
+	}
+	void StoryAt(const FString& ChapterId) { ZoogiStory::SetOpenChapter(ChapterId); Story(); }
+	// b410 (launch readiness): Settings - RESTORE PURCHASES. Every receipt the store hands back goes through the normal purchase
+	// pipeline (idempotent: a purchase already granted is never granted twice).
+	void RestorePurchases()
+	{
+		Sfx(TEXT("UiConfirm"), 0.8f);
+		TSharedPtr<IZoogiStoreBackend> St = FZoogiPurchaseService::MakePlatformBackend();
+		FString Why;
+		if (!St.IsValid()) { Say(TEXT("NO APP STORE ON THIS DEVICE - NOTHING TO RESTORE")); UE_LOG(LogZoogi, Log, TEXT("FRONT restore: no store backend")); return; }
+		if (!St->IsAvailable(Why)) { Say(TEXT("THE SHOP IS NOT OPEN YET - NOTHING TO RESTORE")); UE_LOG(LogZoogi, Log, TEXT("FRONT restore: store unavailable (%s)"), *Why); return; }
+		Say(TEXT("RESTORING PURCHASES..."));
+		TWeakPtr<SZoogiFront> WSelf = SharedThis(this);
+		TWeakObjectPtr<UObject> WCtx = Ctx;
+		St->Restore([St, WSelf, WCtx](bool bOk, const TArray<FZoogiStoreReceipt>& Rs)
+		{
+			int32 NNew = 0, NHad = 0, NWait = 0;
+			if (UZoogiProgressionSubsystem* PS = WCtx.IsValid() ? UZoogiProgressionSubsystem::Get(WCtx.Get()) : nullptr)
+			{
+				for (const FZoogiStoreReceipt& R : Rs)
+				{
+					FString W; const EZoogiPurchaseOutcome O = FZoogiPurchaseService::ProcessReceipt(PS->Core(), *St, R, FDateTime::UtcNow(), W);
+					if (O == EZoogiPurchaseOutcome::Granted) ++NNew; else if (O == EZoogiPurchaseOutcome::AlreadyGranted) ++NHad; else if (O == EZoogiPurchaseOutcome::PendingVerification) ++NWait;
+					UE_LOG(LogZoogi, Log, TEXT("FRONT restore %s %s -> %s (%s)"), *R.ProductId, *R.TransactionId, FZoogiPurchaseService::OutcomeName(O), *W);
+				}
+				PS->SaveProfile();
+			}
+			if (TSharedPtr<SZoogiFront> S = WSelf.Pin())
+				S->Say(!bOk ? FString(TEXT("RESTORE FAILED - CHECK YOUR CONNECTION AND TRY AGAIN")) : Rs.Num() == 0 ? FString(TEXT("NOTHING TO RESTORE ON THIS ACCOUNT"))
+					: FString::Printf(TEXT("RESTORED %d  -  %d ALREADY YOURS  -  %d BEING CHECKED"), NNew, NHad, NWait));
+		});
+	}
 	void Shot(const FString& N) const { if (AZoogiGameMode* G = GM()) G->TakeShot(N); }
 
 	// ---------------------------------------------------------------- actions
@@ -617,6 +720,23 @@ public:
 		TWeakObjectPtr<UZoogiMenuRoot> M = Menu;
 		UWorld* W = Ctx.IsValid() ? Ctx->GetWorld() : nullptr;
 		ZoogiP5::PlayWipe(W, [M]() { if (M.IsValid()) M->SetFrontBattle(true); }, Mag(), TEXT("LET'S ROLL!"));
+	}
+	void Story()
+	{	// b351: the HOME SEASON 1 STORY card
+		Sfx(TEXT("UiConfirm"), 0.9f);
+		UE_LOG(LogZoogi, Log, TEXT("FRONT SEASON 1 STORY -> story"));
+		TWeakObjectPtr<UZoogiMenuRoot> M = Menu;
+		UWorld* W = Ctx.IsValid() ? Ctx->GetWorld() : nullptr;
+		ZoogiP5::PlayWipe(W, [M]() { if (M.IsValid()) M->StartStory(); }, Mag(), TEXT("SEASON 1"));
+		if (W && FParse::Param(FCommandLine::Get(), TEXT("ZoogiHomeStoryTest")))
+		{	// proof: the Story hub a few seconds after the tap
+			TWeakObjectPtr<AZoogiGameMode> Gw = GM(); FTimerHandle H1, H2;
+			W->GetTimerManager().SetTimer(H1, FTimerDelegate::CreateLambda([Gw]() { if (Gw.IsValid()) Gw->TakeShot(TEXT("front_18_story_hub")); }), 3.f, false);
+			W->GetTimerManager().SetTimer(H2, FTimerDelegate::CreateLambda([Gw]() { if (Gw.IsValid()) Gw->TakeShot(TEXT("front_19_story_hub_b")); }), 6.f, false);
+			FTimerHandle H3, H4; // b356: tap SEASON 1 -> its chapters
+			W->GetTimerManager().SetTimer(H3, FTimerDelegate::CreateLambda([]() { ZoogiStory::TestSeason(FParse::Param(FCommandLine::Get(), TEXT("ZoogiS2Hub")) ? 2 : 1); }), 7.f, false); // b409: -ZoogiS2Hub
+			W->GetTimerManager().SetTimer(H4, FTimerDelegate::CreateLambda([Gw]() { if (Gw.IsValid()) Gw->TakeShot(TEXT("front_20_story_season1")); }), 10.f, false);
+		}
 	}
 	void SkillLab()
 	{	// b108 (Evan): the black P5 SKILL LAB button
@@ -703,7 +823,10 @@ public:
 				{ TEXT("sword"), TEXT("CRYSTAL SWORD"), TEXT("Dash in and cut a wide arc in front of you - big knockback up close."), 3 },
 				{ TEXT("staff"), TEXT("CRYSTAL STAFF"), TEXT("Fires heavy magic bolts from the orb on top - slower than the Gatling, hits much harder."), 2 },
 				{ TEXT("disc"), TEXT("HALO DISC"), TEXT("Throw the halo like a boomerang - it cuts through everyone on the way out and on the way back."), 2 },
-				{ TEXT("apple"), TEXT("GOLDEN APPLE"), TEXT("Tap an orb in reach: a golden apple is lobbed there and its big blast throws everything away."), 1 } }; // b227: the Golden Apple is an item too
+				{ TEXT("apple"), TEXT("GOLDEN APPLE"), TEXT("Tap an orb in reach: a golden apple is lobbed there and its big blast throws everything away."), 1 }, // b227: the Golden Apple is an item too
+				{ TEXT("bounce_pad"), TEXT("BOUNCE PAD"), TEXT("Place a pad - anything that rolls over it is launched."), 1 }, // b338 (Evan): items now
+				{ TEXT("decoy"), TEXT("DECOY"), TEXT("Drop a decoy marble that draws the rivals' shots."), 1 },
+				{ TEXT("rune_seal"), TEXT("RUNE SEAL"), TEXT("Found on the field: seal a rival's skills and SUPERPOWER for a round."), 2 } };
 			const FName EqW = P && !P->Data().EquippedWeapon.IsNone() ? P->Data().EquippedWeapon : FName(TEXT("gatling"));
 			for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(W); ++i)
 			{
@@ -712,26 +835,48 @@ public:
 				I.Count = P && P->Data().bItemsSeeded ? Have : ((FCString::Strcmp(W[i].K, TEXT("sword")) == 0 || FCString::Strcmp(W[i].K, TEXT("staff")) == 0 || FCString::Strcmp(W[i].K, TEXT("apple")) == 0) ? 3 : 5); // b227
 				I.NewN = P ? P->Data().ItemCounts.FindRef(FName(*(FString(TEXT("new_")) + W[i].K))) : 0; // b228
 				I.Sub = FString::Printf(TEXT("%s ITEM  x%d"), ZRarityName(W[i].R), I.Count); // b137: the collection count (b143d: start 5)
-				I.Icon = FCString::Strcmp(W[i].K, TEXT("apple")) == 0 ? FString(TEXT("Data/CardArt/golden_apple")) : FString(TEXT("Data/MenuArt/Weapons/w_")) + W[i].K; I.bOwned = true;
+				I.Icon = FCString::Strcmp(W[i].K, TEXT("apple")) == 0 ? FString(TEXT("Data/CardArt/golden_apple")) : FCString::Strcmp(W[i].K, TEXT("bounce_pad")) == 0 ? FString(TEXT("Data/CardArt/Icons/bounce_pad")) : FCString::Strcmp(W[i].K, TEXT("decoy")) == 0 ? FString(TEXT("Data/CardArt/Icons/decoy")) : FCString::Strcmp(W[i].K, TEXT("rune_seal")) == 0 ? FString(TEXT("Data/CardArt/Icons/rune_wall")) : /* b338: stand-in art */ FString(TEXT("Data/MenuArt/Weapons/w_")) + W[i].K; I.bOwned = true;
 				I.bEquipped = P && P->Data().SelWeapons.Num() ? P->Data().SelWeapons.Contains(FName(W[i].K)) : EqW == FName(W[i].K); // b137: selected for the ITEM list
 				Out.Add(I);
 			}
 		}
 		else if (P)
+		{
+			if (ZoogiSignature::On())
+			{	// b342 (Evan: "can't see guard"): the GUARD choices lead the Skills tab
+				// b409 (Evan: "remove sapphire wall from guard and replace it with wooden shield, move wall skills to wall category")
+				const FName Cur = ZGuardOf(P), CurW = ZWallOf(P);
+				for (int32 g = 0; g < 4; ++g)
+				{
+					const FName Gid = g == 0 ? FName(TEXT("ice_wall")) : g == 1 ? FName(TEXT("sapphire_wall")) : g == 2 ? FName(TEXT("hex_shield")) : FName(TEXT("wood_shield"));
+					FItem I; I.Kind = 3; I.CardId = Gid.ToString(); I.Name = g == 0 ? TEXT("ICE WALL") : g == 1 ? TEXT("SAPPHIRE WALL") : g == 2 ? TEXT("HEX SHIELD") : TEXT("WOODEN SHIELD");
+					I.Desc = g == 0 ? TEXT("GUARD: the game waits while you swipe where a solid ice wall rises. 2 SP.") : g == 1 ? TEXT("GUARD: the game waits while you swipe where a sapphire wall rises - it lasts 2 rounds. 2 SP.") : TEXT("GUARD: a dome of glowing hexagons - you stop on the spot, nothing moves you until your next turn. Ends your turn. 2 SP.");
+					I.bOwned = true; I.Level = 1; I.Rarity = 1; I.Sub = g <= 1 ? TEXT("WALL - 2 SP") : TEXT("GUARD - 2 SP");
+					if (g == 0) I.Desc = TEXT("WALL: the WALL button above GUARD - the game waits while you swipe where a solid ice wall rises. It cracks and bursts into ice blocks. 2 SP.");
+					if (g == 1) I.Desc = TEXT("WALL: the WALL button above GUARD - the game waits while you swipe where a sapphire wall rises. It lasts 2 rounds. 2 SP.");
+					if (g == 3) I.Desc = TEXT("GUARD: a wooden shield dome - you stop on the spot and everything bounces off you until your next turn. A golden apple can break it. Ends your turn. 2 SP.");
+					I.bEquipped = g <= 1 ? Gid == CurW : Gid == Cur; I.HandSlot = -1;
+					Out.Add(I);
+				}
+			}
 			for (const FZoogiCardDef& C : UZoogiFrontProfileSubsystem::CardDefs())
 			{
+				if (ZoogiSkills::Retired(C.Id)) continue; // b337: not a skill any more
+				if (ZoogiSignature::On() && !ZoogiSignature::PowerSkillOk(C.Id)) continue; // b342 (Evan: "anything that can't be used as skill shouldn't be seen as skill"): guards, items, event-only effects stay out
 				FItem I; I.Kind = 3; I.Name = C.Name.ToUpper(); I.CardId = C.Id.ToString(); I.Desc = C.Rule; I.bOwned = P->IsCardOwned(C.Id); I.Level = P->CardLevelOf(C.Id);
 				if (ZoogiCardLockedInClassic(C.Id)) { I.bOwned = false; I.Price = 0; } // b136 (Evan): no way to play it yet - grey + LOCKED
 				I.Rarity = FMath::Clamp(C.Cost - 1, 0, 3); I.Sub = FString::Printf(TEXT("SKILL - %d SP"), C.Cost);
 				// b63 (Evan): the SKILLS tab is the hand loadout - selected = in the hand (slot number), tap again frees the slot
 				I.HandSlot = I.bOwned ? P->Deck(P->Data().ActiveDeck).IndexOfByKey(C.Id) : INDEX_NONE; I.bEquipped = I.HandSlot != INDEX_NONE; // b137d: a locked skill never shows ON
+				if (ZoogiSignature::On()) I.Sub = FString::Printf(TEXT("SUPERPOWER - %d SP"), ZoogiSignature::Cost());
 				Out.Add(I);
 			}
+		}
 		return Out;
 	}
 	// b63 (Evan: "only the previous limit of cards in my Hand and those must be selected from the inventory and selected tapping
 	// again unselects and frees a slot for another skill"): tap a skill = into the hand (max DeckSize), tap again = out
-	void ToggleSkill(const FItem& I)
+	void ToggleSkill(const FItem& I, bool bAllowRemove = true)
 	{
 		UZoogiFrontProfileSubsystem* P = FP();
 		if (!P) return;
@@ -740,7 +885,31 @@ public:
 		TArray<FName> Hand = P->Deck(Dk);
 		const FName Id(*I.CardId);
 		if (ZNewSkillsUi()) SkillPick = I.CardId; else SkillDetail = I.CardId; // b65 (Evan): the tap also shows the skill's details where the robot stands; tap the panel to close
-		if (Hand.Contains(Id)) { Hand.Remove(Id); P->SetDeck(Dk, Hand); Sfx(TEXT("UiCancel"), 0.7f, 1.1f); Say(FString::Printf(TEXT("%s REMOVED  -  %d / %d"), *I.Name, Hand.Num(), UZoogiFrontProfileSubsystem::DeckSize)); }
+		if (ZoogiSignature::On() && (Id == FName(TEXT("ice_wall")) || Id == FName(TEXT("sapphire_wall"))))
+		{	// b409 (Evan: "move wall skills to wall category"): a WALL card sets the WALL slot
+			P->Mutable().WallSkill = Id == FName(TEXT("ice_wall")) ? FName(NAME_None) : Id; P->Save();
+			Sfx(TEXT("UiConfirm"), 0.8f, 1.15f); Say(FString::Printf(TEXT("WALL: %s"), *I.Name));
+			UE_LOG(LogZoogi, Log, TEXT("FRONT wall set %s"), *Id.ToString());
+			return;
+		}
+		if (ZoogiSignature::On() && (Id == FName(TEXT("wood_shield")) || Id == FName(TEXT("hex_shield"))))
+		{	// b342: a GUARD card sets the GUARD slot (b380: + hex shield; b400: ice wall left for the Wall button)
+			P->Mutable().GuardSkill = Id; P->Save();
+			Sfx(TEXT("UiConfirm"), 0.8f, 1.15f); Say(FString::Printf(TEXT("GUARD: %s"), *I.Name));
+			UE_LOG(LogZoogi, Log, TEXT("FRONT guard set %s"), *Id.ToString());
+			return;
+		}
+		if (ZoogiSignature::On())
+		{	// b333 (Evan: "skill assignment still doesn't work and skill is still added up to 5 cards"): ONE power skill - a tap equips it (replaces), tap it again = back to the baller's own power
+			// b400 (Evan: "the skill list that has their 5 selected skills"): up to 5 skills again - Chapter 9's SUPERPOWER lists them, other modes use the first
+			Hand.RemoveAll([](const FName& H) { return !ZoogiSignature::PowerSkillOk(H); });
+			if (Hand.Contains(Id) && !bAllowRemove) { Sfx(TEXT("UiClick"), 0.6f, 1.2f); return; } // b409: the grid only selects
+			if (Hand.Contains(Id)) { Hand.Remove(Id); Sfx(TEXT("UiCancel"), 0.7f, 1.1f); Say(Hand.Num() ? FString::Printf(TEXT("%s REMOVED  -  %d / %d"), *I.Name, Hand.Num(), UZoogiFrontProfileSubsystem::DeckSize) : FString(TEXT("POWER: YOUR BALLER'S OWN POWER"))); }
+			else if (Hand.Num() >= UZoogiFrontProfileSubsystem::DeckSize) { Sfx(TEXT("UiCancel"), 0.6f); Say(TEXT("5 SKILLS SELECTED - TAP ONE TO FREE A SLOT")); }
+			else { Hand.Add(Id); Sfx(TEXT("UiConfirm"), 0.8f, 1.15f); Say(Hand.Num() == 1 ? FString::Printf(TEXT("%s IS YOUR POWER"), *I.Name) : FString::Printf(TEXT("%s ADDED  -  %d / %d"), *I.Name, Hand.Num(), UZoogiFrontProfileSubsystem::DeckSize)); }
+			P->SetDeck(Dk, Hand);
+		}
+		else if (Hand.Contains(Id)) { Hand.Remove(Id); P->SetDeck(Dk, Hand); Sfx(TEXT("UiCancel"), 0.7f, 1.1f); Say(FString::Printf(TEXT("%s REMOVED  -  %d / %d"), *I.Name, Hand.Num(), UZoogiFrontProfileSubsystem::DeckSize)); }
 		else if (Hand.Num() >= UZoogiFrontProfileSubsystem::DeckSize) { Sfx(TEXT("UiCancel"), 0.6f); Say(TEXT("HAND FULL - TAP A SELECTED SKILL TO FREE A SLOT")); }
 		else { Hand.Add(Id); P->SetDeck(Dk, Hand); Sfx(TEXT("UiConfirm"), 0.8f, 1.15f); Say(FString::Printf(TEXT("%s ADDED  -  %d / %d"), *I.Name, Hand.Num(), UZoogiFrontProfileSubsystem::DeckSize)); }
 		UE_LOG(LogZoogi, Log, TEXT("FRONT skills hand: %s"), *FString::JoinBy(P->Deck(Dk), TEXT(","), [](const FName& N) { return N.ToString(); }));
@@ -855,10 +1024,11 @@ public:
 			}
 		if (RobotBox.bIsValid && RobotBox.IsInside(P) && Pop == EPop::None) { ZoogiFront::View().CheerSerial++; Sfx(TEXT("UiClick"), 0.6f, 1.3f); }
 	}
-	virtual FReply OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override { return E.IsTouchEvent() ? FReply::Handled() : Down(G, E); }
+	bool OutOfMenu() const { const AZoogiGameMode* Gm = GM(); return Gm && Gm->Phase != EZoogiPhase::Menu; } // b354: a match is on - touches go to the game (TAP TO START)
+	virtual FReply OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override { if (ZoogiSkillLab::Open() || OutOfMenu()) return FReply::Unhandled(); return E.IsTouchEvent() ? FReply::Handled() : Down(G, E); }
 	virtual FReply OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E) override { return E.IsTouchEvent() ? FReply::Handled() : Up(G, E); }
 	virtual FReply OnMouseMove(const FGeometry& G, const FPointerEvent& E) override { return E.IsTouchEvent() ? FReply::Unhandled() : Move(G, E); }
-	virtual FReply OnTouchStarted(const FGeometry& G, const FPointerEvent& E) override { return Down(G, E); }
+	virtual FReply OnTouchStarted(const FGeometry& G, const FPointerEvent& E) override { if (ZoogiSkillLab::Open() || OutOfMenu()) return FReply::Unhandled(); return Down(G, E); }
 	virtual FReply OnTouchMoved(const FGeometry& G, const FPointerEvent& E) override { return Move(G, E); }
 	virtual FReply OnTouchEnded(const FGeometry& G, const FPointerEvent& E) override { return Up(G, E); }
 	virtual FReply OnMouseWheel(const FGeometry&, const FPointerEvent& E) override // b127: the mouse wheel scrolls NEWS
@@ -873,6 +1043,36 @@ public:
 	{
 		const float Step = bTest ? 1.f / 30.f : FMath::Min(Dt, 0.05f);
 		T += Step;
+		{	// b412: the RADIO setting -> the music subsystem (once), and the radio test
+			static bool bRadioSynced = false;
+			if (!bRadioSynced) if (const UZoogiFrontProfileSubsystem* Pr = FP()) { UZoogiMusicSubsystem::RadioLock = FMath::Clamp(Pr->Data().RadioTrack, 0, UZoogiMusicSubsystem::NumThemes); bRadioSynced = true; }
+			static const bool bRt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRadioTest"));
+			static int32 RtStep = 0;
+			if (bRt && Screen == 0)
+			{
+				if (RtStep == 0 && T > 3.5f) { Shot(TEXT("b412_home_trio")); ++RtStep; }
+				else if (RtStep == 1 && T > 4.5f) { OpenPop(EPop::Radio); ++RtStep; }
+				else if (RtStep == 2 && T > 5.5f) { Shot(TEXT("b412_radio_list")); RadioPick(1); ++RtStep; }
+				else if (RtStep == 3 && T > 7.0f) { Shot(TEXT("b412_radio_locked")); RadioStep(1); ++RtStep; }
+				else if (RtStep == 4 && T > 8.0f) { RadioToggle(); ++RtStep; }
+				else if (RtStep == 5 && T > 9.0f) { Shot(TEXT("b412_radio_paused")); RadioToggle(); RadioPick(0); ++RtStep; }
+				else if (RtStep == 6 && T > 10.0f) { ClaimLogin(); ++RtStep; }
+				else if (RtStep == 7 && T > 13.0f) { Pop = EPop::None; ++RtStep; }
+				else if (RtStep == 8 && T > 14.0f) { Shot(TEXT("b412_streak_claimed")); ++RtStep; }
+			}
+			static const bool bSt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiShopTabsTest")); // b413
+			static int32 StStep = 0;
+			if (bSt)
+			{
+				if (StStep == 0 && T > 3.5f) { Go(2); ++StStep; }
+				else if (StStep == 1 && T > 4.5f) { ShopX = FMath::Min(ShopMax, SectionX.FindRef(1)); ShopXVel = 0.f; ++StStep; }
+				else if (StStep == 2 && T > 5.5f) { Shot(TEXT("b413_shop_skins_packs")); ShopX = FMath::Min(ShopMax, SectionX.FindRef(7) + 300.f); ShopXVel = 0.f; ++StStep; }
+				else if (StStep == 3 && T > 6.5f) { Shot(TEXT("b413_shop_packs")); ShopX = FMath::Min(ShopMax, SectionX.FindRef(3)); ShopXVel = 0.f; ++StStep; }
+				else if (StStep == 4 && T > 7.5f) { Shot(TEXT("b413_shop_equipment")); ShopX = ShopMax; ShopXVel = 0.f; ++StStep; }
+				else if (StStep == 5 && T > 8.5f) { Shot(TEXT("b413_shop_end")); ++StStep; }
+			}
+		}
+		if (T > 1.5f && ZoogiCrash::TakeNewReportNotice()) Say(TEXT("THE GAME CLOSED UNEXPECTEDLY LAST TIME - THE CRASH REPORT IS IN SETTINGS")); // b410
 		if (PendingTap && T >= PendingTapAt) { TFunction<void()> Fn = MoveTemp(PendingTap); PendingTap = nullptr; Fn(); } // b136: after the squash
 		if (bDown && bAnchored && (DragKind == 2 || DragKind == 3))
 		{	// b159: glide to the finger (frame-rate independent); snaps when within half a pixel
@@ -905,13 +1105,33 @@ public:
 		if (!bLoginChecked && T > 0.6f)
 		{
 			bLoginChecked = true;
-			if (UZoogiFrontProfileSubsystem* P = FP()) if (P->LoginClaimable() && Pop == EPop::None) { Pop = EPop::Login; PopT = T; UE_LOG(LogZoogi, Log, TEXT("FRONT daily login: day %d"), P->LoginDayIndex() + 1); }
+			static const bool bNoLoginPop = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoLoginPop")); // b412 test: the home DAILY STREAK claims instead
+			if (UZoogiFrontProfileSubsystem* P = FP()) if (!bNoLoginPop && P->LoginClaimable() && Pop == EPop::None) { Pop = EPop::Login; PopT = T; UE_LOG(LogZoogi, Log, TEXT("FRONT daily login: day %d"), P->LoginDayIndex() + 1); }
+		}
+		{	// b342 test: -ZoogiFrontLabTest - SKILL LAB from the home screen, then a frame of the lab (the home screen must not be drawn over it)
+			static const bool bLt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiFrontLabTest"));
+			static int32 LtStep = 0; static float LtT = 0.f;
+			if (bLt && LtStep == 0 && T > 3.f) { LtStep = 1; LtT = T; UE_LOG(LogZoogi, Log, TEXT("FRONT lab test: SKILL LAB")); SkillLab(); }
+			else if (bLt && LtStep == 1 && T - LtT > 8.f) { LtStep = 2; Shot(TEXT("lab_open_a")); UE_LOG(LogZoogi, Log, TEXT("FRONT lab test shot (lab open %d)"), ZoogiSkillLab::Open() ? 1 : 0); }
+			else if (bLt && LtStep == 2 && T - LtT > 12.f) { LtStep = 3; Shot(TEXT("lab_open_b")); }
 		}
 		{	// b171: -ZoogiTrickTest - opens the daily trick shot pop-up and shoots it (Evan: "fill the white with the image")
 			static const bool bTrickTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiTrickTest"));
 			static int32 TrickTestStep = 0;
 			if (bTrickTest && TrickTestStep == 0 && T > 2.5f) { Pop = EPop::Trick; PopT = T; TrickTestStep = 1; }
 			else if (bTrickTest && TrickTestStep == 1 && T - PopT > 1.0f) { Shot(TEXT("trick_pop")); TrickTestStep = 2; UE_LOG(LogZoogi, Log, TEXT("FRONT trick test shot")); }
+			else if (bTrickTest && TrickTestStep == 2 && T - PopT > 2.0f && FParse::Param(FCommandLine::Get(), TEXT("ZoogiTrickPlayTest")))
+			{	// b354: -ZoogiTrickPlayTest - press PLAY! and photograph the loading screen / match every 3 s
+				TrickTestStep = 3; Pop = EPop::None;
+				UE_LOG(LogZoogi, Log, TEXT("FRONT trick test: PLAY"));
+				if (Menu.IsValid()) Menu->StartTrickShot();
+				if (UWorld* W = Ctx.IsValid() ? Ctx->GetWorld() : nullptr)
+				{
+					TWeakObjectPtr<AZoogiGameMode> Gw = GM();
+					for (int32 k = 1; k <= 10; ++k) { FTimerHandle Hk; W->GetTimerManager().SetTimer(Hk, FTimerDelegate::CreateLambda([Gw, k]() { if (Gw.IsValid()) { UE_LOG(LogZoogi, Log, TEXT("TRICK TEST t=%d phase=%d hold=%d"), k * 3, (int32)Gw->Phase, ZoogiLoadScreen::Holding() ? 1 : 0); Gw->TakeShot(FString::Printf(TEXT("trick_play_%02d"), k * 3)); } }), k * 3.f, false); }
+				}
+			}
+
 		}
 		if (!bTrickChecked && T > 1.4f && Pop == EPop::None && Screen == 0)
 		{	// b157 (Evan: "daily trick shot ... is a pop up that happens at start up main menu")
@@ -941,7 +1161,8 @@ public:
 		if (Screen == 1 && Tab == 0 && Pop == EPop::Item) { const TArray<FItem> Iv = Items(); if (Iv.IsValidIndex(ItemSel)) V.Hero = Iv[ItemSel].Name; } // b203: the 3D view shows the Zoogi you opened
 		if (Tab != 3 || Screen != 1) SkillDetail.Reset();
 		V.bRobot = Screen == 1 && (ZInvRobot() || (b3D && Tab == 0)) && !(Pop == EPop::Chest || Pop == EPop::Settings || Pop == EPop::News || Pop == EPop::Tasks) && SkillDetail.IsEmpty(); // b65: the details panel takes the robot's spot
-		if (Screen == 0 && ZHomeB() && Pop == EPop::None) V.bRobot = true; // b209 Home B: the equipped Baller stands on the home screen
+		static const bool bNoHomeModel = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoHomeModel")); // b348 (Evan: "add the 3d model back")
+		if (Screen == 0 && ZHomeB() && Pop == EPop::None && !bNoHomeModel && !ZHomeCard()) V.bRobot = true; // b209 Home B: the equipped Baller stands on the home screen
 		if (bChestTest) TickChestTest(); else if (bTest) TickTest();
 	}
 	void TickChestTest()
@@ -1013,9 +1234,16 @@ public:
 			}
 			Shot(TEXT("front_06_inventory")); b3D = true; ItemSel = FMath::Min(8, Items().Num() - 1); Pop = EPop::Item; PopT = T; break; // b202: the new Dark Zoogi (was Vex, 3)
 		case 8: Shot(TEXT("front_07_item")); { TArray<FItem> I = Items(); const int32 Ix = FMath::Min(8, I.Num() - 1); if (I.IsValidIndex(Ix)) ItemAction(I[Ix]); } break;
-		case 9: Shot(TEXT("front_08_equipped")); Tab = 2; { TArray<FItem> I = Items(); if (I.IsValidIndex(1)) ItemAction(I[1]); } break; // b120: weapons tab, equip the grenade
+		case 9: Shot(TEXT("front_08_equipped")); Tab = 2; b3D = false; /* b358: the home background shows on the next shots */ { TArray<FItem> I = Items(); if (I.IsValidIndex(1)) ItemAction(I[1]); } break; // b120: weapons tab, equip the grenade
 		case 10: Shot(TEXT("front_09_weapons")); break; // b120: the shot shows this step's state - nothing else changes here
-		case 11: Tab = 3; Pop = EPop::None; { TArray<FItem> I = Items(); if (I.IsValidIndex(16)) ToggleSkill(I[16]); } Shot(TEXT("front_10_cards")); break; // b65: the skill details panel (shots render after this frame's changes)
+		case 11:
+			{	// b409: the cards, then a tap on a selected card = the details popup
+				static int32 C11 = 0;
+				auto Pick1 = [this]() { TArray<FItem> I = Items(); for (const FItem& X : I) if (X.Sub.StartsWith(TEXT("SUPERPOWER")) && X.bOwned) return X; return I.Num() ? I[0] : FItem(); };
+				if (C11 == 0) { Tab = 3; Pop = EPop::None; { const FItem X = Pick1(); if (!X.CardId.IsEmpty()) SkillTap(X); } Shot(TEXT("front_10_cards")); ++C11; --TestStep; break; }
+				if (C11 == 1) { Tab = 3; Pop = EPop::None; const FItem X = Pick1(); if (!X.CardId.IsEmpty()) SkillTap(X); Shot(TEXT("front_10b_skill_popup")); ++C11; --TestStep; break; }
+				Pop = EPop::None; break;
+			} // b65: the skill details panel (shots render after this frame's changes)
 		// b66: a shot renders after this frame's changes, so every change gets its own step before the shot (Tasks/News
 		// looked mis-wired in the b64 captures only because the shot and the next popup shared a step).
 		case 12: Go(2); ShopX = 0.f; break;
@@ -1031,7 +1259,7 @@ public:
 		case 22: OpenPop(EPop::Settings); break;
 		case 23: Shot(TEXT("front_16_settings")); break;
 		case 24: Pop = EPop::None; break;
-		case 25: Shot(TEXT("front_17_home")); Battle(); break;
+		case 25: Shot(TEXT("front_17_home")); if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiHomeStoryTest"))) Story(); else Battle(); break; // b351 -ZoogiHomeStoryTest: the STORY card
 		case 27: Shot(TEXT("front_18_modeselect")); break;
 		default: break;
 		}
@@ -1044,6 +1272,7 @@ public:
 	{
 		static const bool bCleanShot = FParse::Param(FCommandLine::Get(), TEXT("ZoogiFrontClean")); // b209: the home arena with no menu on top (mockup backgrounds)
 		if (bCleanShot) return L0;
+		if (ZoogiSkillLab::Open()) return L0; // b337 (Evan: "fix overlapping bug"): the home screen hides while SKILL LAB is open
 		if (!GZSplashDone && SplashWanted())
 		{	// b211: Evan's splash - the logo + PixelIntel / EvanJames / Unreal Engine, black around it, fading in and out
 			const FVector2D Px0 = Geo.GetLocalSize();
@@ -1075,12 +1304,30 @@ public:
 		SZoogiFront* Self = const_cast<SZoogiFront*>(this);
 		int32 L = L0;
 
-		// halftone dots at the screen edges only (the arena shows in the middle)
-		ZTiled(Out, G, L, ZDotsTex(), FVector2D(0.f, 0.f), FVector2D(DW * 0.16f, DH), 32.f, Mag().CopyWithNewOpacity(0.35f));
-		ZTiled(Out, G, L, ZDotsTex(), FVector2D(DW * 0.84f, 0.f), FVector2D(DW * 0.16f, DH), 32.f, Mag().CopyWithNewOpacity(0.35f));
+		if ((Screen == 0 && ZHomeCard() && (DW > DH || ZHomeNew())) || (Screen == 1 && ZHomeNew() && ZInvH() && !b3D && !ZInvRobot()) || (Screen == 2 && ZHomeNew() && ZInvH())) // b358 (Evan): the inventory shares the home background; b361 (Evan): portrait too, and the SHOP
+		{	// past the design frame on every side, so the whole screen is covered
+			const FVector2D Full = ScrPx / S, InD = OffPx / S; // the whole screen, in design units (G sits inside the safe inset)
+			const FGeometry Gb = Geo.MakeChild(Full, FSlateLayoutTransform(S, FVector2D::ZeroVector));
+			ZoogiP5::PaintMenuBg(Out, Gb, L, Full.X, Full.Y, T, false, (DH > DW ? FVector2D(DW * 0.5f, 690.f) : ZHomeCardCtr(DW)) + InD); L += 6;
+		} // b351: the animated mode-select background
+		else
+		{	// halftone dots at the screen edges only (the arena shows in the middle)
+			ZTiled(Out, G, L, ZDotsTex(), FVector2D(0.f, 0.f), FVector2D(DW * 0.16f, DH), 32.f, Mag().CopyWithNewOpacity(0.35f));
+			ZTiled(Out, G, L, ZDotsTex(), FVector2D(DW * 0.84f, 0.f), FVector2D(DW * 0.16f, DH), 32.f, Mag().CopyWithNewOpacity(0.35f));
+		}
 		L += 2;
 
 		if (Screen == 0) PaintHome(Out, G, L, Self);
+		else if (DH > DW && ZHomeNew() && ZInvH())
+		{	// b361 (Evan: "Portrait ... same background and restyles ... including inventory and shop"): the content sits under the 2-row top bar
+			const float Off = Screen == 1 ? 215.f : 110.f;
+			const FGeometry G2 = G.MakeChild(FVector2D(DW, DH - Off), FSlateLayoutTransform(1.f, FVector2D(0.f, Off)));
+			const int32 H0 = Hits.Num(); const float DH0 = DH; DH -= Off;
+			if (Screen == 1) PaintInventory(Out, G2, L, Self); else PaintShop(Out, G2, L, Self);
+			DH = DH0;
+			for (int32 h = H0; h < Hits.Num(); ++h) Hits[h].R = Hits[h].R.ShiftBy(FVector2D(0.f, Off));
+			if (RobotBox.bIsValid) RobotBox = RobotBox.ShiftBy(FVector2D(0.f, Off));
+		}
 		else if (Screen == 1) PaintInventory(Out, G, L, Self);
 		else PaintShop(Out, G, L, Self);
 		L += 40;
@@ -1090,7 +1337,7 @@ public:
 		{
 			// a full-screen blocker first (taps outside a card close it), then the popup's own buttons on top
 			ZRect(Out, G, L, FVector2D::ZeroVector, FVector2D(DW, DH), FLinearColor(0.01f, 0.01f, 0.05f, Pop == EPop::Chest ? 0.55f : 0.45f));
-			AddHit(FVector2D::ZeroVector, FVector2D(DW, DH), [Self]() { if (Self->Pop == SZoogiFront::EPop::Item || Self->Pop == SZoogiFront::EPop::Trick || Self->Pop == SZoogiFront::EPop::Confirm || Self->Pop == SZoogiFront::EPop::LevelUp || Self->Pop == SZoogiFront::EPop::Tasks || Self->Pop == SZoogiFront::EPop::News || Self->Pop == SZoogiFront::EPop::Settings) Self->Pop = SZoogiFront::EPop::None; else if (Self->Pop == SZoogiFront::EPop::Chest) { if (Self->T - Self->PopT < Self->ChestSkipAt) { Self->PopT = Self->T - Self->ChestSkipAt; Self->ChestSfxStep = 999; } else Self->Pop = SZoogiFront::EPop::None; } });
+			AddHit(FVector2D::ZeroVector, FVector2D(DW, DH), [Self]() { if (Self->Pop == SZoogiFront::EPop::Item || Self->Pop == SZoogiFront::EPop::Skill || Self->Pop == SZoogiFront::EPop::Trick || Self->Pop == SZoogiFront::EPop::Confirm || Self->Pop == SZoogiFront::EPop::LevelUp || Self->Pop == SZoogiFront::EPop::Tasks || Self->Pop == SZoogiFront::EPop::News || Self->Pop == SZoogiFront::EPop::Settings || Self->Pop == SZoogiFront::EPop::Radio) Self->Pop = SZoogiFront::EPop::None; else if (Self->Pop == SZoogiFront::EPop::Chest) { if (Self->T - Self->PopT < Self->ChestSkipAt) { Self->PopT = Self->T - Self->ChestSkipAt; Self->ChestSfxStep = 999; } else Self->Pop = SZoogiFront::EPop::None; } });
 			L += 2;
 			if (Pop == EPop::Item) PaintItem(Out, G, L, Self);
 			else if (Pop == EPop::Login) PaintLogin(Out, G, L, Self);
@@ -1100,6 +1347,8 @@ public:
 			else if (Pop == EPop::Confirm) PaintConfirm(Out, G, L, Self);
 			else if (Pop == EPop::LevelUp) PaintLevelUp(Out, G, L, Self);
 			else if (Pop == EPop::Trick) PaintTrick(Out, G, L, Self);
+			else if (Pop == EPop::Skill) PaintSkillPop(Out, G, L, Self);
+			else if (Pop == EPop::Radio) PaintRadioPop(Out, G, L, Self); // b412
 			else PaintChest(Out, G, L, Self);
 			L += 90; // b166: the card fan stacks up to ~60 layers
 		}
@@ -1121,7 +1370,10 @@ public:
 	void PaintTopBar(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
 	{
 		const UZoogiFrontProfileSubsystem* P = FP();
+		if (DH > DW && ZHomeNew() && (Screen == 0 || ZInvH())) { PaintTopBarNewPort(Out, G, L, Self); return; } // b361
 		if (Screen == 0 && DH > DW) { PaintTopBarPortrait(Out, G, L, Self); return; }
+		if (Screen == 0 && ZHomeNew()) { PaintTopBarNew(Out, G, L, Self); return; } // b352
+		if ((Screen == 1 || Screen == 2) && DW > DH && ZHomeNew() && ZInvH()) { PaintTopBarNew(Out, G, L, Self); return; } // b358; b361: the SHOP too (Evan: "Restyle" the inventory)
 		const int32 Lv = P ? P->Data().Level : 1, Xp = P ? P->Data().XP : 0, Need = P ? FMath::Max(1, UZoogiFrontProfileSubsystem::XPForLevel(Lv)) : 1;
 		float X = 28.f;
 		if (Screen != 0)
@@ -1207,6 +1459,181 @@ public:
 		ZTextC(Out, G, L + 3, Label, F, TL + Sz * 0.5f, TC);
 		if (Fn) AddHit(TL - FVector2D(8.f, 8.f), Sz + FVector2D(16.f, 16.f), MoveTemp(Fn));
 	}
+	// ---- b352 (Evan's home mockup): slanted plates, icon + Bangers label
+	void HPlate(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& TL, const FVector2D& Sz, const FLinearColor& Body, const FLinearColor& Rim, const FLinearColor& Shadow, float Skew = 16.f) const
+	{
+		ZoogiP5::PaintSlant(Out, G, L, TL + FVector2D(9.f, 9.f), Sz + FVector2D(4.f, 4.f), Skew, Shadow);
+		ZoogiP5::PaintSlant(Out, G, L + 1, TL - FVector2D(5.f, 5.f), Sz + FVector2D(10.f, 10.f), Skew, Rim);
+		ZoogiP5::PaintSlant(Out, G, L + 2, TL, Sz, Skew, Body);
+	}
+	void HButton(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FString& Label, const FVector2D& TL, const FVector2D& Sz, const FLinearColor& Body, const FLinearColor& Rim, const FLinearColor& Shadow, const FLinearColor& TextC, const TCHAR* Icon, float FontSz, TFunction<void()> Fn, float Skew = 16.f) const
+	{
+		HPlate(Out, G, L, TL, Sz, Body, Rim, Shadow, Skew);
+		float X = TL.X + Skew * 0.5f + 12.f;
+		if (Icon) if (UTexture2D* Ic = ZLoadPng(FString(TEXT("Data/MenuArt/Front/")) + Icon))
+		{
+			const float IS = Sz.Y * 0.76f; ZTexFit(Out, G, L + 3, Ic, FVector2D(X, TL.Y + (Sz.Y - IS) * 0.5f), FVector2D(IS * 1.2f, IS)); X += IS * 1.2f + 8.f;
+		}
+		const float Rw = TL.X + Sz.X - Skew * 0.5f - 12.f - X;
+		const bool bLight = TextC.GetLuminance() > 0.5f;
+		const FSlateFontInfo Fo = ZFitFont(Label, 3, FontSz, Rw, bLight ? 3.f : 0.f);
+		ZTextC(Out, G, L + 4, Label, Fo, FVector2D(X + Rw * 0.5f, TL.Y + Sz.Y * 0.5f), TextC);
+		if (Fn) AddHit(TL - FVector2D(8.f, 8.f), Sz + FVector2D(16.f, 16.f), MoveTemp(Fn));
+	}
+	void PaintTopBarNew(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
+	{
+		const UZoogiFrontProfileSubsystem* P = FP();
+		const int32 Lv = P ? P->Data().Level : 1, Xp = P ? P->Data().XP : 0, Need = P ? FMath::Max(1, UZoogiFrontProfileSubsystem::XPForLevel(Lv)) : 1;
+		const FString Name = P ? P->Data().GuestName.ToUpper() : TEXT("PLAYER");
+		float X = 28.f;
+		if (Screen != 0)
+		{	// b358: BACK + the INVENTORY title plate (bag icon), slanted like the home plates
+			HButton(Out, G, L, TEXT("BACK"), FVector2D(X, 22.f), FVector2D(150.f, 66.f), Paper, Ink, Mag(), Ink, nullptr, 38.f, [Self]() { Self->Sfx(TEXT("UiCancel")); Self->Go(0); }, 14.f);
+			X += 150.f + 34.f;
+			HButton(Out, G, L, Screen == 2 ? TEXT("SHOP") : TEXT("INVENTORY"), FVector2D(X, 14.f), FVector2D(Screen == 2 ? 300.f : 430.f, 84.f), Ink, Gold, Mag(), Paper, Screen == 2 ? TEXT("hm_cart") : TEXT("hm_bag"), 56.f, nullptr, 20.f);
+		}
+		else
+		{
+		{
+			const FString Lt = FString::Printf(TEXT("LV %d   %s"), Lv, *Name); const FSlateFontInfo Fo = Font(3, 38.f);
+			const float W = ZMeasure(Lt, Fo).X + 60.f;
+			HPlate(Out, G, L, FVector2D(X, 22.f), FVector2D(W, 62.f), Paper, Ink, Mag(), 14.f);
+			ZTextC(Out, G, L + 3, Lt, Fo, FVector2D(X + W * 0.5f, 53.f), Ink);
+			ZoogiP5::PaintSlant(Out, G, L, FVector2D(X, 96.f), FVector2D(W, 14.f), 6.f, Ink);
+			ZoogiP5::PaintSlant(Out, G, L + 1, FVector2D(X + 3.f, 98.f), FVector2D((W - 6.f) * FMath::Clamp((float)Xp / Need, 0.f, 1.f), 10.f), 4.f, Mag());
+			X += W + 34.f;
+		}
+		{
+			const FString Tt = FString::Printf(TEXT("TROPHIES %s"), *ZNumS(P ? P->Data().Trophies : 0)); const FSlateFontInfo Fo = Font(3, 36.f);
+			const float W = ZMeasure(Tt, Fo).X + 110.f;
+			HPlate(Out, G, L, FVector2D(X, 22.f), FVector2D(W, 62.f), Ink, Gold, Paper, 14.f);
+			if (UTexture2D* Ic = ZLoadPng(TEXT("Data/MenuArt/Front/hm_trophy"))) ZTexFit(Out, G, L + 3, Ic, FVector2D(X + 18.f, 28.f), FVector2D(52.f, 50.f));
+			ZTextC(Out, G, L + 3, Tt, Fo, FVector2D(X + 70.f + (W - 80.f) * 0.5f, 53.f), Paper);
+		}
+		}
+		// SET, COINS, GEMS from the right
+		float R = DW - 30.f;
+		if (Screen == 0) {
+		HPlate(Out, G, L, FVector2D(R - 104.f, 22.f), FVector2D(104.f, 62.f), Paper, Ink, Mag(), 12.f);
+		ZTextC(Out, G, L + 3, TEXT("SET"), Font(3, 36.f), FVector2D(R - 52.f, 53.f), Ink);
+		AddHit(FVector2D(R - 108.f, 16.f), FVector2D(112.f, 74.f), [Self]() { Self->OpenPop(SZoogiFront::EPop::Settings); });
+		R -= 104.f + 30.f; } // b358: no SET on the inventory
+		auto Cur = [&](const FString& Txt, const TCHAR* Ic, int32 Cat)
+		{
+			const FSlateFontInfo Fo = Font(3, 36.f); const float W = ZMeasure(Txt, Fo).X + 90.f;
+			HPlate(Out, G, L, FVector2D(R - W, 22.f), FVector2D(W, 62.f), Paper, Ink, Mag(), 12.f);
+			ZTextC(Out, G, L + 3, Txt, Fo, FVector2D(R - W + 54.f + (W - 64.f) * 0.5f, 53.f), Ink);
+			if (UTexture2D* Tx = ZLoadPng(FString(TEXT("Data/MenuArt/Front/")) + Ic)) ZTex(Out, G, L + 4, Tx, FVector2D(R - W - 34.f, 10.f), FVector2D(84.f, 84.f));
+			AddHit(FVector2D(R - W, 16.f), FVector2D(W, 74.f), [Self, Cat]() { Self->Go(2); Self->ShopX = Self->SectionX.FindRef(Cat); Self->ShopCat = Cat; });
+			R -= W + 70.f;
+		};
+		Cur(FString::Printf(TEXT("COINS %s +"), *ZNumS(P ? P->Data().Gold : 0)), TEXT("icon_coin3d"), 5);
+		Cur(FString::Printf(TEXT("GEMS %s +"), *ZNumS(P ? P->Gems() : 0)), TEXT("icon_gem3d"), 4);
+	}
+	void PaintTopBarNewPort(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
+	{	// b361 (Evan: portrait gets the landscape restyle): the home plates at x1.9 in two rows - LV / BACK + title + SET, then TROPHIES / GEMS / COINS
+		const UZoogiFrontProfileSubsystem* P = FP();
+		const float K = 1.9f, H = 62.f * K, Y1 = 20.f, Y2 = Y1 + H + 46.f;
+		float X = 30.f;
+		if (Screen == 0)
+		{
+			const int32 Lv = P ? P->Data().Level : 1, Xp = P ? P->Data().XP : 0, Need = P ? FMath::Max(1, UZoogiFrontProfileSubsystem::XPForLevel(Lv)) : 1;
+			const FString Lt = FString::Printf(TEXT("LV %d   %s"), Lv, *(P ? P->Data().GuestName.ToUpper() : FString(TEXT("PLAYER")))); const FSlateFontInfo Fo = ZFitFont(Lt, 3, 38.f * K, DW - 420.f);
+			const float W = FMath::Min(ZMeasure(Lt, Fo).X + 60.f * K, DW - 330.f);
+			HPlate(Out, G, L, FVector2D(X, Y1), FVector2D(W, H), Paper, Ink, Mag(), 14.f * K);
+			ZTextC(Out, G, L + 3, Lt, Fo, FVector2D(X + W * 0.5f, Y1 + H * 0.5f), Ink);
+			ZoogiP5::PaintSlant(Out, G, L, FVector2D(X, Y1 + H + 10.f), FVector2D(W, 22.f), 8.f, Ink);
+			ZoogiP5::PaintSlant(Out, G, L + 1, FVector2D(X + 4.f, Y1 + H + 13.f), FVector2D((W - 8.f) * FMath::Clamp((float)Xp / Need, 0.f, 1.f), 16.f), 6.f, Mag());
+			HPlate(Out, G, L, FVector2D(DW - 30.f - 104.f * K, Y1), FVector2D(104.f * K, H), Paper, Ink, Mag(), 12.f * K);
+			ZTextC(Out, G, L + 3, TEXT("SET"), Font(3, 36.f * K), FVector2D(DW - 30.f - 52.f * K, Y1 + H * 0.5f), Ink);
+			AddHit(FVector2D(DW - 40.f - 104.f * K, Y1 - 6.f), FVector2D(104.f * K + 20.f, H + 12.f), [Self]() { Self->OpenPop(SZoogiFront::EPop::Settings); });
+		}
+		else
+		{
+			const bool bPortShop = Screen == 2;
+			HButton(Out, G, L, TEXT("BACK"), FVector2D(X, Y1), FVector2D(150.f * K, H), Paper, Ink, Mag(), Ink, nullptr, 38.f * K, [Self]() { Self->Sfx(TEXT("UiCancel")); if (Self->Screen == 2 && Self->ShopCat >= 0) { Self->ShopCat = -1; return; } Self->Go(0); }, 14.f * K);
+			X += 150.f * K + 40.f;
+			HButton(Out, G, L, bPortShop ? TEXT("SHOP") : TEXT("INVENTORY"), FVector2D(X, Y1 - 8.f), FVector2D(FMath::Min((bPortShop ? 300.f : 430.f) * K, DW - X - 30.f), H + 16.f), Ink, Gold, Mag(), Paper, bPortShop ? TEXT("hm_cart") : TEXT("hm_bag"), 56.f * K, nullptr, 20.f * K);
+		}
+		// row 2: TROPHIES (home) on the left, COINS + GEMS from the right
+		float R = DW - 30.f;
+		auto Cur = [&](const FString& Txt, const TCHAR* Ic, int32 Cat)
+		{
+			const FSlateFontInfo Fo = Font(3, 34.f * K); const float W = ZMeasure(Txt, Fo).X + 60.f * K;
+			HPlate(Out, G, L, FVector2D(R - W, Y2), FVector2D(W, H), Paper, Ink, Mag(), 12.f * K);
+			ZTextC(Out, G, L + 3, Txt, Fo, FVector2D(R - W + 40.f * K + (W - 46.f * K) * 0.5f, Y2 + H * 0.5f), Ink);
+			if (UTexture2D* Tx = ZLoadPng(FString(TEXT("Data/MenuArt/Front/")) + Ic)) ZTex(Out, G, L + 4, Tx, FVector2D(R - W - 30.f * K, Y2 - 12.f * K), FVector2D(84.f, 84.f) * K);
+			AddHit(FVector2D(R - W, Y2 - 6.f), FVector2D(W, H + 12.f), [Self, Cat]() { Self->Go(2); Self->ShopX = Self->SectionX.FindRef(Cat); Self->ShopCat = Cat; });
+			R -= W + 50.f * K;
+		};
+		Cur(FString::Printf(TEXT("COINS %s +"), *ZNumS(P ? P->Data().Gold : 0)), TEXT("icon_coin3d"), 5);
+		Cur(FString::Printf(TEXT("GEMS %s +"), *ZNumS(P ? P->Gems() : 0)), TEXT("icon_gem3d"), 4);
+		if (Screen == 0)
+		{
+			const FString Tt = FString::Printf(TEXT("%s"), *ZNumS(P ? P->Data().Trophies : 0)); const FSlateFontInfo Fo = Font(3, 34.f * K);
+			const float W = FMath::Min(ZMeasure(Tt, Fo).X + 70.f * K, R - 40.f);
+			HPlate(Out, G, L, FVector2D(30.f, Y2), FVector2D(W, H), Ink, Gold, Paper, 14.f * K);
+			if (UTexture2D* Ic = ZLoadPng(TEXT("Data/MenuArt/Front/hm_trophy"))) ZTexFit(Out, G, L + 3, Ic, FVector2D(30.f + 12.f * K, Y2 + 6.f * K), FVector2D(50.f, 50.f) * K);
+			ZTextC(Out, G, L + 3, Tt, Fo, FVector2D(30.f + 62.f * K + (W - 70.f * K) * 0.5f, Y2 + H * 0.5f), Paper);
+		}
+	}
+	void PaintHomePortraitNew(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
+	{	// b361 (Evan: portrait home = the landscape restyle): STORY card, TASKS / NEWS / SKILL LAB / SHOP plates, the LOADOUT frame, INVENTORY + chests, BATTLE!
+		const UZoogiFrontProfileSubsystem* P = FP();
+		const float Extra = FMath::Clamp(DH - 3100.f, 0.f, 900.f), Sp = Extra * 0.18f;
+		float Y = 330.f + Sp * 0.5f;
+		{
+			const FVector2D Cs(DW - 80.f, (DW - 80.f) * 0.44f), Cc(DW * 0.5f, Y + Cs.Y * 0.5f);
+			ZoogiP5::PaintFeatureCard(Out, G, L + 2, Cc, Cs, T, ZLoadPng(TEXT("Data/MenuArt/ModeSelect/ms_card_story")), 0.86f, TEXT("SEASON 1"), TEXT("STORY MODE"), TEXT("PLAY"));
+			AddHit(Cc - Cs * 0.5f, Cs, [Self]() { Self->Story(); });
+			Y += Cs.Y + 50.f + Sp;
+		}
+		{
+			const float BW = (DW - 80.f - 3.f * 24.f) / 4.f, BH = 150.f;
+			HButton(Out, G, L, TEXT("TASKS"), FVector2D(40.f, Y), FVector2D(BW, BH), Ink, Paper, Mag(), Paper, TEXT("hm_tasks"), 60.f, [Self]() { Self->OpenPop(SZoogiFront::EPop::Tasks); }, 18.f);
+			HButton(Out, G, L, TEXT("NEWS"), FVector2D(40.f + (BW + 24.f), Y), FVector2D(BW, BH), Ink, Paper, Mag(), Paper, TEXT("hm_news"), 60.f, [Self]() { Self->OpenPop(SZoogiFront::EPop::News); }, 18.f);
+			HButton(Out, G, L, TEXT("SKILL LAB"), FVector2D(40.f + 2.f * (BW + 24.f), Y), FVector2D(BW, BH), Ink, Paper, Mag(), Paper, TEXT("hm_lab"), 52.f, [Self]() { Self->SkillLab(); }, 18.f);
+			HButton(Out, G, L, TEXT("SHOP"), FVector2D(40.f + 3.f * (BW + 24.f), Y), FVector2D(BW, BH), Paper, Ink, Mag(), Ink, TEXT("hm_cart"), 60.f, [Self]() { Self->Go(2); }, 18.f);
+			Y += BH + 50.f + Sp;
+		}
+		LoW = DW - 260.f; LoTL = FVector2D(130.f, Y); LoH = 0.f;
+		if (ZTrio()) PaintTrio(Out, G, L, Self, LoTL + FVector2D(136.f, 23.f) * (LoW / 800.f), LoW * 0.82f, LoW * 0.744f); else PaintLoadout(Out, G, L, Self); // b412
+		LoW = 0.f;
+		// bottom: BATTLE! full width; INVENTORY + the chest slots above it
+		const FVector2D BTL(40.f, DH - 290.f), BSz(DW - 80.f, 240.f);
+		ZoogiP5::PaintBolt(Out, G, L + 2, BTL + FVector2D(BSz.X - 420.f, 40.f), BTL + FVector2D(BSz.X - 200.f, -40.f), 44.f, Gold);
+		HButton(Out, G, L + 3, TEXT("BATTLE!"), BTL, BSz, Mag(), Gold, Paper, Paper, TEXT("hm_ball"), 150.f, [Self]() { Self->Battle(); }, 40.f);
+		const float RH = 280.f, RY = BTL.Y - RH - 60.f;
+		HButton(Out, G, L + 3, TEXT("INVENTORY"), FVector2D(36.f, RY + 40.f), FVector2D(470.f, 200.f), Ink, Gold, Paper, Paper, TEXT("hm_bag"), 70.f, [Self]() { Self->Go(1); }, 26.f);
+		const int32 NS = P ? P->Data().Chests.Num() : 4;
+		const float X0 = 545.f, CG = 22.f, CW = FMath::Min(290.f, (DW - 30.f - X0 - (NS - 1) * CG) / FMath::Max(1, NS));
+		for (int32 i = 0; i < NS; ++i)
+		{
+			const FVector2D TL(X0 + i * (CW + CG), RY);
+			const FZoogiFrontChestSlot C = P ? P->Data().Chests[i] : FZoogiFrontChestSlot();
+			const bool bEmpty = C.Type.IsNone();
+			const bool bReady = P && !bEmpty && P->IsReady(i);
+			const int64 Left = P && !bEmpty ? P->SecondsLeft(i) : -1;
+			const FString Head = bEmpty ? TEXT("EMPTY") : bReady ? TEXT("OPEN!") : Left < 0 ? TEXT("START") : ZClock(Left);
+			if (bEmpty) ZoogiP5::PaintSlant(Out, G, L + 2, TL, FVector2D(CW, RH), 20.f, FLinearColor(0.02f, 0.015f, 0.05f, 0.45f));
+			else
+			{
+				const FLinearColor Body = bReady ? Mag() : FLinearColor::FromSRGBColor(FColor(28, 110, 230)), BurstC = bReady ? Gold : FLinearColor::FromSRGBColor(FColor(70, 170, 255));
+				HPlate(Out, G, L + 2, TL, FVector2D(CW, RH), Body, Paper, Ink, 20.f);
+				ZTex(Out, G, L + 4, ZBurstTex(), TL + FVector2D(CW * 0.5f - 120.f, 60.f), FVector2D(240.f, 210.f), BurstC.CopyWithNewOpacity(bReady ? 0.95f : 0.6f));
+				ZChest(Out, G, L + 7, C.Type, TL + FVector2D(CW * 0.5f, RH * 0.62f), 150.f * (bReady ? 1.f + 0.06f * FMath::Sin(T * 8.f) : 1.f));
+			}
+			const FSlateFontInfo Hf = ZFitFont(Head, 3, 52.f, CW - 40.f, 2.f); const float Hw = FMath::Min(ZMeasure(Head, Hf).X + 40.f, CW - 10.f);
+			ZoogiP5::PaintSlant(Out, G, L + 6, TL + FVector2D(10.f, -22.f), FVector2D(Hw, 64.f), 12.f, bReady ? Gold : Ink);
+			ZoogiP5::PaintSlant(Out, G, L + 7, TL + FVector2D(15.f, -18.f), FVector2D(Hw - 10.f, 56.f), 10.f, bReady ? Mag() : Ink);
+			ZTextC(Out, G, L + 8, Head, Hf, TL + FVector2D(15.f + (Hw - 10.f) * 0.5f, 10.f), Paper);
+			AddHit(TL - FVector2D(6.f, 6.f), FVector2D(CW + 12.f, RH + 12.f), [Self, i]() { Self->TapChestSlot(i); });
+		}
+		ZoogiFront::FView& V = ZoogiFront::View();
+		V.Feet01 = ScrN(FVector2D(DW * 0.5f, RY - 40.f));
+		V.Height01 = 0.3f;
+		RobotBox = FBox2D(ForceInit);
+	}
 	void Burst(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FVector2D& Ctr, float D, const FString& A, const FString& B) const
 	{
 		ZTex(Out, G, L, ZBurstTex(), Ctr - FVector2D(D, D) * 0.5f - FVector2D(6.f, 6.f), FVector2D(D + 12.f, D + 12.f), Paper);
@@ -1288,21 +1715,122 @@ public:
 	// b209 (Evan: "Home B"): the LOADOUT card - Baller, Zoogi, Item, Skill 1, Skill 2 with the set's POWER and a CHANGE on every row
 	void PaintLoadout(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
 	{
-		struct FRow { FItem I; int32 Tab = 0; const TCHAR* Tag = TEXT(""); FLinearColor Col; bool bHave = false; };
+		struct FRow { FItem I; int32 Tab = 0; const TCHAR* Tag = TEXT(""); FLinearColor Col; bool bHave = false; bool bNoPower = false; bool bDuel = false; };
 		TArray<FRow> Rows;
 		auto Pick = [&](int32 InTab, const TCHAR* InTag, const FLinearColor& InCol, int32 Nth)
 		{
 			FRow R; R.Tab = InTab; R.Tag = InTag; R.Col = InCol;
 			TArray<FItem> Iv = ItemsOfTab(InTab);
-			if (InTab == 3) { Iv = Iv.FilterByPredicate([](const FItem& X) { return X.bEquipped; }); Iv.Sort([](const FItem& A, const FItem& B) { return A.HandSlot < B.HandSlot; }); if (Iv.IsValidIndex(Nth)) { R.I = Iv[Nth]; R.bHave = true; } }
+			if (InTab == 3) { Iv = Iv.FilterByPredicate([](const FItem& X) { return X.bEquipped && !X.Sub.StartsWith(TEXT("GUARD")) && !X.Sub.StartsWith(TEXT("WALL")) /* b405: ICE WALL is not a power */; }); /* b342: the GUARD cards are their own row */ Iv.Sort([](const FItem& A, const FItem& B) { return A.HandSlot < B.HandSlot; }); if (Iv.IsValidIndex(Nth)) { R.I = Iv[Nth]; R.bHave = true; } }
 			else for (const FItem& X : Iv) if (X.bEquipped) { R.I = X; R.bHave = true; break; }
 			Rows.Add(R);
 		};
 		const FLinearColor Blue = FLinearColor::FromSRGBColor(FColor(60, 130, 255)), Purp = FLinearColor::FromSRGBColor(FColor(150, 80, 255)), Orng = FLinearColor::FromSRGBColor(FColor(255, 140, 30)), Cyan = FLinearColor::FromSRGBColor(FColor(70, 210, 255));
-		Pick(0, TEXT("BALLER"), Blue, 0); Pick(1, TEXT("ZOOGI"), Purp, 0); Pick(2, TEXT("ITEM"), Orng, 0); Pick(3, TEXT("SKILL 1"), Cyan, 0); Pick(3, TEXT("SKILL 2"), Cyan, 1);
-		int32 Power = 0; for (const FRow& R : Rows) if (R.bHave) Power += (R.I.Rarity + 1) * 150 + R.I.Level * 40;
-		const float CW = 660.f, X0 = DW - CW - 40.f, Y0 = 118.f, RH = 104.f, HH = 74.f;
+		Pick(0, TEXT("BALLER"), Blue, 0); Pick(1, TEXT("ZOOGI"), Purp, 0); Pick(2, TEXT("ITEM"), Orng, 0); if (!ZoogiSignature::On()) { Pick(3, TEXT("SKILL 1"), Cyan, 0); Pick(3, TEXT("SKILL 2"), Cyan, 1); } else { Pick(3, TEXT("POWER"), Cyan, 0); FRow Gr; Gr.Tab = 3; Gr.Tag = TEXT("GUARD"); Gr.Col = FLinearColor::FromSRGBColor(FColor(120, 230, 255)); { const UZoogiFrontProfileSubsystem* Gp = FP(); const bool bSap = Gp && Gp->Data().GuardSkill == FName(TEXT("sapphire_wall")); Gr.I.Kind = 3; Gr.I.CardId = bSap ? TEXT("sapphire_wall") : TEXT("hex_shield"); Gr.I.Name = bSap ? TEXT("SAPPHIRE WALL") : TEXT("HEX SHIELD"); Gr.I.Sub = bSap ? TEXT("GUARD - DRAW THE WALL  2 SP") : TEXT("GUARD - HEX DOME  2 SP"); Gr.bHave = true; Gr.bNoPower = true; } Rows.Add(Gr);
+			FRow Du; Du.Tab = 3; Du.Tag = TEXT("DUEL"); Du.Col = FLinearColor::FromSRGBColor(FColor(255, 70, 70)); Du.bNoPower = true; Du.bDuel = true; // b360 (Evan): the DUEL row - CRESCENT SLASH
+			{ const int32 Ds = ZoogiStory::DuelCrescentState(Ctx.Get()); Du.I.Kind = 3; Du.I.CardId = TEXT("crescent_slash"); Du.bHave = Ds == 2; Du.I.Name = Ds == 2 ? TEXT("CRESCENT SLASH") : Ds == 1 ? TEXT("EMPTY - TAP CHANGE") : TEXT("LOCKED - CLEAR CH 1 STOP 4"); Du.I.Sub = TEXT("DUEL - PICK ATTACK = CRESCENT SLASH"); }
+			Rows.Add(Du); } // b341 (Evan): GUARD on the LOADOUT // b330 (Evan: "skills for each character can be changed in loadout"): one POWER slot - empty = the baller's own power
+		int32 Power = 0; for (const FRow& R : Rows) if (R.bHave && !R.bNoPower) Power += (R.I.Rarity + 1) * 150 + R.I.Level * 40;
+		const float CW = 660.f, X0 = DW - CW - 40.f, Y0 = 118.f, RH = Rows.Num() > 4 ? 90.f : 104.f, HH = 74.f; // b341: 5 rows fit
 		const float CH = HH + Rows.Num() * RH + 20.f;
+		if (ZHomeNew() && (Rows.Num() == 5 || Rows.Num() == 6) && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldLoadout")))
+		if (UTexture2D* Fr = ZLoadPng(TEXT("Data/MenuArt/Front/loadout_frame")))
+		{	// b357 (Evan's LOADOUT mockup + blank frame PNG): the frame art with ZOOGI / ITEM / POWER / GUARD laid into its 4 rows
+			const float FW = 1552.f, FH = 1013.f, PW = LoW > 0.f ? LoW : 800.f, Kf = PW / FW; // b360 (Evan: "Increase size of loadout table"): 680 -> 800; b361: portrait sets LoW
+			const FVector2D FTL = LoW > 0.f ? LoTL : FVector2D(DW - PW - 26.f, Y0 - 10.f); // b357: left edge clear of the STORY card
+			auto P = [&](float X, float Y) { return FTL + FVector2D(X, Y) * Kf; };
+			auto FitF = [&](const FString& S0, float Size, float Outl, float MaxW) { FSlateFontInfo Fo = Font(3, Size * Kf, Outl * Kf); const float W = ZMeasure(S0, Fo).X; if (W > MaxW * Kf && W > 1.f) Fo = Font(3, FMath::Max(8.f, Size * Kf * MaxW * Kf / W), Outl * Kf); return Fo; };
+			auto TxL = [&](const FString& S0, float Size, float Outl, float X, float Cy, float MaxW, const FLinearColor& Col, int32 Lx) { const FSlateFontInfo Fo = FitF(S0, Size, Outl, MaxW); ZoogiP5::PaintText(Out, G, L + Lx, S0, Fo, P(X, Cy) + FVector2D(ZMeasure(S0, Fo).X * 0.5f, 0.f), 0.f, Col); };
+			auto TxC = [&](const FString& S0, float Size, float Outl, float X, float Cy, float MaxW, const FLinearColor& Col, int32 Lx) { ZoogiP5::PaintText(Out, G, L + Lx, S0, FitF(S0, Size, Outl, MaxW), P(X, Cy), 0.f, Col); };
+			const bool b5 = Rows.Num() == 6; // b360: a 5th row (DUEL) - the frame is drawn in slices with one row band repeated
+			const float FH2 = b5 ? FH + 163.f : FH;
+			auto Slice = [&](float Sx0, float Sx1, float Sy0, float Sy1, float Dy)
+			{ ZoogiP5::PaintTexQuad(Out, G, L, Fr, P(Sx0, Dy), P(Sx1, Dy), P(Sx1, Dy + Sy1 - Sy0), P(Sx0, Dy + Sy1 - Sy0), FVector2D(Sx0 / FW, Sy0 / FH), FVector2D(Sx1 / FW, Sy1 / FH), FLinearColor::White); };
+			if (!b5) ZTex(Out, G, L, Fr, FTL, FVector2D(FW, FH) * Kf);
+			else { Slice(0.f, FW, 0.f, 572.f, 0.f); Slice(0.f, FW, 572.f, 716.f, 572.f); Slice(110.f, FW, 716.f, 735.f, 716.f); Slice(0.f, 110.f, 700.f, 719.f, 716.f); Slice(0.f, FW, 572.f, FH, 735.f); }
+			if (UTexture2D* Ic = ZLoadPng(TEXT("Data/MenuArt/Front/hm_layers"))) ZTexFit(Out, G, L + 2, Ic, P(138.f, 70.f), FVector2D(160.f, 140.f) * Kf);
+			TxL(TEXT("LOADOUT"), 128.f, 5.f, 312.f, 136.f, 540.f, Paper, 2);
+			TxC(FString::Printf(TEXT("POWER %s"), *ZNumS(Power)), 96.f, 0.f, 1192.f, 140.f, 500.f, FLinearColor::FromSRGBColor(FColor(30, 14, 10)), 2);
+			const float Ty4[4] = { 247.f, 417.f, 583.f, 746.f }, By4[4] = { 395.f, 560.f, 724.f, 905.f };
+			const float Ty5[5] = { 247.f, 417.f, 583.f, 746.f, 909.f }, By5[5] = { 395.f, 560.f, 724.f, 887.f, 1068.f };
+			const float* Ty = b5 ? Ty5 : Ty4; const float* By = b5 ? By5 : By4;
+			const FColor Edge[5] = { FColor(240, 90, 255), FColor(255, 160, 30), FColor(60, 210, 255), FColor(60, 210, 255), FColor(255, 70, 70) };
+			const FColor Chip[5] = { FColor(230, 80, 255), FColor(255, 205, 30), FColor(70, 225, 255), FColor(70, 225, 255), FColor(255, 80, 80) };
+			const FColor SubC[5] = { FColor(232, 175, 255), FColor(255, 232, 205), FColor(205, 240, 255), FColor(205, 240, 255), FColor(255, 205, 205) };
+			UTexture2D* Btn = ZLoadPng(TEXT("Data/MenuArt/Front/loadout_change"));
+			for (int32 k = 0; k < Rows.Num() - 1; ++k)
+			{
+				const int32 r = k + 1; const FRow& R = Rows[r];
+				const float T0 = Ty[k], B0 = By[k], Cy = (T0 + B0) * 0.5f, Bh = B0 - T0;
+				const FLinearColor Ec = FLinearColor::FromSRGBColor(Edge[k]);
+				// icon box: slanted, row-coloured rim + dark well + the art
+				ZoogiP5::PaintSlant(Out, G, L + 2, P(124.f, T0 + 10.f), FVector2D(240.f, Bh - 20.f) * Kf, 24.f * Kf, Ec);
+				ZoogiP5::PaintSlant(Out, G, L + 3, P(131.f, T0 + 16.f), FVector2D(226.f, Bh - 32.f) * Kf, 21.f * Kf, (Ec * 0.18f).CopyWithNewOpacity(1.f));
+				if (R.bHave) { if (UTexture2D* Tx = ItemArt(R.I)) ZTexFit(Out, G, L + 4, Tx, P(150.f, T0 + 18.f), FVector2D(190.f, Bh - 36.f) * Kf); }
+				else if (Rows[1].bHave) { if (UTexture2D* Tx = ItemArt(Rows[1].I)) ZTexFit(Out, G, L + 4, Tx, P(150.f, T0 + 18.f), FVector2D(190.f, Bh - 36.f) * Kf, FLinearColor(0.75f, 0.6f, 1.f, 1.f)); }
+				// tag chip
+				{ const FSlateFontInfo Tf = FitF(R.Tag, 40.f, 0.f, 300.f); const float Tw = ZMeasure(R.Tag, Tf).X / Kf;
+				  ZoogiP5::PaintSlant(Out, G, L + 2, P(386.f, T0 - 4.f), FVector2D(Tw + 56.f, 46.f) * Kf, 12.f * Kf, FLinearColor::FromSRGBColor(Chip[k]));
+				  TxL(R.Tag, 40.f, 0.f, 412.f, T0 + 19.f, 300.f, Ink, 3); }
+				FString Nm = (R.bHave || R.bDuel) ? R.I.Name.ToUpper() : FString(TEXT("EMPTY - TAP CHANGE"));
+				if (!R.bHave && ZoogiSignature::On() && FCString::Strcmp(R.Tag, TEXT("POWER")) == 0 && Rows[1].bHave) { FString Pn = ZoogiSignature::PowerNameFor(FName(*Rows[1].I.Ball)); if (Pn.IsEmpty()) for (const ZoogiFront::FHero& Hh : ZoogiFront::Heroes()) if (Rows[1].I.Ball.Equals(Hh.Ball, ESearchCase::IgnoreCase) || Rows[1].I.Name.Equals(Hh.Name, ESearchCase::IgnoreCase) || (Rows[0].bHave && Rows[0].I.Name.Equals(Hh.Name, ESearchCase::IgnoreCase))) { Pn = ZoogiSignature::PowerNameFor(FName(Hh.RosterId)); if (!Pn.IsEmpty()) break; } if (!Pn.IsEmpty()) Nm = Pn + TEXT(" (ZOOGI'S OWN)"); }
+				TxL(Nm, 62.f, 3.f, 398.f, T0 + 72.f, 660.f, R.bHave || Nm.Contains(TEXT("OWN")) ? Paper : FLinearColor(0.6f, 0.62f, 0.75f, 1.f), 3);
+				if (R.bHave && !R.I.Sub.IsEmpty()) TxL(R.I.Sub.ToUpper(), 34.f, 2.f, 404.f, B0 - 28.f, 660.f, FLinearColor::FromSRGBColor(SubC[k]), 3);
+				// CHANGE (button art cropped from the mockup)
+				const int32 T2 = R.Tab;
+				const FVector2D Bt = P(1090.f, Cy - 58.f), Bs = FVector2D(362.f, 119.f) * Kf;
+				if (Btn) ZTex(Out, G, L + 3, Btn, Bt, Bs); else HButton(Out, G, L + 3, TEXT("CHANGE"), Bt, Bs, Green, Ink, Ink, Paper, nullptr, 28.f, nullptr, 10.f);
+				if (R.bDuel) AddHit(Bt, Bs, [Self]()
+				{	// b360: DUEL - CHANGE switches CRESCENT SLASH on / off (locked until Chapter 1 stop 4 is cleared)
+					const int32 Ds = ZoogiStory::DuelCrescentState(Self->Ctx.Get());
+					if (Ds == 0) { Self->Say(TEXT("CLEAR CHAPTER 1 - STOP 4 TO UNLOCK CRESCENT SLASH")); Self->Sfx(TEXT("UiCancel")); return; }
+					if (UZoogiFrontProfileSubsystem* Pp = Self->FP()) { Pp->Mutable().DuelSkill = Ds == 2 ? FName(TEXT("off")) : NAME_None; Pp->Save(); }
+					Self->Say(Ds == 2 ? TEXT("DUEL: EMPTY") : TEXT("DUEL: CRESCENT SLASH")); Self->Sfx(TEXT("UiConfirm"), 0.8f, 1.15f);
+				});
+				else AddHit(Bt, Bs, [Self, T2]() { Self->Go(1); Self->Tab = T2; Self->Sfx(TEXT("UiClick"), 0.8f, 1.1f); });
+			}
+			LoH = FH2 * Kf;
+			if (LoW <= 0.f) HButton(Out, G, L, TEXT("SHOP"), FVector2D(FTL.X + 20.f, FTL.Y + FH2 * Kf + 22.f), FVector2D(250.f, 92.f), Paper, Ink, Mag(), Ink, TEXT("hm_cart"), 54.f, [Self]() { Self->Go(2); }, 18.f);
+			return;
+		}
+		if (ZHomeNew())
+		{	// b352 (Evan's mockup): magenta-rimmed panel, slanted purple header with the layers icon, tinted rows with tag chips + stars
+			HPlate(Out, G, L, FVector2D(X0, Y0), FVector2D(CW, CH), FLinearColor::FromSRGBColor(FColor(14, 10, 30)), Mag(), Paper, 10.f);
+			ZoogiP5::PaintSlant(Out, G, L + 3, FVector2D(X0 + 6.f, Y0 + 6.f), FVector2D(CW - 12.f, HH - 6.f), 10.f, FLinearColor::FromSRGBColor(FColor(56, 26, 130)));
+			ZoogiP5::PaintSlant(Out, G, L + 4, FVector2D(X0 + CW * 0.56f, Y0 + 6.f), FVector2D(CW * 0.44f - 6.f, HH - 6.f), 22.f, FLinearColor::FromSRGBColor(FColor(90, 30, 170)));
+			if (UTexture2D* Ic = ZLoadPng(TEXT("Data/MenuArt/Front/hm_layers"))) ZTexFit(Out, G, L + 5, Ic, FVector2D(X0 + 20.f, Y0 + 12.f), FVector2D(64.f, 56.f));
+			ZTextAt(Out, G, L + 5, TEXT("LOADOUT"), Font(3, 54.f, 2.f), FVector2D(X0 + 96.f, Y0 + 8.f), Paper);
+			{ const FString Pw = FString::Printf(TEXT("POWER %s"), *ZNumS(Power)); const FSlateFontInfo Fo = Font(3, 40.f, 2.f); ZTextAt(Out, G, L + 5, Pw, Fo, FVector2D(X0 + CW - 28.f - ZMeasure(Pw, Fo).X, Y0 + 14.f), Gold); }
+			for (int32 r = 0; r < Rows.Num(); ++r)
+			{
+				const FRow& R = Rows[r];
+				const FVector2D TL(X0 + 14.f, Y0 + HH + 10.f + r * RH);
+				const FVector2D Sz(CW - 28.f, RH - 10.f);
+				ZoogiP5::PaintSlant(Out, G, L + 3, TL - FVector2D(3.f, 3.f), Sz + FVector2D(6.f, 6.f), 8.f, R.Col);
+				ZoogiP5::PaintSlant(Out, G, L + 4, TL, Sz, 8.f, FLinearColor::FromSRGBColor(FColor(30, 18, 64)));
+				for (int32 s = 0; s < 6; ++s) ZRect(Out, G, L + 5, FVector2D(TL.X + 8.f + s * 60.f, TL.Y + 2.f), FVector2D(60.f, Sz.Y - 4.f), (R.Col * 0.55f).CopyWithNewOpacity(0.55f * (1.f - s / 6.f))); // colour fades in from the left
+				const float IS = Sz.Y - 10.f;
+				ZoogiP5::PaintSlant(Out, G, L + 6, TL + FVector2D(6.f, 5.f), FVector2D(IS * 1.25f, IS), 8.f, (R.Col * 0.4f).CopyWithNewOpacity(1.f));
+				if (R.bHave) { if (UTexture2D* Tx = ItemArt(R.I)) ZTexFit(Out, G, L + 7, Tx, TL + FVector2D(10.f, 7.f), FVector2D(IS * 1.25f - 8.f, IS - 4.f)); }
+				else if (Rows.IsValidIndex(1) && Rows[1].bHave) { if (UTexture2D* Tx = ItemArt(Rows[1].I)) ZTexFit(Out, G, L + 7, Tx, TL + FVector2D(10.f, 7.f), FVector2D(IS * 1.25f - 8.f, IS - 4.f), FLinearColor(0.75f, 0.6f, 1.f, 1.f)); } // the Zoogi's own power: its Zoogi
+				const float Tx0 = TL.X + IS * 1.25f + 20.f, TxW = Sz.X - IS * 1.25f - 200.f;
+				{	// tag chip + stars
+					const FSlateFontInfo Tf = Font(0, 15.f); const FVector2D Ts = ZMeasure(R.Tag, Tf);
+					ZoogiP5::PaintSlant(Out, G, L + 7, FVector2D(Tx0, TL.Y + 3.f), FVector2D(Ts.X + 26.f, Ts.Y + 2.f), 5.f, R.Col);
+					ZTextAt(Out, G, L + 8, R.Tag, Tf, FVector2D(Tx0 + 13.f, TL.Y + 4.f), Ink);
+					const int32 NS = R.bHave ? FMath::Clamp(R.I.Rarity + 1, 1, 5) : 0;
+					for (int32 k = 0; k < NS; ++k) ZoogiP5::PaintStar(Out, G, L + 8, FVector2D(TL.X + Sz.X - 200.f - (NS - 1 - k) * 22.f, TL.Y + 14.f), 10.f, r == 0 ? Mag() : Gold);
+				}
+				FString Nm = R.bHave ? R.I.Name.ToUpper() : FString(TEXT("EMPTY - TAP CHANGE"));
+				if (!R.bHave && ZoogiSignature::On() && FCString::Strcmp(R.Tag, TEXT("POWER")) == 0 && Rows.IsValidIndex(1) && Rows[1].bHave) { FString Pn = ZoogiSignature::PowerNameFor(FName(*Rows[1].I.Ball)); if (Pn.IsEmpty()) for (const ZoogiFront::FHero& Hh : ZoogiFront::Heroes()) if (Rows[1].I.Ball.Equals(Hh.Ball, ESearchCase::IgnoreCase) || Rows[1].I.Name.Equals(Hh.Name, ESearchCase::IgnoreCase) || (Rows[0].bHave && Rows[0].I.Name.Equals(Hh.Name, ESearchCase::IgnoreCase))) { Pn = ZoogiSignature::PowerNameFor(FName(Hh.RosterId)); if (!Pn.IsEmpty()) break; } if (!Pn.IsEmpty()) Nm = Pn + TEXT(" (ZOOGI'S OWN)"); }
+				ZTextAt(Out, G, L + 8, Nm, ZFitFont(Nm, 3, RH < 100.f ? 30.f : 34.f, TxW + 10.f, 2.f), FVector2D(Tx0, TL.Y + 24.f), R.bHave ? Paper : FLinearColor(0.6f, 0.62f, 0.75f, 1.f));
+				if (R.bHave && !R.I.Sub.IsEmpty()) ZTextAt(Out, G, L + 8, R.I.Sub.ToUpper(), ZFitFont(R.I.Sub.ToUpper(), 3, 18.f, TxW + 40.f), FVector2D(Tx0 + 6.f, TL.Y + Sz.Y - 24.f), FLinearColor(0.78f, 0.78f, 0.92f, 1.f));
+				const int32 T2 = R.Tab;
+				HButton(Out, G, L + 8, TEXT("CHANGE"), FVector2D(TL.X + Sz.X - 168.f, TL.Y + (Sz.Y - 58.f) * 0.5f), FVector2D(156.f, 58.f), Green, Ink, Ink, Paper, nullptr, 32.f, [Self, T2]() { Self->Go(1); Self->Tab = T2; Self->Sfx(TEXT("UiClick"), 0.8f, 1.1f); }, 12.f);
+			}
+			HButton(Out, G, L, TEXT("SHOP"), FVector2D(X0 - 10.f, Y0 + CH + 34.f), FVector2D(250.f, 92.f), Paper, Ink, Mag(), Ink, TEXT("hm_cart"), 54.f, [Self]() { Self->Go(2); }, 18.f);
+			return;
+		}
 		ZPanel(Out, G, L, FVector2D(X0, Y0), FVector2D(CW, CH), Ink, Mag(), 5.f, 11.f);
 		ZRect(Out, G, L + 3, FVector2D(X0, Y0), FVector2D(CW, HH), FLinearColor::FromSRGBColor(FColor(40, 24, 90)));
 		ZTextAt(Out, G, L + 4, TEXT("LOADOUT"), Font(0, 46.f), FVector2D(X0 + 24.f, Y0 + 8.f), Paper);
@@ -1318,21 +1846,170 @@ public:
 			if (R.bHave) if (UTexture2D* Tx = ItemArt(R.I)) ZTex(Out, G, L + 6, Tx, TL + FVector2D(11.f, 11.f), FVector2D(Sz.Y - 22.f, Sz.Y - 22.f));
 			const float Tx0 = TL.X + Sz.Y + 10.f, TxW = Sz.X - Sz.Y - 190.f;
 			ZTextAt(Out, G, L + 6, R.Tag, Font(0, 17.f), FVector2D(Tx0, TL.Y + 2.f), R.Col);
-			const FString Nm = R.bHave ? R.I.Name.ToUpper() : FString(TEXT("EMPTY - TAP CHANGE"));
-			ZTextAt(Out, G, L + 6, Nm, ZFitFont(Nm, 0, 29.f, TxW), FVector2D(Tx0, TL.Y + 22.f), R.bHave ? Paper : FLinearColor(0.6f, 0.62f, 0.75f, 1.f));
-			if (R.bHave && !R.I.Sub.IsEmpty()) ZTextAt(Out, G, L + 6, R.I.Sub.ToUpper(), ZFitFont(R.I.Sub.ToUpper(), 0, 16.f, TxW), FVector2D(Tx0, TL.Y + 64.f), FLinearColor(0.75f, 0.78f, 0.9f, 1.f));
+			FString Nm = R.bHave ? R.I.Name.ToUpper() : FString(TEXT("EMPTY - TAP CHANGE"));
+			if (!R.bHave && ZoogiSignature::On() && FCString::Strcmp(R.Tag, TEXT("POWER")) == 0 && Rows.IsValidIndex(1) && Rows[1].bHave) { FString Pn = ZoogiSignature::PowerNameFor(FName(*Rows[1].I.Ball)); if (Pn.IsEmpty()) for (const ZoogiFront::FHero& H : ZoogiFront::Heroes()) if (Rows[1].I.Ball.Equals(H.Ball, ESearchCase::IgnoreCase) || Rows[1].I.Name.Equals(H.Name, ESearchCase::IgnoreCase) || (Rows[0].bHave && Rows[0].I.Name.Equals(H.Name, ESearchCase::IgnoreCase))) { Pn = ZoogiSignature::PowerNameFor(FName(H.RosterId)); if (!Pn.IsEmpty()) break; } UE_LOG(LogZoogi, Verbose, TEXT("LOADOUT power fallback ball=%s name=%s -> %s"), *Rows[1].I.Ball, *Rows[1].I.Name, *Pn); if (!Pn.IsEmpty()) Nm = Pn + TEXT(" (ZOOGI'S OWN)"); } // b341: never "empty" - the Zoogi's own power
+			ZTextAt(Out, G, L + 6, Nm, ZFitFont(Nm, 0, RH < 100.f ? 26.f : 29.f, TxW), FVector2D(Tx0, TL.Y + (RH < 100.f ? 19.f : 22.f)), R.bHave ? Paper : FLinearColor(0.6f, 0.62f, 0.75f, 1.f));
+			if (R.bHave && !R.I.Sub.IsEmpty()) ZTextAt(Out, G, L + 6, R.I.Sub.ToUpper(), ZFitFont(R.I.Sub.ToUpper(), 0, 16.f, TxW), FVector2D(Tx0, TL.Y + Sz.Y - 23.f), FLinearColor(0.75f, 0.78f, 0.9f, 1.f));
 			const int32 T2 = R.Tab;
-			Slab(Out, G, L + 6, TEXT("CHANGE"), FVector2D(TL.X + Sz.X - 160.f, TL.Y + 18.f), FVector2D(146.f, 56.f), Green, Ink, 28.f, [Self, T2]() { Self->Go(1); Self->Tab = T2; Self->Sfx(TEXT("UiClick"), 0.8f, 1.1f); });
+			Slab(Out, G, L + 6, TEXT("CHANGE"), FVector2D(TL.X + Sz.X - 160.f, TL.Y + (Sz.Y - 56.f) * 0.5f), FVector2D(146.f, 56.f), Green, Ink, 28.f, [Self, T2]() { Self->Go(1); Self->Tab = T2; Self->Sfx(TEXT("UiClick"), 0.8f, 1.1f); });
 		}
 		// SHOP sits under the card now (the NO ADS burst lives in the shop)
 		Slab(Out, G, L, TEXT("SHOP"), FVector2D(X0, Y0 + CH + 30.f), FVector2D(230.f, 90.f), Paper, Mag(), 48.f, [Self]() { Self->Go(2); });
 	}
 	// b211 (Evan: "WALK 6 - BLUE BUDDY"): Blue in the corner of the home screen with a tip; tap him for the next tip,
 	// the last tip replays the guided first match
+	// b412 (Evan picked the "Stacked trio" preview): RADIO / EVENT / DAILY STREAK in the LOADOUT's place (the loadout lives in
+	// INVENTORY). TL / W = the loadout frame's spot; everything is laid out at 800 wide and scaled. -ZoogiOldLoadoutHome = the old panel.
+	void PaintTrio(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self, const FVector2D& TL, float W, float H) const
+	{
+		const float K = W / 800.f, Ky = H / 606.f; // laid out at 800 x 606
+		auto V = [&](float X, float Y) { return TL + FVector2D(X * K, Y * Ky); };
+		auto Z = [&](float X, float Y) { return FVector2D(X * K, Y * Ky); };
+		auto Q = [&](float X) { return FVector2D(X * K, X * K); }; // square
+		UZoogiMusicSubsystem* Mu = Ctx.IsValid() ? UZoogiMusicSubsystem::Get(Ctx.Get()) : nullptr;
+		const FLinearColor Dim(0.17f, 0.17f, 0.22f, 1.f), Gray(0.72f, 0.72f, 0.78f, 1.f);
+		auto Check = [&](const FVector2D& C, float S0, int32 Lx)
+		{
+			TArray<FVector2f> Pt = { FVector2f(C + FVector2D(-0.5f, 0.f) * S0), FVector2f(C + FVector2D(-0.12f, 0.38f) * S0), FVector2f(C + FVector2D(0.55f, -0.42f) * S0) };
+			FSlateDrawElement::MakeLines(Out, L + Lx, G.ToPaintGeometry(), Pt, ESlateDrawEffect::None, Ink, true, 0.32f * S0);
+			FSlateDrawElement::MakeLines(Out, L + Lx + 1, G.ToPaintGeometry(), Pt, ESlateDrawEffect::None, Gold, true, 0.2f * S0);
+		};
+		// ---------------- RADIO
+		{
+			const FVector2D P0 = V(0.f, 0.f), S0 = Z(800.f, 150.f);
+			HPlate(Out, G, L, P0, S0, Ink, Paper, Mag(), 26.f * K);
+			AddHit(P0, S0, [Self]() { Self->OpenPop(SZoogiFront::EPop::Radio); });
+			const int32 Cur = Mu && Mu->MenuIdx() > 0 ? Mu->MenuIdx() : (UZoogiMusicSubsystem::RadioLock > 0 ? UZoogiMusicSubsystem::RadioLock : 3);
+			const bool bPaused = UZoogiMusicSubsystem::bRadioPaused;
+			const FVector2D Dc = V(96.f, 75.f); const float Dr = 56.f * K;
+			auto Disc = [&](float R, const FLinearColor& C, int32 Lx) { ZTex(Out, G, L + Lx, ZDiscTex(), Dc - FVector2D(R, R), FVector2D(R, R) * 2.f, C); };
+			Disc(Dr + 5.f * K, Paper, 3); Disc(Dr, Ink, 4); Disc(Dr * 0.82f, Dim, 5); Disc(Dr * 0.78f, Ink, 6); Disc(Dr * 0.6f, Dim, 7); Disc(Dr * 0.56f, Ink, 8); Disc(Dr * 0.32f, Mag(), 9); Disc(Dr * 0.07f, Ink, 10);
+			{	// the record turns while it plays
+				const float A = bPaused ? 0.8f : T * 3.2f;
+				Disc(5.f * K, Paper.CopyWithNewOpacity(0.85f), 11);
+				const FVector2D Sp = Dc + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Dr * 0.69f;
+				ZTex(Out, G, L + 11, ZDiscTex(), Sp - Q(5.f), Q(10.f), Paper.CopyWithNewOpacity(0.85f));
+			}
+			ZoogiP5::PaintSlant(Out, G, L + 3, V(178.f, 16.f), Z(122.f, 38.f), 10.f * K, Mag());
+			ZTextC(Out, G, L + 4, TEXT("RADIO"), Font(3, 26.f * K), V(239.f, 35.f), Paper);
+			const FString Nm = UZoogiMusicSubsystem::ThemeName(Cur);
+			ZTextAt(Out, G, L + 4, Nm, ZFitFont(Nm, 3, 44.f * K, 300.f * K), V(180.f, 56.f), Paper);
+			const FString Sub = bPaused ? FString(TEXT("PAUSED - TAP PLAY")) : UZoogiMusicSubsystem::RadioLock > 0 ? FString(TEXT("LOCKED - PLAYS IN MATCHES TOO")) : FString(TEXT("SHUFFLE - TAP FOR SONGS"));
+			ZTextAt(Out, G, L + 4, Sub, ZFitFont(Sub, 1, 18.f * K, 300.f * K), V(182.f, 108.f), Gray);
+			{	// the equaliser follows the song's tempo
+				const double Ph = Mu ? (FPlatformTime::Seconds() - Mu->MenuStartT()) * UZoogiMusicSubsystem::ThemeBpm(Cur) / 60.0 : T * 2.7;
+				const float Beat = 1.f - (float)FMath::Frac(Ph);
+				for (int32 i = 0; i < 5; ++i)
+				{
+					const float BarH = bPaused ? 6.f : (12.f + 40.f * (0.3f + 0.7f * FMath::Abs(FMath::Sin((float)Ph * PI * 0.5f + i * 1.7f))) * (0.55f + 0.45f * Beat));
+					ZRect(Out, G, L + 4, V(500.f + i * 20.f, 106.f - BarH), Z(12.f, BarH), Gold);
+				}
+			}
+			for (int32 b = 0; b < 3; ++b)
+			{
+				const FVector2D BTL = V(618.f + b * 60.f, 75.f) - FVector2D(0.f, 26.f * K), BS = Q(52.f);
+				ZRect(Out, G, L + 4, BTL - Q(3.f), BS + Q(6.f), Ink);
+				ZRect(Out, G, L + 5, BTL, BS, b == 1 ? Mag() : Paper);
+				const FString Lb = b == 0 ? FString(TEXT("<<")) : b == 2 ? FString(TEXT(">>")) : bPaused ? FString(TEXT(">")) : FString(TEXT("II"));
+				ZTextC(Out, G, L + 6, Lb, Font(3, 28.f * K), BTL + BS * 0.5f, b == 1 ? Paper : Ink);
+				AddHit(BTL - Q(6.f), BS + Q(12.f), [Self, b]() { if (b == 1) Self->RadioToggle(); else Self->RadioStep(b == 0 ? -1 : 1); });
+			}
+		}
+		// ---------------- EVENT (Season 2 - CH 2 MOMENTUM)
+		{
+			const FVector2D P0 = V(10.f, 176.f), S0 = Z(780.f, 212.f);
+			int32 Dn = 0, Tt = 0; bool bOpen = false; ZoogiStory::ChapterProgress(TEXT("ch11"), Dn, Tt, bOpen);
+			const bool bAll = Tt > 0 && Dn >= Tt;
+			ZRect(Out, G, L, P0 + Z(10.f, 10.f), S0, Gold);
+			ZRect(Out, G, L + 1, P0 - Z(6.f, 6.f), S0 + Z(12.f, 12.f), Paper);
+			if (UTexture2D* Art = ZLoadPng(TEXT("Data/MenuArt/story_season2")))
+				ZoogiP5::PaintTexQuad(Out, G, L + 2, Art, P0, P0 + FVector2D(S0.X, 0.f), P0 + S0, P0 + FVector2D(0.f, S0.Y), FVector2D(150.f / 1098.f, 280.f / 1433.f), FVector2D(960.f / 1098.f, 500.f / 1433.f), FLinearColor::White);
+			else ZRect(Out, G, L + 2, P0, S0, FLinearColor::FromSRGBColor(FColor(70, 20, 120)));
+			for (int32 k = 0; k < 14; ++k)
+			{	// dark on the left for the text, the art shows on the right
+				const float Fx = k / 14.f, A = Fx < 0.45f ? 0.9f : 0.9f * FMath::Max(0.f, 1.f - (Fx - 0.45f) / 0.4f);
+				ZRect(Out, G, L + 3, P0 + FVector2D(S0.X * 0.8f * Fx, 0.f), FVector2D(S0.X * 0.8f / 14.f + 1.f, S0.Y), Ink.CopyWithNewOpacity(A));
+			}
+			ZoogiP5::PaintSlant(Out, G, L + 4, V(30.f, 190.f), Z(250.f, 38.f), 12.f * K, Gold);
+			ZTextC(Out, G, L + 5, TEXT("SEASON 2 EVENT"), Font(3, 24.f * K), V(155.f, 209.f), Ink);
+			ZTextAt(Out, G, L + 5, TEXT("MOMENTUM RUSH"), Font(3, 62.f * K), V(32.f, 232.f), Paper);
+			const FString Sub = !bOpen ? FString(TEXT("CLEAR SEASON 2 - CH 1 TO OPEN IT")) : bAll ? FString(TEXT("ALL STOPS CLEARED - PLAY THEM AGAIN")) : FString::Printf(TEXT("SPEED IS THE WEAPON - CLEAR %d MORE STOP%s"), Tt - Dn, Tt - Dn == 1 ? TEXT("") : TEXT("S"));
+			ZTextAt(Out, G, L + 5, Sub, ZFitFont(Sub, 1, 19.f * K, 520.f * K), V(34.f, 316.f), Paper);
+			ZRect(Out, G, L + 5, V(34.f, 350.f), Z(300.f, 18.f), Paper);
+			ZRect(Out, G, L + 6, V(37.f, 353.f), Z(294.f, 12.f), Dim);
+			if (Tt > 0) ZRect(Out, G, L + 7, V(37.f, 353.f), Z(294.f * Dn / Tt, 12.f), Mag());
+			ZTextAt(Out, G, L + 6, FString::Printf(TEXT("%d / %d"), Dn, FMath::Max(Tt, 3)), Font(3, 22.f * K), V(346.f, 344.f), Paper);
+			const float Pu = 1.f + 0.04f * FMath::Sin(T * 5.f);
+			const FVector2D GoS(170.f * K * Pu, 62.f * K * Pu), GTL = V(690.f, 340.f) - GoS * 0.5f;
+			ZoogiP5::PaintSlant(Out, G, L + 6, GTL - Z(5.f, 5.f), GoS + Z(10.f, 10.f), 16.f * K, Paper);
+			ZoogiP5::PaintSlant(Out, G, L + 7, GTL, GoS, 16.f * K, Mag());
+			ZTextC(Out, G, L + 8, TEXT("GO!"), Font(3, 40.f * K * Pu), GTL + GoS * 0.5f, Paper);
+			AddHit(P0, S0, [Self]() { Self->StoryAt(TEXT("ch11")); });
+		}
+		// ---------------- DAILY STREAK (the 7-day login table)
+		{
+			const FVector2D P0 = V(0.f, 418.f), S0 = Z(800.f, 186.f);
+			ZPanel(Out, G, L, P0, S0, Ink, Mag(), 5.f * K, 10.f * K);
+			const UZoogiFrontProfileSubsystem* P = FP();
+			const bool bCan = P && P->LoginClaimable();
+			const int32 Today = P ? FMath::Clamp(P->LoginDayIndex(), 0, 6) : 0;
+			const int32 Sd = P ? ((bCan && Today == 0) ? 0 : P->Data().LoginStreak) : 0;
+			ZTextAt(Out, G, L + 3, TEXT("DAILY STREAK"), Font(3, 30.f * K), V(22.f, 424.f), Paper);
+			const float Hw = ZMeasure(TEXT("DAILY STREAK"), Font(3, 30.f * K)).X;
+			ZTextAt(Out, G, L + 3, FString::Printf(TEXT("  -  %d DAY%s"), Sd, Sd == 1 ? TEXT("") : TEXT("S")), Font(3, 30.f * K), V(22.f, 424.f) + FVector2D(Hw, 0.f), Gold);
+			if (bCan) { const FString Rt = TEXT("CLAIM TODAY!"); const FSlateFontInfo Rf = Font(3, 24.f * K); ZTextAt(Out, G, L + 3, Rt, Rf, V(780.f, 428.f) - FVector2D(ZMeasure(Rt, Rf).X, 0.f), Mag()); }
+			const TArray<FZoogiFrontReward>& Tbl = UZoogiFrontProfileSubsystem::LoginTable();
+			for (int32 d = 0; d < 7 && d < Tbl.Num(); ++d)
+			{
+				const FVector2D DTL = V(22.f + d * 110.f, 474.f), DS = Z(98.f, 116.f);
+				const bool bDone = d < Today || (d == Today && !bCan), bNow = d == Today && bCan;
+				if (bNow) ZRect(Out, G, L + 3, DTL - Z(8.f, 8.f), DS + Z(16.f, 16.f), Mag());
+				ZRect(Out, G, L + 4, DTL - Z(4.f, 4.f), DS + Z(8.f, 8.f), Ink);
+				ZRect(Out, G, L + 5, DTL, DS, bDone ? Dim : bNow ? Gold : Paper);
+				ZTextC(Out, G, L + 6, FString::Printf(TEXT("DAY %d"), d + 1), Font(3, 19.f * K), DTL + Z(49.f, 14.f), bDone ? Gray.CopyWithNewOpacity(0.6f) : Ink);
+				const FZoogiFrontReward& R = Tbl[d];
+				const bool bChest = R.Kind == FName(TEXT("chest"));
+				if (bChest) ZChest(Out, G, L + 6, R.Id, DTL + Z(49.f, 58.f), 46.f * K);
+				else ZTexFit(Out, G, L + 6, ZCoinIcon(), DTL + Z(26.f, 34.f), Z(46.f, 46.f));
+				if (bDone) { ZRect(Out, G, L + 8, DTL, DS, Dim.CopyWithNewOpacity(0.55f)); Check(DTL + Z(49.f, 58.f), 34.f * K, 9); }
+				const FString Lb = bNow ? FString(TEXT("CLAIM!")) : bChest ? FString(R.Id == FName(TEXT("epic")) ? TEXT("EPIC") : R.Id == FName(TEXT("royal")) ? TEXT("ROYAL") : TEXT("CHEST")) : ZNumS(R.Amount);
+				ZTextC(Out, G, L + 9, Lb, ZFitFont(Lb, 3, 20.f * K, 90.f * K), DTL + Z(49.f, 100.f), bDone ? Gray.CopyWithNewOpacity(0.6f) : Ink);
+				if (bNow) AddHit(DTL - Z(8.f, 8.f), DS + Z(16.f, 16.f), [Self]() { Self->ClaimLogin(); });
+			}
+		}
+	}
+	// b412: the RADIO's song list - tap a song = it plays everywhere (menus + matches), SHUFFLE = they take turns
+	void PaintRadioPop(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
+	{
+		const int32 N = UZoogiMusicSubsystem::NumThemes;
+		const FVector2D Sz(860.f, 170.f + (N + 1) * 92.f);
+		const FVector2D TL = PopCard(Out, G, L, Self, Sz, { TEXT("RA"), TEXT("DIO") });
+		UZoogiMusicSubsystem* Mu = Ctx.IsValid() ? UZoogiMusicSubsystem::Get(Ctx.Get()) : nullptr;
+		const int32 Playing = Mu ? Mu->MenuIdx() : 0;
+		float Y = TL.Y + 50.f;
+		ZTextAt(Out, G, L + 3, TEXT("YOUR SONG PLAYS IN MENUS + EVERY MATCH"), ZFitFont(TEXT("YOUR SONG PLAYS IN MENUS + EVERY MATCH"), 1, 22.f, Sz.X - 260.f), FVector2D(TL.X + 40.f, Y), Ink);
+		Y += 50.f;
+		for (int32 i = 0; i <= N; ++i)
+		{
+			const int32 Idx = i == 0 ? 0 : (N + 1 - i); // SHUFFLE first, then the newest song
+			const bool bSel = UZoogiMusicSubsystem::RadioLock == Idx;
+			const FVector2D RTL(TL.X + 40.f, Y), RS(Sz.X - 80.f, 78.f);
+			ZoogiP5::PaintSlant(Out, G, L + 3, RTL + FVector2D(6.f, 6.f), RS, 14.f, bSel ? Ink : Mag());
+			ZoogiP5::PaintSlant(Out, G, L + 4, RTL, RS, 14.f, bSel ? Mag() : Ink);
+			const FString Nm = Idx == 0 ? FString(TEXT("SHUFFLE - ALL SONGS TAKE TURNS")) : UZoogiMusicSubsystem::ThemeName(Idx);
+			ZTextAt(Out, G, L + 5, Nm, ZFitFont(Nm, 3, 38.f, RS.X - 240.f), RTL + FVector2D(36.f, 14.f), Paper);
+			FString RTag = bSel ? FString(TEXT("ON")) : FString();
+			if (Idx > 0 && Idx == Playing && !UZoogiMusicSubsystem::bRadioPaused) RTag = bSel ? TEXT("ON - PLAYING") : TEXT("PLAYING");
+			if (Idx == N && !bSel && RTag.IsEmpty()) RTag = TEXT("NEW");
+			if (!RTag.IsEmpty()) { const FSlateFontInfo Tf = Font(3, 24.f); const float Tw = ZMeasure(RTag, Tf).X + 28.f; ZoogiP5::PaintSlant(Out, G, L + 5, RTL + FVector2D(RS.X - Tw - 30.f, 20.f), FVector2D(Tw, 38.f), 8.f, Gold); ZTextC(Out, G, L + 6, RTag, Tf, RTL + FVector2D(RS.X - Tw * 0.5f - 30.f, 39.f), Ink); }
+			AddHit(RTL, RS, [Self, Idx]() { Self->RadioPick(Idx); });
+			Y += 92.f;
+		}
+	}
 	void PaintBuddy(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self, float BY) const
 	{
 		static const TCHAR* Tips[] = {
-			TEXT("Tap CHANGE on your LOADOUT to swap your Baller, Zoogi, Item or Skills."),
+			TEXT("Tap the RADIO to pick your song. Swap POWER and GUARD in INVENTORY."), // b412
 			TEXT("New: the DARK ZOOGI - find it in the SHOP!"),
 			TEXT("Chests unlock while you play - tap a slot to start one."),
 			TEXT("RAID: team up vs a giant boss. Hit its glowing weak point!"),
@@ -1363,22 +2040,55 @@ public:
 	}
 	void PaintHome(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
 	{
-		if (DH > DW) { PaintHomePortrait(Out, G, L, Self); return; }
+		if (DH > DW) { if (ZHomeNew()) PaintHomePortraitNew(Out, G, L, Self); else PaintHomePortrait(Out, G, L, Self); return; } // b361
 		const UZoogiFrontProfileSubsystem* P = FP();
 		// season logo under the level tag
-		if (UTexture2D* Lg = ZLoadPng(TEXT("Data/MenuArt/") + ZoogiUtil::SeasonLogoKey())) ZTexFit(Out, G, L, Lg, FVector2D(250.f, 120.f), FVector2D(250.f, 230.f));
+		if (!ZHomeCard()) if (UTexture2D* Lg = ZLoadPng(TEXT("Data/MenuArt/") + ZoogiUtil::SeasonLogoKey())) ZTexFit(Out, G, L, Lg, FVector2D(250.f, 120.f), FVector2D(250.f, 230.f));
+		if (ZHomeCard())
+		{	// b351 (Evan: "add main card for season 1 story replacing ... the 3d model, vex, logo")
+			const FVector2D Cc = ZHomeCardCtr(DW), Cs = ZHomeCardSize(DW);
+			ZoogiP5::PaintFeatureCard(Out, G, L + 2, Cc, Cs, T, ZLoadPng(TEXT("Data/MenuArt/ModeSelect/ms_card_story")), 0.86f, TEXT("SEASON 1"), TEXT("STORY MODE"), TEXT("PLAY"));
+			AddHit(Cc - Cs * 0.5f - FVector2D(14.f, 14.f), Cs + FVector2D(28.f, 28.f), [Self]() { Self->Story(); });
+		}
 		// left column
+		if (ZHomeNew())
+		{	// b352 (Evan's mockup): black slanted plates with icons
+			HButton(Out, G, L, TEXT("TASKS"), FVector2D(36.f, 140.f), FVector2D(236.f, 90.f), Ink, Paper, Mag(), Paper, TEXT("hm_tasks"), 46.f, [Self]() { Self->OpenPop(SZoogiFront::EPop::Tasks); });
+			HButton(Out, G, L, TEXT("NEWS"), FVector2D(30.f, 262.f), FVector2D(236.f, 90.f), Ink, Paper, Mag(), Paper, TEXT("hm_news"), 46.f, [Self]() { Self->OpenPop(SZoogiFront::EPop::News); });
+			HButton(Out, G, L, TEXT("SKILL LAB"), FVector2D(24.f, 384.f), FVector2D(236.f, 90.f), Ink, Paper, Mag(), Paper, TEXT("hm_lab"), 40.f, [Self]() { Self->SkillLab(); });
+		}
+		else
+		{
 		Slab(Out, G, L, TEXT("TASKS"), FVector2D(40.f, 140.f), FVector2D(180.f, 86.f), Ink, Mag(), 40.f, [Self]() { Self->OpenPop(SZoogiFront::EPop::Tasks); });
 		Slab(Out, G, L, TEXT("NEWS"), FVector2D(40.f, 262.f), FVector2D(180.f, 86.f), Ink, Mag(), 40.f, [Self]() { Self->OpenPop(SZoogiFront::EPop::News); });
 		Slab(Out, G, L, TEXT("SKILL LAB"), FVector2D(40.f, 384.f), FVector2D(180.f, 86.f), Ink, Mag(), 30.f, [Self]() { Self->SkillLab(); }); // b108
+		}
 		// the hero's name over the robot (ransom, letter blocks)
 		const FString Hero = ZoogiFront::Equipped(Ctx.Get()).Name;
+		if (!ZHomeCard()) // b348: the hero name over the model again; b351: not with the STORY card
 		{
 			TArray<FString> Letters; for (TCHAR C : Hero.ToUpper()) Letters.Add(FString(1, &C));
 			const float W = Letters.Num() * 66.f;
 			ZRansom(Out, G, L, Letters, FVector2D((ZHomeB() ? DW * 0.40f : DW * 0.5f) - W * 0.5f, 120.f), 56.f);
 		}
-		if (ZHomeB()) PaintLoadout(Out, G, L, Self);
+		else if (false)
+		{	// b347 (Evan: "with the text Zoogi Roll Arena as the foreground layer"): the big P5 ransom title where the model stood
+			const float Cx = ZHomeB() ? DW * 0.42f : DW * 0.5f;
+			const TCHAR* Words[3] = { TEXT("ZOOGI"), TEXT("ROLL"), TEXT("ARENA") };
+			const float Sz[3] = { 120.f, 120.f, 96.f }, Ys[3] = { 200.f, 380.f, 560.f };
+			for (int32 w = 0; w < 3; ++w)
+			{
+				TArray<FString> Lt; for (const TCHAR* C = Words[w]; *C; ++C) Lt.Add(FString(1, C));
+				float Wd = 0.f; for (const FString& Pc : Lt) Wd += ZMeasure(Pc, Font(0, Sz[w])).X + 22.f;
+				Wd += 8.f * (Lt.Num() / 3);
+				const float X0 = Cx - Wd * 0.5f + (w - 1) * 40.f; // a slight P5 stagger
+				ZRect(Out, G, L + 30, FVector2D(X0 - 18.f, Ys[w] + 14.f), FVector2D(Wd + 36.f, Sz[w] * 1.32f), FLinearColor(0.f, 0.f, 0.f, 0.55f)); // drop block
+				ZRansom(Out, G, L + 31, Lt, FVector2D(X0, Ys[w]), Sz[w]);
+			}
+			const FString Bl = FString::Printf(TEXT("BALLER: %s"), *Hero.ToUpper());
+			ZTextC(Out, G, L + 34, Bl, Font(0, 34.f), FVector2D(Cx, 745.f), Gold);
+		}
+		if (ZHomeB()) { if (ZTrio()) PaintTrio(Out, G, L, Self, FVector2D(DW - 690.f, 131.f), 656.f, 595.f); /* the loadout frame's visible panel */ else PaintLoadout(Out, G, L, Self); }
 		else
 		{	// right column: NO ADS burst + SHOP
 			Burst(Out, G, L, FVector2D(DW - 175.f, 245.f), 230.f, TEXT("NO ADS"), TEXT("-80%!"));
@@ -1392,7 +2102,8 @@ public:
 			ZRect(Out, G, L, FVector2D(0.f, DH - 54.f), FVector2D(DW, 54.f), Ink);
 			for (float X = -120.f + Sl; X < DW; X += 120.f) ZRect(Out, G, L + 1, FVector2D(X, DH - 54.f), FVector2D(52.f, 54.f), Mag());
 		}
-		Slab(Out, G, L + 3, TEXT("INVENTORY"), FVector2D(40.f, BY - 10.f), FVector2D(330.f, 110.f), Paper, Mag(), 54.f, [Self]() { Self->Go(1); });
+		if (ZHomeNew()) HButton(Out, G, L + 3, TEXT("INVENTORY"), FVector2D(36.f, BY - 14.f), FVector2D(370.f, 116.f), Ink, Gold, Paper, Paper, TEXT("hm_bag"), 58.f, [Self]() { Self->Go(1); }, 20.f); // b352
+		else Slab(Out, G, L + 3, TEXT("INVENTORY"), FVector2D(40.f, BY - 10.f), FVector2D(330.f, 110.f), Paper, Mag(), 54.f, [Self]() { Self->Go(1); });
 		const int32 NS = P ? P->Data().Chests.Num() : 4;
 		const float CW = 150.f, CG = 22.f, CX0 = DW * 0.5f - (NS * CW + (NS - 1) * CG) * 0.5f;
 		for (int32 i = 0; i < NS; ++i)
@@ -1410,14 +2121,35 @@ public:
 				for (float Y = 0.f; Y < Sz.Y; Y += Dl + Gp) { const float Ln = FMath::Min(Dl, Sz.Y - Y); ZRect(Out, G, L + 3, P0 + FVector2D(0.f, Y), FVector2D(Th, Ln), Dc); ZRect(Out, G, L + 3, P0 + FVector2D(Sz.X - Th, Y), FVector2D(Th, Ln), Dc); }
 			};
 			if (bEmpty) { ZRect(Out, G, L + 2, TL, FVector2D(CW, 150.f), FLinearColor(0.02f, 0.015f, 0.05f, 0.25f)); Dash(TL, FVector2D(CW, 150.f), 3.f); }
+			else if (ZHomeNew())
+			{	// b352 (Evan's mockup): slanted blue tile with a burst behind the chest (OPEN = magenta + gold burst), black tag top-left
+				const FLinearColor Body = bReady ? Mag() : FLinearColor::FromSRGBColor(FColor(28, 110, 230)), BurstC = bReady ? Gold : FLinearColor::FromSRGBColor(FColor(70, 170, 255));
+				HPlate(Out, G, L + 2, TL, FVector2D(CW, 150.f), Body, Paper, Ink, 14.f);
+				ZTex(Out, G, L + 4, ZBurstTex(), TL + FVector2D(CW * 0.5f - 70.f, 30.f), FVector2D(140.f, 120.f), BurstC.CopyWithNewOpacity(bReady ? 0.95f : 0.6f));
+			}
 			else ZPanel(Out, G, L + 3, TL, FVector2D(CW, 150.f), SlotC, Ink, 4.f, 8.f);
 			const FString Head = bEmpty ? TEXT("EMPTY") : bReady ? TEXT("OPEN!") : Left < 0 ? TEXT("START") : ZClock(Left);
+			if (ZHomeNew() && !bEmpty)
+			{
+				const FSlateFontInfo Hf = ZFitFont(Head, 3, 32.f, CW - 30.f, 2.f); const float Hw = ZMeasure(Head, Hf).X + 30.f;
+				ZoogiP5::PaintSlant(Out, G, L + 6, TL + FVector2D(10.f, -14.f), FVector2D(Hw, 40.f), 8.f, bReady ? Gold : Ink);
+				ZoogiP5::PaintSlant(Out, G, L + 7, TL + FVector2D(14.f, -11.f), FVector2D(Hw - 8.f, 34.f), 7.f, bReady ? Mag() : Ink);
+				ZTextC(Out, G, L + 8, Head, Hf, TL + FVector2D(14.f + (Hw - 8.f) * 0.5f, 6.f), Paper);
+			}
+			else
+			{
 			ZRect(Out, G, L + 6, TL, FVector2D(CW, 38.f), FLinearColor(0.012f, 0.008f, 0.03f, 0.92f));
 			ZTextC(Out, G, L + 7, Head, ZFitFont(Head, 0, 26.f, CW - 10.f), TL + FVector2D(CW * 0.5f, 19.f), Paper);
+			}
 			if (!bEmpty) ZChest(Out, G, L + 7, C.Type, TL + FVector2D(CW * 0.5f, 98.f), 84.f * (bReady ? 1.f + 0.06f * FMath::Sin(T * 8.f) : 1.f));
 			AddHit(TL - FVector2D(6.f, 6.f), FVector2D(CW + 12.f, 162.f), [Self, i]() { Self->TapChestSlot(i); });
 		}
-		Slab(Out, G, L + 3, TEXT("BATTLE!"), FVector2D(DW - 470.f, BY - 30.f), FVector2D(420.f, 136.f), Mag(), Paper, 78.f, [Self]() { Self->Battle(); });
+		if (ZHomeNew())
+		{	// b352 (Evan's mockup): magenta plate, gold rim, the orbit ball, a gold bolt
+			ZoogiP5::PaintBolt(Out, G, L + 2, FVector2D(DW - 500.f, BY - 10.f), FVector2D(DW - 360.f, BY - 60.f), 30.f, Gold);
+			HButton(Out, G, L + 3, TEXT("BATTLE!"), FVector2D(DW - 490.f, BY - 34.f), FVector2D(450.f, 140.f), Mag(), Gold, Paper, Paper, TEXT("hm_ball"), 88.f, [Self]() { Self->Battle(); }, 26.f);
+		}
+		else Slab(Out, G, L + 3, TEXT("BATTLE!"), FVector2D(DW - 470.f, BY - 30.f), FVector2D(420.f, 136.f), Mag(), Paper, 78.f, [Self]() { Self->Battle(); });
 		if (ZoogiTutorial::Done() || FParse::Param(FCommandLine::Get(), TEXT("ZoogiBuddyTest"))) PaintBuddy(Out, G, L, Self, BY);
 		// robot area (tap = cheer, drag = spin) + where the stage should stand it
 		const float FeetY = ZHomeB() ? BY - 80.f : BY - 44.f, TopY = ZHomeB() ? 290.f : 205.f; // b209 Home B: a smaller hero clear of the chests
@@ -1489,6 +2221,49 @@ public:
 	// ---- b238: the Grok-mockup cards (see ZInvNew)
 	UTexture2D* InvFrame(const TCHAR* N) const { if (S > 1.45f) if (UTexture2D* T2 = ZInv(*(FString(N) + TEXT("_2x")))) return T2; return ZInv(N); }
 	float InvIn() const { return (S > 1.45f ? 18.f : 9.f) / FMath::Max(0.2f, S); } // the frame's band, in design units
+	void TileH(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FItem& I, const FVector2D& TL, float W) const
+	{	// b358 (Evan: "Restyle" the inventory): a LOADOUT-row tile - neon rim (magenta = ON, gold = epic, cyan), dark purple well, slanted name plate
+		const bool bNone = I.Kind == 2 && I.Count == 0;
+		const FLinearColor Dim = (I.bOwned && !bNone) ? FLinearColor::White : FLinearColor(0.35f, 0.35f, 0.35f, 1.f);
+		const FLinearColor Rim = I.bEquipped ? Mag() : I.Kind == 1 || I.Rarity >= 3 ? Gold : FLinearColor::FromSRGBColor(FColor(60, 210, 255));
+		const float NB = FMath::Max(34.f, W * 0.19f), Sk = W * 0.06f;
+		ZoogiP5::PaintSlant(Out, G, L, TL + FVector2D(6.f, 6.f), FVector2D(W, W), Sk, Ink);
+		ZoogiP5::PaintSlant(Out, G, L, TL - FVector2D(4.f, 4.f), FVector2D(W + 8.f, W + 8.f), Sk, Rim);
+		ZoogiP5::PaintSlant(Out, G, L + 1, TL + FVector2D(3.f, 3.f), FVector2D(W - 6.f, W - 6.f), Sk, FLinearColor::FromSRGBColor(FColor(30, 18, 64)));
+		for (int32 s = 0; s < 5; ++s) ZRect(Out, G, L + 1, TL + FVector2D(Sk + 4.f, 6.f + s * (W - NB) * 0.18f), FVector2D(W - 2.f * Sk - 8.f, (W - NB) * 0.18f), (Rim * 0.5f).CopyWithNewOpacity(0.22f * (1.f - s / 5.f))); // glow from the top
+		UTexture2D* Img = !I.Ball.IsEmpty() ? (I.Kind == 0 ? ZBallerArt(I.Ball) : ZBallIcon(I.Ball)) : !I.CardId.IsEmpty() ? ZLoadPng(TEXT("Data/CardArt/") + I.CardId) : !I.Icon.IsEmpty() ? ZLoadPng(I.Icon) : nullptr;
+		UTexture2D* SkIcon = I.Kind == 3 ? ZLoadPng(TEXT("Data/CardArt/Icons/") + I.CardId) : nullptr;
+		const FVector2D ATL = TL + FVector2D(Sk + 6.f, 8.f), ASz(W - 2.f * Sk - 12.f, W - NB - 18.f);
+		if (SkIcon) ZTexFit(Out, G, L + 2, SkIcon, ATL, ASz, Dim);
+		else if (Img) ZTexFit(Out, G, L + 2, Img, ATL, ASz, Dim);
+		else ZTextC(Out, G, L + 2, I.Name.Left(1), Font(3, W * 0.38f, 3.f), TL + FVector2D(W * 0.5f, (W - NB) * 0.5f), Paper);
+		const FString NameLine = I.bEquipped ? FString::Printf(TEXT("%s - ON"), *I.Name) : !I.bOwned && I.Price > 0 ? FString::Printf(TEXT("%s %s"), I.PriceKind == 1 ? TEXT("GEMS") : TEXT("GOLD"), *ZNumS(I.Price)) : !I.bOwned ? FString(TEXT("LOCKED")) : I.Name;
+		const FVector2D Ntl(TL.X + 2.f, TL.Y + W - NB - 6.f), Nsz(W - 4.f, NB);
+		ZoogiP5::PaintSlant(Out, G, L + 3, Ntl - FVector2D(2.f, 2.f), Nsz + FVector2D(4.f, 4.f), Sk, Ink);
+		ZoogiP5::PaintSlant(Out, G, L + 3, Ntl, Nsz, Sk, I.bEquipped ? Mag() : FLinearColor::FromSRGBColor(FColor(56, 26, 130)));
+		ZTextC(Out, G, L + 4, NameLine.ToUpper(), ZFitFont(NameLine.ToUpper(), 3, NB * 0.66f, W - 2.f * Sk - 14.f, 2.f), Ntl + Nsz * 0.5f, Paper);
+		if (I.Kind == 2 && I.Count >= 0)
+		{
+			const FString Cn = FString::Printf(TEXT("x%d"), I.Count);
+			const FSlateFontInfo Cf = Font(3, FMath::Max(26.f, W * 0.17f), 2.f); const FVector2D Cs = ZMeasure(Cn, Cf) + FVector2D(26.f, 4.f);
+			const FVector2D Ct(TL.X + W - Cs.X - 4.f, TL.Y + 4.f);
+			ZoogiP5::PaintSlant(Out, G, L + 5, Ct, Cs, 8.f, I.Count > 0 ? Gold : FLinearColor(0.45f, 0.45f, 0.5f, 1.f));
+			ZTextC(Out, G, L + 6, Cn, Font(3, FMath::Max(26.f, W * 0.17f)), Ct + Cs * 0.5f, Ink);
+			if (I.Count == 0)
+			{
+				const FString Gt = TEXT("GET FROM CHESTS"); const float Gf = FMath::Max(16.f, W * 0.085f), Gw = FMath::Min(W - 16.f, ZMeasure(Gt, Font(3, Gf)).X + 20.f);
+				ZoogiP5::PaintSlant(Out, G, L + 5, TL + FVector2D(W * 0.5f - Gw * 0.5f, W * 0.36f), FVector2D(Gw, Gf * 1.6f), 6.f, FLinearColor(0.02f, 0.02f, 0.05f, 0.92f));
+				ZTextC(Out, G, L + 6, Gt, ZFitFont(Gt, 3, Gf, Gw - 12.f), TL + FVector2D(W * 0.5f, W * 0.36f + Gf * 0.8f), FLinearColor(0.85f, 0.85f, 0.9f));
+			}
+			if (I.NewN > 0)
+			{
+				const FString Nw = FString::Printf(TEXT("+%d NEW"), I.NewN); const float Nf = FMath::Max(20.f, W * 0.12f), Nwid = ZMeasure(Nw, Font(3, Nf)).X + 24.f;
+				const float Ny = W - NB - Nf * 1.35f - 12.f;
+				ZoogiP5::PaintSlant(Out, G, L + 5, TL + FVector2D(Sk + 4.f, Ny), FVector2D(Nwid, Nf * 1.35f), 6.f, Green);
+				ZTextC(Out, G, L + 6, Nw, Font(3, Nf), TL + FVector2D(Sk + 4.f + Nwid * 0.5f, Ny + Nf * 0.68f), Ink);
+			}
+		}
+	}
 	void TileN(FSlateWindowElementList& Out, const FGeometry& G, int32 L, const FItem& I, const FVector2D& TL, float W) const
 	{
 		const float In = InvIn(), NB = FMath::Max(34.f, W * 0.19f);
@@ -1561,19 +2336,140 @@ public:
 		ZBox9(Out, G, L, ZInv(bOn ? TEXT("chip_on") : TEXT("chip")), TL, Sz, 0.2f, 0.f);
 		ZTextC(Out, G, L + 2, Tx, ZFitFont(Tx, 0, Px, Sz.X - 40.f, 2.f), TL + Sz * 0.5f, Paper);
 	}
+	// b409 (Evan: "Just tapping selects it while tapping it again shows a popup with more details"): the Skills grid tap
+	void SkillTap(const FItem& I)
+	{
+		if (I.bEquipped || SkillPick == I.CardId) { SkillPick = I.CardId; OpenPop(EPop::Skill); Sfx(TEXT("UiClick"), 0.8f, 1.3f); return; }
+		ToggleSkill(I, false);
+		SkillPick = I.CardId;
+	}
+	static FString ZSkillNameOf(FName Id)
+	{
+		if (Id == FName(TEXT("hex_shield"))) return TEXT("HEX SHIELD");
+		if (Id == FName(TEXT("wood_shield"))) return TEXT("WOODEN SHIELD");
+		if (Id == FName(TEXT("ice_wall"))) return TEXT("ICE WALL");
+		if (Id == FName(TEXT("sapphire_wall"))) return TEXT("SAPPHIRE WALL");
+		const FZoogiCardDef* C = UZoogiFrontProfileSubsystem::FindCard(Id);
+		return C ? C->Name.ToUpper() : Id.ToString().Replace(TEXT("_"), TEXT(" ")).ToUpper();
+	}
+	UTexture2D* ZSkillArtOf(const FString& Id) const
+	{
+		if (UTexture2D* Nw = ZLoadPng(TEXT("Data/CardArt/IconsNew/") + Id)) return Nw;
+		if (UTexture2D* Ic = ZLoadPng(TEXT("Data/CardArt/Icons/") + Id)) return Ic;
+		return ZLoadPng(TEXT("Data/CardArt/") + Id);
+	}
+	// b409: the left panel - what is equipped (GUARD, WALL, the 5 skills); tap a row = its category / the skill's popup
+	void PaintEquipped(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self, const FVector2D& TL, const FVector2D& Sz, bool bPort) const
+	{
+		UZoogiFrontProfileSubsystem* P = FP();
+		ZBox9(Out, G, L + 1, InvFrame(TEXT("panel")), TL - FVector2D(22.f, 22.f), Sz + FVector2D(44.f, 44.f), 0.25f);
+		const FName Gd = ZGuardOf(P), Wl = ZWallOf(P);
+		TArray<FName> Sk;
+		if (P) for (const FName& N : P->Deck(P->Data().ActiveDeck)) if (ZoogiSignature::PowerSkillOk(N) && P->IsCardOwned(N) && Sk.Num() < UZoogiFrontProfileSubsystem::DeckSize) Sk.Add(N);
+		const float Fk = bPort ? 1.5f : 1.f;
+		const FLinearColor GoldT(1.f, 0.84f, 0.25f, 1.f), CGd(0.35f, 0.85f, 1.f, 1.f), CWl(0.55f, 0.65f, 1.f, 1.f), CSk(1.f, 0.25f, 0.6f, 1.f);
+		const float Hd = 66.f * Fk, LabH = 36.f * Fk, Gp = 8.f * (bPort ? 1.3f : 1.f), SecGap = 12.f;
+		const float RB = FMath::Clamp((Sz.Y - Hd - 3.f * LabH - 7.f * Gp - 3.f * SecGap) / (2.f + 5.f * 0.8f), 44.f, 130.f), RS = RB * 0.8f;
+		ZTextAt(Out, G, L + 4, TEXT("EQUIPPED"), Font(0, 40.f * Fk, 2.f), TL + FVector2D(4.f, 0.f), Paper);
+		float Y = TL.Y + Hd;
+		auto Label = [&](const FString& Tx, const FLinearColor& C) { ZTextAt(Out, G, L + 4, Tx, Font(0, 24.f * Fk, 2.f), FVector2D(TL.X + 4.f, Y), C); Y += LabH; };
+		auto Row = [&](float H, const FLinearColor& C, const FString& Id, const FString& Name, TFunction<void()> Fn)
+		{
+			const FVector2D R0(TL.X, Y), RSz(Sz.X, H);
+			ZRect(Out, G, L + 3, R0 - FVector2D(2.f, 2.f), RSz + FVector2D(4.f, 4.f), Id.IsEmpty() ? FLinearColor(0.2f, 0.2f, 0.3f, 0.8f) : C);
+			ZRect(Out, G, L + 4, R0, RSz, FLinearColor(0.03f, 0.035f, 0.11f, 1.f));
+			ZRect(Out, G, L + 5, R0, FVector2D(8.f, H), Id.IsEmpty() ? FLinearColor(0.25f, 0.25f, 0.35f, 1.f) : C);
+			const float Ic = H - 10.f;
+			const FVector2D IcTL(R0.X + 16.f, R0.Y + 5.f);
+			ZRect(Out, G, L + 5, IcTL, FVector2D(Ic, Ic), FLinearColor(0.07f, 0.07f, 0.18f, 1.f));
+			if (!Id.IsEmpty()) if (UTexture2D* A = ZSkillArtOf(Id)) ZTexFit(Out, G, L + 6, A, IcTL, FVector2D(Ic, Ic));
+			const float Tx0 = IcTL.X + Ic + 14.f, Tw = R0.X + Sz.X - Tx0 - 10.f;
+			const FSlateFontInfo F = ZFitFont(Name, 0, H * 0.42f, Tw, 2.f);
+			const FVector2D Ts = ZMeasure(Name, F);
+			ZTextAt(Out, G, L + 7, Name, F, FVector2D(Tx0, R0.Y + (H - Ts.Y) * 0.5f), Id.IsEmpty() ? FLinearColor(0.55f, 0.58f, 0.7f, 1.f) : Paper);
+			AddHit(R0, RSz, MoveTemp(Fn));
+			Y += H + Gp;
+		};
+		auto OpenFor = [Self](const FString& Id) { return [Self, Id]() { Self->SkillPick = Id; Self->OpenPop(SZoogiFront::EPop::Skill); Self->Sfx(TEXT("UiClick"), 0.8f, 1.3f); }; };
+		auto Filter = [Self](int32 F) { return [Self, F]() { Self->SkillFilter = F; Self->SkillScroll = 0; Self->Sfx(TEXT("UiClick"), 0.7f, 1.1f); }; };
+		Label(TEXT("GUARD"), CGd); Row(RB, CGd, Gd.ToString(), ZSkillNameOf(Gd), OpenFor(Gd.ToString())); Y += SecGap;
+		Label(TEXT("WALL"), CWl); Row(RB, CWl, Wl.ToString(), ZSkillNameOf(Wl), OpenFor(Wl.ToString())); Y += SecGap;
+		Label(FString::Printf(TEXT("SKILLS  %d / %d"), Sk.Num(), UZoogiFrontProfileSubsystem::DeckSize), GoldT);
+		for (int32 k = 0; k < UZoogiFrontProfileSubsystem::DeckSize; ++k)
+		{
+			if (Sk.IsValidIndex(k)) Row(RS, CSk, Sk[k].ToString(), FString::Printf(TEXT("%d  %s"), k + 1, *ZSkillNameOf(Sk[k])), OpenFor(Sk[k].ToString()));
+			else Row(RS, CSk, FString(), FString::Printf(TEXT("%d  EMPTY - TAP A SKILL"), k + 1), Filter(2));
+		}
+	}
+	// b409: the skill details popup (tap a selected card again)
+	void PaintSkillPop(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
+	{
+		const TArray<FItem> It = Items();
+		const FItem* Dp = It.FindByPredicate([this](const FItem& X) { return X.CardId == SkillPick; });
+		if (!Dp) return;
+		const FItem D = *Dp;
+		const bool bPort = DH > DW;
+		const float Fk = bPort ? 1.5f : 1.f;
+		const FVector2D Sz = bPort ? FVector2D(DW - 90.f, FMath::Min(DH - 260.f, 1500.f)) : FVector2D(FMath::Min(DW - 160.f, 1220.f), FMath::Min(DH - 200.f, 660.f));
+		const FVector2D TL(DW * 0.5f - Sz.X * 0.5f, DH * 0.5f - Sz.Y * 0.5f + 30.f);
+		ZRect(Out, G, L, TL + FVector2D(14.f, 14.f), Sz, FLinearColor(1.f, 0.2f, 0.55f, 0.9f));
+		ZRect(Out, G, L + 1, TL, Sz, FLinearColor(0.03f, 0.035f, 0.11f, 1.f));
+		ZBox9(Out, G, L + 2, InvFrame(TEXT("panel_gold")), TL, Sz, 0.1875f);
+		AddHit(TL, Sz, nullptr); // taps on the card do nothing
+		const float CW = bPort ? Sz.X * 0.62f : FMath::Min(420.f, Sz.X * 0.36f);
+		const FVector2D CTL = bPort ? FVector2D(TL.X + (Sz.X - CW) * 0.5f, TL.Y + 40.f) : FVector2D(TL.X + 36.f, TL.Y + (Sz.Y - SkillCardNH(CW)) * 0.5f);
+		FItem Show = D; Show.HandSlot = D.HandSlot;
+		SkillCardN(Out, G, L + 4, Show, CTL, CW, false);
+		const FVector2D XTL = bPort ? FVector2D(TL.X + 40.f, CTL.Y + SkillCardNH(CW) + 30.f) : FVector2D(CTL.X + CW + 40.f, TL.Y + 36.f);
+		const float XW = bPort ? Sz.X - 80.f : TL.X + Sz.X - 36.f - XTL.X;
+		const FString Nm = D.Name.ToUpper();
+		ZTextAt(Out, G, L + 12, Nm, ZFitFont(Nm, 0, 58.f * Fk, XW, 2.f), XTL, Paper);
+		float Y = XTL.Y + 96.f * Fk;
+		const FName Sid(*D.CardId);
+		const TCHAR* AimTxt = !ZoogiSkills::IsSkill(Sid) ? TEXT("INSTANT - ON YOUR ZOOGI")
+			: ZoogiSkills::AimOf(Sid) == ZoogiSkills::EAim::Area ? TEXT("AREA - DRAG A CIRCLE")
+			: ZoogiSkills::AimOf(Sid) == ZoogiSkills::EAim::Line ? TEXT("LINE - SWIPE IT")
+			: ZoogiSkills::AimOf(Sid) == ZoogiSkills::EAim::Tap ? TEXT("TARGET - TAP ONE")
+			: ZoogiSkills::AimOf(Sid) == ZoogiSkills::EAim::MultiTap ? TEXT("TARGETS - TAP UP TO 3")
+			: ZoogiSkills::AimOf(Sid) == ZoogiSkills::EAim::Spots ? TEXT("SPOTS - TAP 3") : TEXT("SELF - ON YOUR ZOOGI");
+		ZTextAt(Out, G, L + 12, D.Sub, ZFitFont(D.Sub, 0, 28.f * Fk, XW), FVector2D(XTL.X, Y), FLinearColor(1.f, 0.84f, 0.25f, 1.f)); Y += 40.f * Fk;
+		ZTextAt(Out, G, L + 12, AimTxt, ZFitFont(AimTxt, 0, 26.f * Fk, XW), FVector2D(XTL.X, Y), FLinearColor(0.45f, 0.85f, 1.f, 1.f)); Y += 48.f * Fk;
+		ZWrap(Out, G, L + 12, D.Desc, Font(1, 25.f * Fk), FVector2D(XTL.X, Y), XW, 33.f * Fk, Paper);
+		// buttons: the action + CLOSE
+		const bool bGd = D.Sub.StartsWith(TEXT("GUARD")), bWl = D.Sub.StartsWith(TEXT("WALL"));
+		const FString Bt = !D.bOwned ? FString(TEXT("LOCKED")) : bGd ? FString(D.bEquipped ? TEXT("YOUR GUARD") : TEXT("+  SET AS GUARD")) : bWl ? FString(D.bEquipped ? TEXT("YOUR WALL") : TEXT("+  SET AS WALL")) : FString(D.bEquipped ? TEXT("-  REMOVE FROM SKILLS") : TEXT("+  ADD TO SKILLS"));
+		const bool bAct = D.bOwned && !((bGd || bWl) && D.bEquipped);
+		const float BH = 74.f * Fk, CloseW = 200.f * Fk;
+		const FVector2D BTL(XTL.X, TL.Y + Sz.Y - BH - 34.f), BSz(XW - CloseW - 20.f, BH);
+		ZBox9(Out, G, L + 12, ZInv(!D.bOwned ? TEXT("btn_grey") : !bAct ? TEXT("btn") : D.bEquipped ? TEXT("btn") : TEXT("btn_green")), BTL, BSz, 0.2f, 0.f);
+		ZTextC(Out, G, L + 16, Bt, ZFitFont(Bt, 0, 32.f * Fk, BSz.X - 40.f, 2.f), BTL + BSz * 0.5f, Paper);
+		AddHit(BTL, BSz, [Self, D, bAct]() { if (!bAct) { Self->Sfx(TEXT("UiCancel"), 0.5f, 1.2f); return; } Self->ToggleSkill(D, true); Self->Pop = SZoogiFront::EPop::None; });
+		const FVector2D CTL2(BTL.X + BSz.X + 20.f, BTL.Y), CSz(CloseW, BH);
+		ZBox9(Out, G, L + 12, ZInv(TEXT("btn_grey")), CTL2, CSz, 0.2f, 0.f);
+		ZTextC(Out, G, L + 16, TEXT("CLOSE"), Font(0, 30.f * Fk, 2.f), CTL2 + CSz * 0.5f, Paper);
+		AddHit(CTL2, CSz, [Self]() { Self->Pop = SZoogiFront::EPop::None; Self->Sfx(TEXT("UiCancel"), 0.6f, 1.2f); });
+	}
 	void PaintSkillsN(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self, const TArray<FItem>& All, float GX) const
 	{
 		const bool bPort = DH > DW;
-		static const TCHAR* FN[] = { TEXT("ALL"), TEXT("HAND"), TEXT("CLASSIC"), TEXT("ICE"), TEXT("EARTH"), TEXT("SLASH") };
+		static const TCHAR* FN[] = { TEXT("ALL"), TEXT("SELECTED"), TEXT("SUPERPOWER"), TEXT("GUARD"), TEXT("WALL"), TEXT("") }; // b405 (Evan: "fix inventory skill categories"): the game's own categories (was CLASSIC / ICE / EARTH / SLASH)
 		TArray<FItem> It;
-		for (const FItem& I : All) { const int32 F = ZSkillFam(I.CardId); if (SkillFilter == 0 || (SkillFilter == 1 && I.bEquipped) || (SkillFilter >= 2 && F == SkillFilter - 1)) It.Add(I); }
+		for (const FItem& I : All) { const int32 F = ZSkillCat(I); if (SkillFilter == 0 || (SkillFilter == 1 && I.bEquipped) || (SkillFilter >= 2 && F == SkillFilter - 1)) It.Add(I); }
 		const FItem* Sel = All.FindByPredicate([this](const FItem& X) { return X.CardId == SkillPick; });
 		if (!Sel) Sel = It.Num() ? &It[0] : (All.Num() ? &All[0] : nullptr);
 		const float Pk = bPort ? 1.7f : 1.f;
 		const float Top = 222.f, Bot = DH - 40.f, BtnW = bPort ? 150.f : 112.f, Gap = 20.f;
 		const float X0 = bPort ? 46.f : GX + 6.f, X1 = DW - 46.f;
 		float LX0, LY0, LY1;
-		if (Sel)
+		const bool bOneTap = ZoogiSignature::On() && ZSkillsOneTap();
+		if (bOneTap)
+		{	// b409 (Evan: "remove the skill details off of the left panels leaving that space for selected / equipped showing guard, wall and skills equipped")
+			const float DetW = bPort ? (X1 - X0) : FMath::Clamp((X1 - X0) * 0.27f, 300.f, 440.f);
+			const float PH = bPort ? 560.f : Bot - Top;
+			PaintEquipped(Out, G, L, Self, FVector2D(X0, Top), FVector2D(DetW, PH), bPort);
+			LX0 = bPort ? X0 : X0 + DetW + 52.f; LY0 = bPort ? Top + PH + 50.f : Top; LY1 = Bot;
+		}
+		else if (Sel)
 		{
 			const FItem& D = *Sel;
 			const float DetW = bPort ? (X1 - X0) * 0.42f : FMath::Clamp((X1 - X0) * 0.27f, 300.f, 440.f);
@@ -1599,7 +2495,8 @@ public:
 			ZTextAt(Out, G, L + 6, AimTxt, ZFitFont(AimTxt, 0, 22.f * Fk, ISz.X - 150.f * Fk), ITL + FVector2D(126.f, 77.f) * Fk, FLinearColor(1.f, 0.9f, 0.25f, 1.f));
 			const float BtnH = 66.f * Fk;
 			ZWrap(Out, G, L + 6, D.Desc, Font(1, 21.f * Fk), ITL + FVector2D(18.f, 124.f) * Fk, ISz.X - 36.f * Fk, 27.f * Fk, Paper);
-			const FString Bt = !D.bOwned ? FString(TEXT("LOCKED")) : D.bEquipped ? FString(TEXT("-  REMOVE FROM HAND")) : FString(TEXT("+  ADD TO HAND"));
+			const bool bGd = D.Sub.StartsWith(TEXT("GUARD"));
+			const FString Bt = !D.bOwned ? FString(TEXT("LOCKED")) : ZoogiSignature::On() ? (bGd ? FString(D.bEquipped ? TEXT("YOUR GUARD") : TEXT("+  SET AS GUARD")) : D.Sub.StartsWith(TEXT("WALL")) ? FString(TEXT("YOUR WALL  -  ALWAYS ON")) : FString(D.bEquipped ? TEXT("-  REMOVE FROM SKILLS") : TEXT("+  ADD TO SKILLS"))) /* b405 */ : D.bEquipped ? FString(TEXT("-  REMOVE FROM HAND")) : FString(TEXT("+  ADD TO HAND")); // b342
 			const FVector2D BTL = ITL + FVector2D(12.f, ISz.Y - BtnH - 12.f), BSz(ISz.X - 24.f, BtnH);
 			ZBox9(Out, G, L + 6, ZInv(!D.bOwned ? TEXT("btn_grey") : D.bEquipped ? TEXT("btn") : TEXT("btn_green")), BTL, BSz, 0.2f, 0.f);
 			ZTextC(Out, G, L + 10, Bt, ZFitFont(Bt, 0, 30.f * Fk, BSz.X - 40.f, 2.f), BTL + BSz * 0.5f, Paper);
@@ -1628,12 +2525,13 @@ public:
 			const FVector2D TL(GX0 + c * (W + Gap), GY0 + r * (CH + RowGap));
 			SkillCardN(Out, G, L + 12, It[i], TL, W, Sel && It[i].CardId == Sel->CardId);
 			const FString Id = It[i].CardId;
+			if (bOneTap) { const FItem Ci = It[i]; AddHit(TL, FVector2D(W, CH), [Self, Ci]() { Self->SkillTap(Ci); }); } else // b409
 			AddHit(TL, FVector2D(W, CH), [Self, Id]() { Self->SkillPick = Id; Self->Sfx(TEXT("UiClick"), 0.7f, 1.2f); });
 		}
 		if (It.Num() == 0) ZTextC(Out, G, L + 12, TEXT("NO SKILLS HERE"), Font(0, 34.f, 2.f), FVector2D((LX0 + LX1) * 0.5f, LY0 + 120.f), Paper);
 		{	// filter chips
 			float Cx = GX0; const float Cy = LY1 - ChipH + 2.f;
-			for (int32 f = 0; f < 6; ++f)
+			for (int32 f = 0; f < 5; ++f)
 			{
 				const FSlateFontInfo Ff = Font(0, 26.f * Pk, 2.f); const float Wc = ZMeasure(FN[f], Ff).X + 58.f * Pk;
 				if (Cx + Wc > X1) break;
@@ -1688,13 +2586,15 @@ public:
 		for (int32 i = 0; i < 4; ++i)
 		{
 			const bool bOn = i == Tab;
-			const FSlateFontInfo F = Font(0, 32.f);
-			const float W = ZMeasure(Tabs[i], F).X + 44.f;
+			const float Tk = (DH > DW && ZHomeNew() && ZInvH()) ? 1.8f : 1.f, TY = Tk > 1.f ? 92.f : 126.f; // b361: portrait tabs x1.8
+			const FSlateFontInfo F = Font(0, 32.f * Tk);
+			const float W = ZMeasure(Tabs[i], F).X + 44.f * Tk;
+			if (ZHomeNew() && ZInvH()) HButton(Out, G, L, Tabs[i], FVector2D(X - 4.f, TY), FVector2D(W + 14.f, 64.f * Tk), bOn ? Mag() : FLinearColor::FromSRGBColor(FColor(30, 18, 64)), bOn ? Paper : Mag(), Ink, Paper, nullptr, 34.f * Tk, nullptr, 14.f); /* b358 */ else {
 			if (ZInvNew()) ZBox9(Out, G, L, ZInv(bOn ? TEXT("chip_on") : TEXT("chip")), FVector2D(X - 8.f, 124.f), FVector2D(W + 16.f, 70.f), 0.2f, 0.f); /* b238 */ else
 			ZPanel(Out, G, L, FVector2D(X, 130.f), FVector2D(W, 58.f), bOn ? Mag() : Ink, bOn ? Paper : Ink.CopyWithNewOpacity(0.6f), 4.f, 6.f);
-			ZTextC(Out, G, L + 3, Tabs[i], F, FVector2D(X + W * 0.5f, 159.f), Paper);
-			AddHit(FVector2D(X - 4.f, 120.f), FVector2D(W + 8.f, 78.f), [Self, i]() { if (Self->Tab != i) { Self->Tab = i; Self->Pop = SZoogiFront::EPop::None; Self->SkillDetail.Reset(); Self->Sfx(TEXT("UiClick"), 0.7f, 1.1f); } });
-			X += W + 14.f;
+			ZTextC(Out, G, L + 3, Tabs[i], F, FVector2D(X + W * 0.5f, 159.f), Paper); }
+			AddHit(FVector2D(X - 4.f, TY - 6.f), FVector2D(W + 8.f, 64.f * Tk + 12.f), [Self, i]() { if (Self->Tab != i) { Self->Tab = i; Self->Pop = SZoogiFront::EPop::None; Self->SkillDetail.Reset(); Self->Sfx(TEXT("UiClick"), 0.7f, 1.1f); } });
+			X += W + 14.f * Tk;
 		}
 		if (Tab == 0)
 		{	// b203 (Evan): 3D VIEW - the Zoogi's 3D model on the left, drag it to spin
@@ -1702,9 +2602,10 @@ public:
 			const FSlateFontInfo F = Font(0, 30.f);
 			const float W3 = ZMeasure(Lb, F).X + 44.f;
 			const float X3 = DH > DW ? 40.f : X + 16.f, Y3 = DH > DW ? 200.f : 130.f;
+			if (ZHomeNew() && ZInvH()) HButton(Out, G, L, Lb, FVector2D(X3 - 4.f, Y3 - 4.f), FVector2D(W3 + 14.f, 64.f), Self->b3D ? Gold : FLinearColor::FromSRGBColor(FColor(30, 18, 64)), Self->b3D ? Ink : Gold, Ink, Self->b3D ? Ink : Paper, nullptr, 32.f, nullptr, 14.f); /* b358 */ else {
 			if (ZInvNew()) ZBox9(Out, G, L, ZInv(Self->b3D ? TEXT("chip_on") : TEXT("chip")), FVector2D(X3 - 8.f, Y3 - 6.f), FVector2D(W3 + 16.f, 70.f), 0.2f, 0.f); /* b238 */ else
 			ZPanel(Out, G, L, FVector2D(X3, Y3), FVector2D(W3, 58.f), Self->b3D ? Gold : Paper, Ink, 4.f, 6.f);
-			ZTextC(Out, G, L + 3, Lb, F, FVector2D(X3 + W3 * 0.5f, Y3 + 29.f), ZInvNew() ? Paper : Ink);
+			ZTextC(Out, G, L + 3, Lb, F, FVector2D(X3 + W3 * 0.5f, Y3 + 29.f), ZInvNew() ? Paper : Ink); }
 			AddHit(FVector2D(X3 - 4.f, Y3 - 10.f), FVector2D(W3 + 8.f, 78.f), [Self]() { Self->b3D = !Self->b3D; Self->Sfx(TEXT("UiClick"), 0.8f, Self->b3D ? 1.3f : 0.9f); });
 		}
 		// grid, sized to fit (b63: the column count that gives the biggest tiles - the skills list is long now)
@@ -1718,17 +2619,35 @@ public:
 			if (Wn >= W - 0.5f) { W = Wn; Cols = Cn; } // ties: more columns (portrait fills the width)
 		}
 		if (bPortInv) GX = 40.f + FMath::Max(0.f, (AvailW - (Cols * W + (Cols - 1) * Gap)) * 0.5f); // centred
-		if (Tab == 3)
+		if (Tab == 3 && !(ZoogiSignature::On() && ZSkillsOneTap())) // b409 (Evan): the SKILLS 3/5 + GUARD chips are gone - the EQUIPPED panel shows them
 		{
 			// b63: hand counter next to the tabs
-			int32 NIn = 0; for (const FItem& I : It) NIn += I.bEquipped ? 1 : 0;
-			const FString Hc = DH > DW ? FString::Printf(TEXT("HAND %d/%d"), NIn, UZoogiFrontProfileSubsystem::DeckSize) : FString::Printf(TEXT("HAND  %d / %d   -   TAP TO ADD / REMOVE"), NIn, UZoogiFrontProfileSubsystem::DeckSize);
+			int32 NIn = 0; for (const FItem& I : It) NIn += (I.bEquipped && !I.Sub.StartsWith(TEXT("GUARD")) && !I.Sub.StartsWith(TEXT("WALL"))) ? 1 : 0; // b342: the GUARD card is not the power
+			const FString Hc = ZoogiSignature::On() ? (NIn > 0 ? FString::Printf(TEXT("SKILLS %d/%d"), NIn, UZoogiFrontProfileSubsystem::DeckSize) : FString(TEXT("POWER: BALLER'S OWN"))) /* b339: short - the GUARD chip sits beside it */ : DH > DW ? FString::Printf(TEXT("HAND %d/%d"), NIn, UZoogiFrontProfileSubsystem::DeckSize) : FString::Printf(TEXT("HAND  %d / %d   -   TAP TO ADD / REMOVE"), NIn, UZoogiFrontProfileSubsystem::DeckSize);
 			const FSlateFontInfo Hf = Font(0, 30.f);
 			const float Hw = ZMeasure(Hc, Hf).X + 40.f;
 			if (ZInvNew()) ZBox9(Out, G, L, ZInv(NIn >= UZoogiFrontProfileSubsystem::DeckSize ? TEXT("chip_on") : TEXT("chip")), FVector2D(X + 2.f, 124.f), FVector2D(Hw + 16.f, 70.f), 0.2f, 0.f); /* b238 */ else
 			ZPanel(Out, G, L, FVector2D(X + 10.f, 134.f), FVector2D(Hw, 50.f), NIn >= UZoogiFrontProfileSubsystem::DeckSize ? Mag() : Ink, Paper, 4.f, 5.f);
 			ZTextC(Out, G, L + 3, Hc, Hf, FVector2D(X + 10.f + Hw * 0.5f, 159.f), Paper);
-			if (DH <= DW)
+			if (ZoogiSignature::On())
+			{	// b338 (Evan: "add a new slot for guard selections only"): the GUARD slot - tap to switch ICE WALL / SAPPHIRE WALL
+				UZoogiFrontProfileSubsystem* Pg = FP();
+				const bool bSap = Pg && Pg->Data().GuardSkill == FName(TEXT("sapphire_wall"));
+				const bool bHexG = !bSap; // b400: GUARD = HEX SHIELD or SAPPHIRE WALL (ICE WALL has its own WALL button)
+				const FString Gc = FString::Printf(TEXT("GUARD: %s"), bSap ? TEXT("SAPPHIRE WALL") : TEXT("HEX SHIELD")); // b339: tap to switch
+				const float Gw = ZMeasure(Gc, Hf).X + 40.f, Gx = X + 10.f + Hw + 24.f;
+				ZPanel(Out, G, L, FVector2D(Gx, 134.f), FVector2D(Gw, 50.f), bSap ? FLinearColor(0.25f, 0.4f, 1.f) : FLinearColor(0.35f, 0.8f, 1.f), Paper, 4.f, 5.f);
+				ZTextC(Out, G, L + 3, Gc, Hf, FVector2D(Gx + Gw * 0.5f, 159.f), Paper);
+				AddHit(FVector2D(Gx, 134.f), FVector2D(Gw, 50.f), [Self, bSap, bHexG]()
+				{	// b400: HEX SHIELD <-> SAPPHIRE WALL
+					(void)bHexG;
+					const FName Nx = bSap ? FName(TEXT("hex_shield")) : FName(TEXT("sapphire_wall"));
+					if (UZoogiFrontProfileSubsystem* Pp = Self->FP()) { Pp->Mutable().GuardSkill = Nx; Pp->Save(); }
+					Self->Sfx(TEXT("UiConfirm"), 0.8f, 1.15f); Self->Say(bSap ? TEXT("GUARD: HEX SHIELD") : TEXT("GUARD: SAPPHIRE WALL"));
+					UE_LOG(LogZoogi, Log, TEXT("FRONT guard slot -> %s"), *Nx.ToString());
+				});
+			}
+			if (DH <= DW && !ZoogiSignature::On()) // b340: no 5-card hand presets in power mode (they sat on the GUARD chip)
 			{	// b273 (skills review "Play styles"): one tap sets a suggested hand
 				struct FStyle { const TCHAR* Name; const TCHAR* Ids[5]; };
 				static const FStyle Styles[] = {
@@ -1749,6 +2668,7 @@ public:
 					{
 						UZoogiFrontProfileSubsystem* Pp = Self->FP(); if (!Pp) return;
 						TArray<FName> Hand; for (const TCHAR* Id : Sp->Ids) { const FName N(Id); if (Pp->IsCardOwned(N) && Hand.Num() < UZoogiFrontProfileSubsystem::DeckSize) Hand.AddUnique(N); }
+						if (ZoogiSignature::On() && Hand.Num() > 1) Hand.SetNum(1); // b333: one power skill
 						Pp->SetDeck(Pp->Data().ActiveDeck, Hand);
 						Self->Say(FString::Printf(TEXT("%s HAND SET - %d SKILLS"), Sp->Name, Hand.Num()));
 						UE_LOG(LogZoogi, Log, TEXT("FRONT play style %s: %d skills"), Sp->Name, Hand.Num());
@@ -1761,12 +2681,13 @@ public:
 		if (ZInvNew() && It.Num() > 0)
 		{	// b238: the grid sits on a neon panel
 			const int32 Rn = (It.Num() + Cols - 1) / Cols;
+			if (ZHomeNew() && ZInvH()) HPlate(Out, G, L + 1, FVector2D(GX - 26.f, 226.f - 26.f), FVector2D(Cols * W + (Cols - 1) * Gap + 52.f, Rn * W + (Rn - 1) * Gap + 52.f), FLinearColor::FromSRGBColor(FColor(14, 10, 30)).CopyWithNewOpacity(0.92f), Mag(), Ink, 12.f); /* b358: the LOADOUT panel look */ else
 			ZBox9(Out, G, L + 1, InvFrame(TEXT("panel")), FVector2D(GX - 26.f, 226.f - 26.f), FVector2D(Cols * W + (Cols - 1) * Gap + 52.f, Rn * W + (Rn - 1) * Gap + 52.f), 0.25f);
 		}
 		for (int32 i = 0; i < It.Num(); ++i)
 		{
 			const FVector2D TL(GX + (i % Cols) * (W + Gap), 226.f + (i / Cols) * (W + Gap));
-			if (ZInvNew()) TileN(Out, G, L + 4, It[i], TL, W); else Tile(Out, G, L + 4, It[i], TL, W);
+			if (ZHomeNew() && ZInvH()) TileH(Out, G, L + 4, It[i], TL, W); else if (ZInvNew()) TileN(Out, G, L + 4, It[i], TL, W); else Tile(Out, G, L + 4, It[i], TL, W);
 			if (It[i].Kind == 3) { const FItem Ci = It[i]; AddHit(TL, FVector2D(W, W), [Self, Ci]() { Self->ToggleSkill(Ci); }); }
 			else { const FString Wk = It[i].WeaponKey; AddHit(TL, FVector2D(W, W), [Self, i, Wk]() { Self->ItemSel = i; Self->Pop = SZoogiFront::EPop::Item; Self->PopT = Self->T; Self->Sfx(TEXT("UiClick"), 0.8f, 1.15f);
 				if (!Wk.IsEmpty()) if (UZoogiFrontProfileSubsystem* Pn = Self->FP()) if (Pn->Mutable().ItemCounts.Remove(FName(*(FString(TEXT("new_")) + Wk))) > 0) Pn->Save(); }); } // b228: opening it clears +N NEW
@@ -1830,6 +2751,7 @@ public:
 			ZRect(Out, G, L, FVector2D(C.X - Sz * 0.6f * F, Y), FVector2D(Sz * 1.2f * F, Sz / N + 1.f), Col);
 		}
 	}
+	static int32 ZSkillCat(const FItem& I) { return I.Sub.StartsWith(TEXT("GUARD")) ? 2 : I.Sub.StartsWith(TEXT("WALL")) ? 3 : 1; } // b405: 1 SUPERPOWER, 2 GUARD, 3 WALL
 	static int32 ZSkillFam(const FString& Id)
 	{	// 1 CLASSIC, 2 ICE, 3 EARTH, 4 SLASH
 		static const TSet<FString> Ice = { TEXT("frost_spikes"), TEXT("glacier_lance"), TEXT("ice_shards"), TEXT("ice_wall") };
@@ -1863,9 +2785,9 @@ public:
 	void PaintSkillsC(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self, const TArray<FItem>& All, float GX) const
 	{
 		const bool bPort = DH > DW;
-		static const TCHAR* FN[] = { TEXT("ALL"), TEXT("HAND"), TEXT("CLASSIC"), TEXT("ICE"), TEXT("EARTH"), TEXT("SLASH") };
+		static const TCHAR* FN[] = { TEXT("ALL"), TEXT("SELECTED"), TEXT("SUPERPOWER"), TEXT("GUARD"), TEXT("WALL"), TEXT("") }; // b405 (Evan: "fix inventory skill categories"): the game's own categories (was CLASSIC / ICE / EARTH / SLASH)
 		TArray<FItem> It;
-		for (const FItem& I : All) { const int32 F = ZSkillFam(I.CardId); if (SkillFilter == 0 || (SkillFilter == 1 && I.bEquipped) || (SkillFilter >= 2 && F == SkillFilter - 1)) It.Add(I); }
+		for (const FItem& I : All) { const int32 F = ZSkillCat(I); if (SkillFilter == 0 || (SkillFilter == 1 && I.bEquipped) || (SkillFilter >= 2 && F == SkillFilter - 1)) It.Add(I); }
 		const FItem* Sel = All.FindByPredicate([this](const FItem& X) { return X.CardId == SkillPick; });
 		if (!Sel) Sel = It.Num() ? &It[0] : (All.Num() ? &All[0] : nullptr);
 		const float Pk = bPort ? 1.7f : 1.f; // b179b: portrait chips / arrows bigger
@@ -1899,7 +2821,8 @@ public:
 			ZTextAt(Out, G, L + 6, AimTxt, ZFitFont(AimTxt, 0, 22.f * Fk, ISz.X - 140.f * Fk), ITL + FVector2D(116.f, 64.f) * Fk, FLinearColor(1.f, 0.85f, 0.35f, 1.f));
 			const float BtnH = 58.f * Fk;
 			ZWrap(Out, G, L + 6, D.Desc, Font(1, 21.f * Fk), ITL + FVector2D(14.f, 106.f) * Fk, ISz.X - 28.f * Fk, 27.f * Fk, Paper);
-			const FString Bt = !D.bOwned ? FString(TEXT("LOCKED")) : D.bEquipped ? FString(TEXT("REMOVE FROM HAND")) : FString(TEXT("ADD TO HAND"));
+			const bool bGd = D.Sub.StartsWith(TEXT("GUARD"));
+			const FString Bt = !D.bOwned ? FString(TEXT("LOCKED")) : ZoogiSignature::On() ? (bGd ? FString(D.bEquipped ? TEXT("YOUR GUARD") : TEXT("SET AS GUARD")) : D.Sub.StartsWith(TEXT("WALL")) ? FString(TEXT("YOUR WALL - ALWAYS ON")) : FString(D.bEquipped ? TEXT("REMOVE FROM SKILLS") : TEXT("ADD TO SKILLS"))) /* b405 */ : D.bEquipped ? FString(TEXT("REMOVE FROM HAND")) : FString(TEXT("ADD TO HAND")); // b342
 			const FVector2D BTL = ITL + FVector2D(14.f, ISz.Y - BtnH - 14.f), BSz(ISz.X - 28.f, BtnH);
 			ZPanel(Out, G, L + 6, BTL, BSz, D.bOwned ? Mag() : FLinearColor(0.3f, 0.3f, 0.35f, 1.f), FLinearColor(0.f, 0.f, 0.f, 0.7f), 3.f, 6.f);
 			ZTextC(Out, G, L + 10, Bt, ZFitFont(Bt, 0, 30.f * Fk, BSz.X - 20.f), BTL + BSz * 0.5f, Paper);
@@ -1930,7 +2853,7 @@ public:
 		// filter chips under the list
 		{
 			float Cx = GX0; const float Cy = LY0 + Rows * (CH + Gap + 10.f) + 4.f;
-			for (int32 f = 0; f < 6; ++f)
+			for (int32 f = 0; f < 5; ++f)
 			{
 				const FSlateFontInfo Ff = Font(0, 26.f * Pk); const float Wc = ZMeasure(FN[f], Ff).X + 34.f * Pk;
 				if (Cx + Wc > LX1 + BtnW) break;
@@ -2108,6 +3031,159 @@ public:
 			// b90 (Evan: "news update with what we actually changed so I can use it as a checklist - tell folks to try it out and give feedback");
 			// b127 (Evan: "why isn't news updating - make more and scroll on page"): every build from b108, newest first, scrolling list
 			{ TEXT("TEST"), TEXT("TRY IT - SEND FEEDBACK"), TEXT("Play a few matches and check off each item below, newest build first. Tell us what feels great and what is broken. Swipe (or use the mouse wheel) to scroll.") },
+{ TEXT("B441"), TEXT("DUNE WYRM: HEAD UP, WEAK SPOT ON ITS BODY"), TEXT("The Dune Wyrm now holds its head upright, and the raid intro camera shows its face. Its weak spot is on its tail or somewhere along its body, never near its head, and it moves to a new spot each time one is cleared. The wyrm slithers around the arena to bring its body to the new spot.") },
+{ TEXT("B440"), TEXT("THE DUNE WYRM WALL"), TEXT("The new Dune Wyrm (Grok v6) now coils around the edge of the arena in Arabian raids as one connected, slithering body. Its body is a wall: Zoogis and orbs bounce off it. The only way to score a knockout is through the gap between its head and its tail.") },
+{ TEXT("B439"), TEXT("DUNE WYRM RAID LOADING SCREEN"), TEXT("Every RAID on Arabian Nights is now against the Dune Wyrm (not the Djinn robot), and the raid loading screen shows the Dune Wyrm and its name instead of a different monster. A new Dune Wyrm model that matches the anime is being made.") },
+{ TEXT("B438"), TEXT("THE DUNE WYRM IS BACK"), TEXT("Boss attack warnings: the HAND SWEEP danger zone is now flat rings on the court, like the mentor's markers, instead of red domes. The golden snake is gone: the Dune Wyrm finisher and the Chapter 3 raid boss use the previous wyrm again - its own look, colours and the way its body moves on the field. Arabian Nights stays clean (no black stars over the fountain) and the new crumble sounds stay.") },
+{ TEXT("B437"), TEXT("THE GOLDEN SNAKE IS ALIVE"), TEXT("The Dune Wyrm is now the real golden snake, and it moves: it slithers, sways its head, rears up, takes the beam right in its open mouth and recoils in the finisher, and it coils and strikes as the raid boss. Landmark crumbles now use new recorded sounds: stone cracks, wood and stone collapses, and the debris settling after. ARABIAN NIGHTS: the stack of black stars over the centre fountain is gone.") },
+{ TEXT("B436"), TEXT("REACTION > SUPERPOWER > COMBINATION"), TEXT("Superpowers fired in the REACTION pause now really happen: everyone stays frozen, but the meteors and the water cannon hit the orbs and they scatter for real, then the pause comes back. The pause has a MOMENTUM bar that shrinks - act before it runs out or your roll loses its speed. Each superpower blast refills it. With two powers (Chapter 7) SUPERPOWER opens the COMBINATION list: pick the order. FIRE METEORS then WATER CANNON = STEAM BURST, WATER CANNON then FIRE METEORS = GEYSER FLARE, and the combo scene plays. On Dark Bolt a combination hits for 60. WATER CANNON now also splashes the orbs around its target.") },
+{ TEXT("B435"), TEXT("THE MEADOW STORM: FIRE + WATER COMBOS"), TEXT("Chapter 7 is now a playable action story. The chapter map goes dark and stormy, with black tornadoes twisting past the arena and lightning in the sky. STEAM BURST stop: score 100 and Vex and Blue fire a STEAM BURST combo (fire meteors + water cannon), score 250 for GEYSER FLARE. FREE BOLT stop: Dark Bolt is now a boss with a health bar - every hit does damage (harder shots do more) and he talks back. At 200 and 100 health you trigger STEAM BURST and GEYSER FLARE, and at 0 the finale TYPHOON INFERNO: a fire tornado and a water tornado become one steam typhoon, rip the Shadow out of Bolt and throw him over the edge. Comic pop-up lines all the way through. Landmark hits now crumble: real cracking, debris and collapse sounds when you smash the windmill and other landmarks.") },
+{ TEXT("B434"), TEXT("EVERY ZOOGI THE SAME SPEED AND WEIGHT"), TEXT("All Zoogis now roll at the same speed and weigh the same, so a hit moves everyone the same way and no one is harder to knock out. Each Zoogi keeps its own power, control and abilities. EDGE SAVE: fixed - the save no longer ends in a knockout. The save is a bigger action swing now: you go over the edge, throw a real iron anchor that bites the rim, a gold chain snaps taut, you swing out under the rim twice, then launch up and over the top in a somersault and slam back down on the court.") },
+{ TEXT("B433"), TEXT("POWER SMASH INTO THE LANDMARK"), TEXT("A shot at 60% power or more that knocks a rival toward the arena's landmark now plays the landmark smash as soon as the rival reaches the rim - you don't have to wait for the knockout. The rival crashes into the landmark and is carried out: your knockout and your landmark bonus. VOLCANIC: the LAVA TITAN - a giant stone face cracked with glowing lava, fists on the rim - now rises out of the lava past the edge of the Volcanic arena and watches the match. It never moves. In the Magma Colossus raid it IS the boss: it sits right behind the weak point and takes the hit in the face, and its MINION BOULDER - a stone-face rock painted in the titan's lava - sits on the court and takes the boss's turns, rolling straight through the Zoogi it picks. RAID WEAK POINT: hitting a boss's weak point with your Zoogi now plays an action shot, taking turns between three: WEAK POINT ATTACK (a wind-up and a rocket charge), BANK SHOT (off the rim and into it) and SKY SMASH (up into the sky and a dive straight down onto it).") },
+{ TEXT("B432"), TEXT("MENU MUSIC CARRIES OVER"), TEXT("The home screen song now keeps playing into STORY MODE: the season select, the chapter cards and the map. It still goes quiet for the anime scenes, dialogue and the VS card so you hear the voices, and comes back when you return to the menus. CPU REACTIONS: a CPU now rolls all the way into the target it picked before it picks the next one (it homes in until it connects, and only picks again once it has hit its target, stopped, or the target is gone).") },
+{ TEXT("B431"), TEXT("SMALLER EVENT BLASTS + LAB TRIGGERS"), TEXT("The big purple cartoon explosion now only plays on a real knockout (a rival knocked you out). Rolling off on your own, building and stands crashes, and every other non-knockout blast use a much smaller explosion, and the arena event spikes are about a third smaller. SKILL LAB: six new entries after PLAYER KNOCKOUT let you pick the explosion, size and colour for each trigger - ROLLED OFF (NOT A KO), ARENA EVENT SPIKES (FX SIZE = how big the spikes are), SPIKE / ROCK HIT, BUILDING BLAST, STANDS CRASH and OTHER BIG BLASTS. Press PLAY to preview each one.") },
+{ TEXT("B430"), TEXT("MARBLES ONLY"), TEXT("The old character models are gone from play and from every action shot: every Zoogi now rolls as a painted marble with a face. The default line-up is Blue, Bolt, Pinpoint and Nightshade, and any Zoogi without a marble of its own takes one of the painted marbles instead of its old model.") },
+{ TEXT("B429"), TEXT("COMBAT FLOURISH + THE RIGHT ZOOGI"), TEXT("SEASON 2 stops: a full MOMENTUM meter now fires a layered COMBAT FLOURISH instead of one ring - energy gathers, a flash, the element's own attack crosses the court, knocked-out minions set off chain reactions, the waves overlap in a climax, then it settles. Six elements: LIGHT (rings + beams), FIRE (eruptions + burning ground), ICE (freeze, then shatter), EARTH (fissures + flying rock), DARK (implosion, then blast), LIGHTNING (bolts that jump minion to minion). The camera sits closer and pulls back + up for the big attack, minions squash and stagger when hit, fast collisions set off a small element effect, and the trail widens with your momentum. LIGHTNING links every minion into one glowing web that detonates from the centre out. NEW CONTROL: no joystick in a momentum stop - TAP anywhere and your marble dashes to that spot. ALSO: every Zoogi now rolls as itself - Tavi, Moss, Sera and Wraps no longer wear another Zoogi's ball (Tavi was the yellow ball in the landmark shots).") },
+{ TEXT("B428"), TEXT("HINT GLOWS + VIBRATION + CLEANER SHOTS"), TEXT("LANDMARKS: a gold dashed arc now glows on the arena edge where a knockout sends your rival into the landmark, and a glowing spot marks where they will hit - both pulse faster when a rival is in position. Every action-shot impact vibrates: the crack, the break, the collapse, the Edge Save catch, the raid finishers and the imp swarm. The flying Zoogi now stops ON the landmark's surface instead of passing through it, and is lobbed over the arena edge instead of through it. The arena boss keeps off the landmark's side and steps out of every action shot.") },
+{ TEXT("B427"), TEXT("EDGE SAVE ACTION + IMP SWARM"), TEXT("EDGE SAVE: while it is armed the whole arena edge pulses green. When it saves you it is an action shot - your Zoogi goes over the edge, a vine anchors on the rim, it swings out and hauls itself back onto the court. DECOY stop (Cinder Imps): half as many imps as orbs, and from your 2nd turn a SWARM comes leaping in from afar - a new wave every turn until you drop a DECOY, which breaks the swarm. New cameras: the swarm arriving over your shoulder, the first orb grab, the first steals, and a low orbit round the decoy. LANDMARKS: the flying Zoogi now shows faces (scared, dizzy, crying) and turns to the camera on the hit, and the attacker laughs to the camera at the end.") },
+{ TEXT("B426"), TEXT("LANDMARKS BREAK IN LAYERS"), TEXT("Every landmark now breaks in three layers: first it CRACKS (its damaged model, the first chips, a puff of dust - the Zoogi is wedged in it for a beat), then it BREAKS (its broken model and the big burst, +100 LANDMARK BONUS), then it COLLAPSES (the roof, the banners or the lava come down with a second fall of rubble). The dust is real smoke now. Fixed: the flying Zoogi no longer carries a coloured disc (its ground ring).") },
+{ TEXT("B425"), TEXT("REAL LANDMARKS"), TEXT("The arena landmarks are now built from the real arena art: the Meadow windmill in carved stone with a coral roof and oak sails, a glacier-ice pillar that shatters into jagged spikes, the volcanic fortress wall that cracks open and lets the lava pour, a satellite pad and emitter pylon in space, the domed palace hall that caves in, an obelisk before the great pyramid (Tomb), an archery target with banners (Training) and a crystal geode (Underrealm). Each one breaks into its own broken model and throws real rock, ice and crystal chunks.") },
+{ TEXT("B424"), TEXT("A LANDMARK IN EVERY ARENA"), TEXT("Every arena has a landmark past the rim: a windmill (Meadow), an ice pillar with a penguin statue (Frozen), a lava dam (Volcanic), a ringed planet (Cosmic), a palace dome (Arabian), a pharaoh face (Tomb), the big screen (Night Circuit), a giant target (Training), a stone arch (Ancient) and a crystal geode (Underrealm). Knock a rival off on its side and they smash into it: +100 LANDMARK BONUS, and it stays broken for the rest of the match.") },
+{ TEXT("B423"), TEXT("THE DUNE WYRM + THE BIG SCREEN"), TEXT("The Dune Wyrm raid now fights the golden Dune Wyrm itself: its head rears over the rim where you hit it, its body arches in from the desert and a coil and its tail lie on the court. Night Circuit has a giant screen past the rim - the first knockout of the match (and the match-point one) sends the Zoogi flying into it: the glass shatters, sparks fly, SIGNAL LOST, and it reboots.") },
+{ TEXT("B422"), TEXT("A FINISHER FOR EVERY RAID BOSS"), TEXT("Every story raid now has its own skill finisher: knock off 25% of the boss and tap the plate. Frost Dragon - ride an ICE WALL into its heart. Magma Colossus - FIRE METEORS rain down. Leviathan - AWAKEN and blast it with golden light. Heart Titan - an ENERGY SHOCKWAVE rolls across the court. Void Titan - SHOWTIME: your friends pour their power into Frosti for a rainbow beam.") },
+{ TEXT("B421"), TEXT("DUNE WYRM: WATER CANNON FINISHER"), TEXT("In the Dune Wyrm raid, every 25% of its health you knock off unlocks WATER CANNON: tap the plate and the golden wyrm bursts out of the court, Frosti blasts the core in its mouth for a big hit. Four camera angles take turns - over the shoulder, hero orbit, beam ride and wyrm's-eye.") },
+{ TEXT("B420"), TEXT("NEW VS: EVERY RAID"), TEXT("All the story raids - Frost Dragon, Dune Wyrm, Magma Colossus, Leviathan, Heart Titan and Void Titan - open on the new VS card with the boss and your raid team.") },
+{ TEXT("B419"), TEXT("NEW VS: THE DUNE WYRM"), TEXT("The Chapter 3 Dune Wyrm raid opens on the new VS card with the giant sand worm, and your raid team is Bolt and Nightshade.") },
+{ TEXT("B418"), TEXT("NEW FACES: MOSS + TAVI"), TEXT("Moss (leafy hair, gold face plate) and Tavi (orange with the white mask) have new avatars with all 12 story expressions.") },
+{ TEXT("B417"), TEXT("NEW FACES: LUMA, HOTSTREAK, DARK ZOOGI, LARS"), TEXT("Luma, Hotstreak, Dark Zoogi and Lars have new avatars from their new marble look, with all 12 expressions in the story (happy, laughing, determined, angry, sad, crying, surprised, scared, smug, dizzy, wink, sleepy).") },
+{ TEXT("B416"), TEXT("NEW VS: 8 MORE STOPS"), TEXT("The full-scene VS card is now on 8 more stops, each on a scene from that stop's own anime: Ch1 FIRST MATCH (Lars) and BLUE VS TAVI, Ch2 NO PATH? MAKE ONE (Pinpoint), Ch3 STOP THE OTHER GUY (Bolt), Ch5 SAVE THE SHOT (Wraps), Ch7 STEAM BURST (Vex), Ch8 THE HEART TITAN raid and Ch9 BREAK THE CHAINS (Dark Zoogy).") },
+{ TEXT("B415"), TEXT("NEW VS: CHAPTER 4 STOPS 1 + 2"), TEXT("Chapter 4 stop 1 (MOVE THE GATE) and stop 2 (HOLD AT THE EDGE) open with the new full-scene VS card instead of the blue / red split: Frosti on the lava field against the LAVA GOLEM.") },
+{ TEXT("B414"), TEXT("TETHER PICTURE"), TEXT("TETHER's picture is now a still from the Season 2 anime: Bolt firing his beam.") },
+{ TEXT("B413"), TEXT("SHOP: EVERY CATEGORY + NEW PICTURES"), TEXT("The SHOP's bottom bar now lists every category, WOLF PACKS included, each with its own picture - tap one to jump there. WOLF PACKS show the Wolfgang ball in each pack's colours instead of the bear faces, and every EQUIPMENT deal has its picture (EDGE SAVE, TETHER and RICOCHET were blank).") },
+{ TEXT("B412"), TEXT("RADIO + EVENT + DAILY STREAK"), TEXT("The home screen's right side is new. RADIO: the song playing now, back / pause / next, tap it for the song list - pick one and it plays in the menus and in every match, or SHUFFLE. The SEASON 2 EVENT card: MOMENTUM RUSH - GO! takes you straight to its stops. DAILY STREAK: your 7 login rewards - tap today's to claim. Your LOADOUT (POWER, GUARD, WALL, items) is in INVENTORY.") },
+{ TEXT("B411"), TEXT("NEW MUSIC"), TEXT("A new Zoogi Roll Arena song. It plays on the menus when the game starts and joins the other two themes in the match rotation (they take turns, never the same twice in a row). SHOWTIME and the finale lights follow its beat.") },
+{ TEXT("B410"), TEXT("CRASH REPORTS + RESTORE PURCHASES"), TEXT("If the game ever closes unexpectedly, a crash report is saved and you get a note at the next launch. SETTINGS - COPY CRASH REPORT puts it on the clipboard: paste it in TestFlight feedback. SETTINGS also has RESTORE PURCHASES for the shop. Apple crash logs for this build come with full symbols.") },
+{ TEXT("B409"), TEXT("WOODEN SHIELD + EQUIPPED PANEL"), TEXT("GUARD is now HEX SHIELD or WOODEN SHIELD. SAPPHIRE WALL moved to WALL with ICE WALL - pick one and the WALL button casts it. Inventory - Skills: tap a card to select it, tap it again for a details popup (REMOVE is in there). The left panel shows what you have equipped: GUARD, WALL and your 5 skills. The SKILLS 3/5 and GUARD chips are gone. WALL in the REACTION pause: you see it rise before the pause goes on. SEASON 2 has two chapters now: CH 1 VOYAGER (the anime - each stop plays its episode, then an on-foot boss hunt: Dracoria, the Grove Golem, Dark Zoogi) and CH 2 MOMENTUM.") },
+{ TEXT("B408"), TEXT("SEASON 2: MOMENTUM FLOURISH"), TEXT("Season 2 now has three playable stops. Shadow minions swarm the ring - roll fast and your speed is the weapon: every hit flashes them white and pops damage numbers, gems fly to you, and a full MOMENTUM meter fires a huge burst. Tap the right side to DASH. Level up to pick skill cards.") },
+{ TEXT("B407"), TEXT("MARBLE ACTION SHOTS IN THE CUT-IN WINDOW"), TEXT("The little framed window on knockouts, combos and big hits now shows your marble in quick action shots - close-ups, low angles, overhead - with its face changing each cut (laughing, smug, determined...), instead of the ultimate form dancing.") },
+{ TEXT("B406"), TEXT("SKILL LIST IN MULTIPLAYER + PARTY"), TEXT("SUPERPOWER opens your selected-skills list in Multiplayer and every Party mode from the start - no Chapter 9 needed there. Raid and Training still unlock it after Chapter 9.") },
+{ TEXT("B405"), TEXT("SKILL CATEGORIES FIXED"), TEXT("Inventory - Skills: the filter chips are now ALL / SELECTED / SUPERPOWER / GUARD / WALL. ICE WALL sits under WALL, HEX SHIELD and SAPPHIRE WALL under GUARD, and skill buttons read ADD TO SKILLS / REMOVE FROM SKILLS.") },
+{ TEXT("B404"), TEXT("TOUCH ANYWHERE ONLY IN EPISODE 1"), TEXT("The yellow TOUCH ANYWHERE tag over your marble now shows only in the first story stop (FIRST MATCH).") },
+{ TEXT("B403"), TEXT("YOUR STAR + SKILL LIST AFTER CHAPTER 9"), TEXT("Your marble is marked by a purple and gold star with the Zoogi Z (rivals have none). Once you clear Chapter 9, SUPERPOWER opens your skill list in Raid, Party modes, Multiplayer and Training - Classic keeps the single power.") },
+{ TEXT("B402"), TEXT("PURPLE + GOLD ITEM BUTTON, NO ATTACK PLATE"), TEXT("The ITEM button beside MENU is purple and gold. The ATTACK plate is gone from the turn menu - drag back to launch.") },
+{ TEXT("B401"), TEXT("VEX MARBLE, COURT TITAN RAID, BUTTON RULES"), TEXT("VEX is the new red and black marble with all 12 faces and new avatars. CHAPTER 1 CUT THROUGH: after the 3 posts, a raid round - the Court Titan stands on the edge and its ball form plays against you (hit its core 3 times or knock it off). MENU and the COMBO counter moved in from the phone edge. ITEM is its own button beside MENU. While you roll only REACTION shows; in the REACTION pause SUPERPOWER and ICE WALL come back. GUARD is for the rival's turn (2 SP), their REACTION pause too.") },
+{ TEXT("B400"), TEXT("FACE-OFFS + CH9 SKILL LIST + ICE WALL"), TEXT("Launch at a rival and the camera cuts in close on both marbles with their faces: stare-downs in slow motion, a smug dodge on a near miss, edge hangs, double KOs, the little-vs-big upset, the shot that bounces back on you, grudge rematches, an oops on a teammate, power clash glares, and a last-orb showdown with confetti. CHAPTER 9: SUPERPOWER opens your skill list again (pick up to 5 in the Skills tab; with one skill it fires straight away). NEW ICE WALL button above GUARD (the new WALL category) - GUARD now uses your selected guard skill only (HEX SHIELD or SAPPHIRE WALL).") },
+{ TEXT("B399"), TEXT("MARBLE FACES IN THE MATCH"), TEXT("Frosti, Bolt, Pinpoint and Nightshade play as Evan's new marbles, and their faces change during the match - happy, determined, scared, dizzy, crying, smug and more.") },
+{ TEXT("B398"), TEXT("CHARGED ORBS: BOLT BALLS ARCS"), TEXT("Orbs charged by STATIC SHOCK now crackle with the same three thin electric arcs Bolt Balls shows round your marble - no more yellow sparks or flashes on them.") },
+{ TEXT("B397"), TEXT("NEW PINPOINT + NIGHTSHADE FACES"), TEXT("Pinpoint (the blue seam marble) and Nightshade (the purple rune marble) have their new marble looks everywhere - menus, match HUD, results, story portraits and the pre-match VS screen - with the same 12 story expressions as Frosti and Bolt.") },
+{ TEXT("B396"), TEXT("NEW FROSTI + BOLT FACES"), TEXT("Frosti and Bolt have their new marble looks everywhere - menus, match HUD, results, story portraits and the pre-match VS screen. In story scenes they now react with 12 expressions (happy, laughing, determined, angry, sad, crying, surprised, scared, smug, dizzy, wink, sleepy) that match each line.") },
+{ TEXT("B395"), TEXT("CHARGED ORBS SHOOT LIGHTNING"), TEXT("An orb charged by STATIC SHOCK now crackles, and the moment anything touches it - a marble, or another orb knocking it - it shoots its own yellow lightning bolt at the nearest rival (or the nearest uncharged orb). That bolt shocks rivals and can charge one more orb, so the lightning can chain two orbs deep.") },
+{ TEXT("B394"), TEXT("STATIC SHOCK CHARGES UP FIRST"), TEXT("STATIC SHOCK now holds its three bolts first - the same Bolt Balls lightning crackling round your marble - for a moment, then fires them one by one (yellow, shocking every rival and charging every orb they hit). Tap SUPERPOWER while it crackles to fire them yourself.") },
+{ TEXT("B393"), TEXT("SUPERPOWER WHILE ROLLING + IN THE REACTION PAUSE"), TEXT("Tap SUPERPOWER any time your marble is rolling - not only while aiming, and no more 6-second limit (story stops too, once a roll). It also works during the REACTION pause: the target pick stays open and waits while your power goes off (an aimed power gets its own target pick first), then finish your REACTION. Powers that launch your marble still go while aiming.") },
+{ TEXT("B392"), TEXT("STATIC SHOCK = 3 LIGHTNING BOLTS"), TEXT("STATIC SHOCK fires three yellow lightning bolts the moment you use it, like Bolt Balls - at the nearest rivals first, then orbs. Every rival a bolt hits is SHOCKED (next shot max 70%), and every orb it hits becomes a CHARGED ORB that sparks and shocks any rival marble that touches it for a round.") },
+{ TEXT("B391"), TEXT("PENGUINS IN PLAY"), TEXT("Every Frozen Ring match: a penguin BELLY SLIDE torpedoes across a warned line every 3rd launch and bumps whatever it hits; PENGUIN PINS each round - knock all 6 in one roll for a STRIKE (+200, 4-5 = +80); a WADDLE WALL marches round the edge and bounces marbles back in; a penguin tosses a FISH onto the court each round (+1 SP to the first marble over it); a marble that stops at the edge may get a PENGUIN SAVE - or PENGUIN REVENGE if you bonked penguins this round; big shots make the PENGUIN FANS cheer (+15% SHOWTIME).") },
+{ TEXT("B390"), TEXT("A CREATURE FOR EVERY MAP"), TEXT("Like the Frost Mites, each map's skill stop has its own creatures now. SUNSCORCH DUNES: Sand Scarabs bury orbs - WATER CANNON washes them out. EMBER CALDERA: Cinder Imps run orbs to the lava - hit them, or DECOY them. SUNKEN ARCHIVE: Rune Wisps move the orbs every turn - pop them, or RUNE SEAL them. NEON CIRCUIT: Glitch Bots play keep-away - hit the pass, or ORB RELAY it. MEADOW STORM: Storm Sprites shield orbs - only FIRE + WATER together bursts them. UNDERREALM: Shadow Leeches drain your SP - ENERGY SHOCKWAVE blasts them off. VOID RING: Void Motes lift the orbs - SHOWTIME brings them down. Each opens on a creature close-up and plays a slow-mo shot when you beat them.") },
+{ TEXT("B389"), TEXT("MITES SCATTER"), TEXT("THE FROST MITES: a grenade really scatters them now - they fly off the orbs, bounce across the ice twice and scurry off over the edge (in the slow-motion grenade shot they used to vanish a third of the way through their flight).") },
+{ TEXT("B388"), TEXT("GRENADE ONLY"), TEXT("THE FROST MITES: the PRISM GRENADE is the only item in ITEM at that stop - no other weapons, no Golden Apple, and the orb generator drops no other pickups there.") },
+{ TEXT("B387"), TEXT("FIVE MITE SWARMS"), TEXT("THE FROST MITES: five swarms round the court now (11 orbs, 88 mites to start) - knock 5 orbs off. The TRAINING tip slides away after half a second. The command menu comes back after you aim or throw an item (it stayed hidden for the rest of the turn).") },
+{ TEXT("B386"), TEXT("BIGGER MITE SWARMS + MITE CAMERA"), TEXT("THE FROST MITES: 50 mites now - 10 bury every orb, piled up in two rings with one on top - and up to 80 as they keep coming back (4 new every turn). New camera shots: the stop opens on a low creeping close-up round a frozen swarm, and every grenade that hits mites plays in slow motion right beside the blast as they go flying.") },
+{ TEXT("B385"), TEXT("FROST MITES"), TEXT("Chapter 2 THE FROST MITES is a new stop: little spiky ice mites pile onto the orbs and freeze them solid - your marble just clinks off. Lumi watches from the edge and tosses you a PRISM GRENADE each turn: drop it on the mites and they go flying, then roll into the freed orbs. Every turn the survivors crawl back and bunch up next to each other, and one swarm can bury a whole bunch of orbs - so one grenade on the bunch frees them all. Just 5 orbs: knock them all off to clear it.") },
+{ TEXT("B384"), TEXT("STORY GUIDE IN EVERY STOP"), TEXT("Like Trainer Frosti in Chapter 1's first stop, every story stop now opens with its own guide boxes when you first get to aim: the mentor from that part of the story (Master Orin, Moss, Tavi, Vex, Pinpoint, Lumi, Bolt, Sera, Hotstreak...) sets the scene, tells you how to do the new move and what wins the stop. Tap to go to the next box; the last one says TAP TO PLAY.") },
+{ TEXT("B383"), TEXT("THE GATE + LAVA GUARDIAN"), TEXT("Chapter 4 MOVE THE GATE: the old lantern golem is gone from the court - you shove the gate itself now, a big stone slab, with FIRE METEORS. Evan's lava creature stands even bigger on the far edge, straight ahead of you when you aim, watching the match.") },
+{ TEXT("B382"), TEXT("LAVA GUARDIAN"), TEXT("Chapter 4 MOVE THE GATE: Evan's lava creature is a giant guardian now - it stands at the edge of the court behind the gate, glowing, watching the match and turning to follow the action. The battle opens on a close-up of its face. (B381 never had it on phone: the Story models were not packed into the build - now they are, so the Wood Shield boulder's stone face shows on phone too.)") },
+{ TEXT("B381"), TEXT("METEOR STRIKE + LAVA GATE GOLEM"), TEXT("FIRE METEORS is a meteor strike now: tap up to 5 spots (red target rings, like the boss meteors), then FIRE - a big red orb drops out of the sky on each one, smashes into the ground like a marble hit and knocks everything near it flying, with a hard screen shake, crushing and rumbling rock sounds and rocks flying and rolling away. Chapter 4 MOVE THE GATE: the gate golem is Evan's lava creature - a close-up of its face when the battle starts, then only your meteor strikes can shove it.") },
+{ TEXT("B380"), TEXT("STONE FACE + GATE GOLEM + HEX SHIELD"), TEXT("The boulder now has the face from your picture: light grey stone, big white eyes with black pupils under the stone brows (rebuilt from the Tripo model so nothing smears). Chapter 4 MOVE THE GATE: the gate golem stands in front of a stone gate and will not move - rolls bounce off it; drop FIRE METEORS on it to shove it, 3 shoves (or off the edge) clears it. NEW GUARD: HEX SHIELD - a dome of glowing hexagons, the anime's guard. Pick ICE WALL, SAPPHIRE WALL or HEX SHIELD for GUARD in your loadout; story guard stops use the hex shield. Chapter 8 goes straight to the Heart Titan (Orin's confession and Ember play first). Subtitles fixed in three story clips.") },
+{ TEXT("B379"), TEXT("THE BOULDER + WOOD SHIELD"), TEXT("WOOD SHIELD stop: the boulder is now Evan's giant stone-faced boulder, about 2.6x your size, solid and heavy - it never takes off - and its face always looks at you. It is not a player any more (no card, no name, no REACTION, no trick-shot callouts or awards). Every attack plays an action camera: a slow-motion close-up of the stone face, a tracking shot as it rolls, then the hit. Block buildings stand round the court and a new one drops in its path every attack - it smashes straight through them. WOOD SHIELD: use it at the start of your turn before you launch, or mid-roll right after a REACTION combo. Either way it ends your turn, you stop dead on the spot and nothing can slide you until your next turn.") },
+{ TEXT("B378"), TEXT("STORY = THE ANIME"), TEXT("ENERGY SHOCKWAVE works now: on the Chapter 1 stop the orbs crowd round you, tap SUPERPOWER and the pulse bursts straight out of Blue - blast 5 off to clear it. Every story battle allows only the powers its anime scene uses, cast from SUPERPOWER (WOOD SHIELD, STATIC SHOCK, WATER CANNON...): no loadout superpower, no TETHER, no rival superpowers, no rival AWAKEN, no rival grenades, and GUARD / ITEM only at the stops that use them. Stops with two powers take turns (fire, then water). No random arena or earth events outside the titan fights. FROST DRAGON is a raid again and clearing it now counts. Chapter 3 REACTION is a redirect drill. The Chapter 1 titan film plays after CRESCENT SLASH.") },
+{ TEXT("B377"), TEXT("REACTION LESSON + CLEANER CHAPTER 1"), TEXT("Chapter 1 now teaches REACTION right after DAWN TRAINING: launch, tap REACTION while you roll, pick a target and change course - redirect 3 times to clear it. From then on REACTION works in every story battle. THE COURT TITAN stop is gone, and League Court has no earth-bending events. In Dawn Training, the taps that move the guide on no longer aim or launch your Zoogi by accident.") },
+{ TEXT("B376"), TEXT("POSTS DON'T CHOOSE"), TEXT("In the Crescent Slash stop the training posts no longer show a DEFEND / COUNTER menu - they just take the cut.") },
+{ TEXT("B375"), TEXT("NO MORE TIMING CIRCLE"), TEXT("Duels skip the timing circle and go straight to ATTACK / SKILL / GUARD / ITEM (you still get the +5 SP it used to give). With Crescent Slash equipped, ATTACK is the Crescent Slash. The training posts and the boulder no longer talk back - Blue says something that fits instead.") },
+{ TEXT("B374"), TEXT("CRESCENT SLASH DRILL"), TEXT("Chapter 1 stop 4 (CRESCENT SLASH) now plays like the anime: three wooden training posts stand on League Court. Roll into one - when the duel rings meet tap PERFECT, then ATTACK, and Crescent Slash cuts the post in two. A plain hit does nothing. Cut all three posts to clear the stop.") },
+{ TEXT("B373"), TEXT("BOULDER DRILL + FROZEN PEAKS + DAILY SHOT"), TEXT("Chapter 1 stop 3 (WOOD SHIELD) now plays like the anime: a heavy stone boulder rolls straight at you every turn and only five orbs sit on the ring. Put WOOD SHIELD up before its turn and block it 3 times to clear the stop - get caught without it and you get smashed. The Frozen Ring's mountains and ice peaks are much lower so their tips stay on screen. The DAILY TRICK SHOT pop-up is back to once a day.") },
+{ TEXT("B372"), TEXT("NIGHT CIRCUIT CROWD SEATED"), TEXT("The Night Circuit audience no longer floats above the stands. The old glowing crowd dots are gone and a real cheering toon crowd now sits on every row of the stands, each fan placed right on its seat row.") },
+{ TEXT("B371"), TEXT("TETHER LIGHT BEAM"), TEXT("The light pillar is gone from superpowers. It is the TETHER band now: a glowing beam with energy spiralling along it runs from your marble to each rival, crackling where it grips them. As you pull away it stretches thinner and turns red-hot, and it vanishes when it snaps and slingshots them. IMPULSE checked again as your superpower - it fires while you aim and while you roll.") },
+{ TEXT("B370"), TEXT("SUPERPOWER FIXED"), TEXT("SUPERPOWER works again while your marble rolls. Since B367 the GUARD button layer sat on top of it and ate the tap - now a tap on SUPERPOWER (or REACTION) goes straight to the button, and GUARD still works.") },
+{ TEXT("B369"), TEXT("LIGHT PILLARS"), TEXT("Every superpower now fires a pillar of light out of the marble that casts it, in that player's colour: a bright beam with energy spiralling up it, a starburst on top, a glowing ring on the ground and sparks flying out.") },
+{ TEXT("B368"), TEXT("TETHER = RUBBER BAND"), TEXT("TETHER is a rubber band now (2 SP): tap two rivals and a band ties each one to you. Launch away from them - once the slack runs out the band stretches, holds them back and slows you a little. When it snaps, or when you stop, it lets go: SLINGSHOT! Both rivals fly toward you and past you, and can smash into each other on the way. Launch toward them and the band just goes slack. It only works on your own roll that turn.") },
+{ TEXT("B367"), TEXT("GUARD STAYS, NO RIDE CAM ON BIG SHOTS"), TEXT("The GUARD plate keeps its look and its spot by SUPERPOWER during every roll - yours or a rival's - instead of disappearing. Tap it to raise your wall; every rolling Zoogi keeps its full speed after the wall goes up. Launches over 75% power no longer switch to the low ride-behind camera.") },
+{ TEXT("B366"), TEXT("HITS, ROLLS AND GUARD"), TEXT("Every first marble-on-marble contact now clacks like pool balls, even on PERFECT launches and the hardest hits. No more glass clinks - orbs knock like solid balls too. Several marbles rolling at once now sound like several marbles. And a GUARD button shows during every roll, yours or a rival's: tap it to raise your ice wall (2 SP).") },
+{ TEXT("B365"), TEXT("TOMB HUM REMOVED"), TEXT("The buzzy humming on the Pharaoh Tomb map is gone. You still hear water dripping in the tomb.") },
+{ TEXT("B364"), TEXT("CHAPTER 6 IN JAPANESE"), TEXT("The first two Chapter 6 scenes (the Neon Circuit reunion and the Shadow taking Bolt) are remade as Japanese anime with Japanese voices and English subtitles. The last three follow soon. English voices are still on the VOICE switch.") },
+{ TEXT("B363"), TEXT("REAL SOUNDS EVERYWHERE"), TEXT("Marbles now sound like real marbles: Zoogi-on-Zoogi hits clack like pool balls, heavy hits add a solid stone knock, walls knock like stone, and every marble taps the floor when it lands - wood in Meadow, Training and Ancient, stone everywhere else. Powers sound real too: electric zaps, fire bursts, cracking ice, lightning, boulder slams, a wind-and-rumble charge before Awaken, and a real earthquake rumble before the big finish. Arena creatures react out loud: rabbits rustle away, penguins squawk, lizards hiss, beetles scuttle, bats screech and birds flap off.") },
+{ TEXT("B362"), TEXT("ARENA CREATURES"), TEXT("Every arena has life now. Meadow: butterflies, rabbits, fireflies. Frozen: snow owls, penguins that belly-slide away, snowfall. Volcanic: fire bats, embers, salamanders. Cosmic: space jellyfish, comet fish, shooting stars. Arabian: pigeons, flying carpets, a camel caravan. Tomb: scarabs, bats, sand wisps. Neon: holo birds, koi drones, delivery drones. Training: sparrows and a cheering dummy crowd. Ancient: cranes, cherry petals, jumping koi. They scatter when a Zoogi rolls near and come back later.") },
+{ TEXT("B361"), TEXT("PORTRAIT RESTYLE"), TEXT("Portrait (phone held upright) now gets the new look too: the animated background, the STORY MODE card, slanted TASKS / NEWS / SKILL LAB / SHOP plates, the neon LOADOUT, chest tiles and a big BATTLE! plate. INVENTORY and SHOP get the same background and plates in both orientations.") },
+{ TEXT("B360"), TEXT("CRESCENT SLASH = DUEL SKILL"), TEXT("CRESCENT SLASH is no longer a SUPERPOWER: it lives in the new DUEL row of your LOADOUT. In a duel, tap PERFECT on the circle and then ATTACK - a critical strike: the CRESCENT SLASH anime plays and the hit does 1.5x damage. Chapter 1 stop 4 now teaches it: every hit on Vex there starts a duel. The LOADOUT panel is bigger, with the new DUEL row.") },
+{ TEXT("B359"), TEXT("SMALLER BLASTS"), TEXT("The cartoon explosions and smoke clouds from powers, skills, items and arena events are much smaller now, so they no longer cover the view. Knockout blasts keep their full size.") },
+{ TEXT("B358"), TEXT("INVENTORY + CHEST RESTYLE"), TEXT("The INVENTORY now sits on the home screen's animated background with the new slanted BACK / INVENTORY plates, slanted tabs, a neon LOADOUT-style panel and neon tiles. Chest rewards get the same look: the title on a slanted plate and neon-rimmed reward cards.") },
+{ TEXT("B357"), TEXT("NEW LOADOUT PANEL"), TEXT("The home LOADOUT is now the new neon frame: ZOOGI, ITEM, POWER and GUARD rows with colour tags, big names, your POWER total in the gold plate and green CHANGE buttons.") },
+{ TEXT("B356"), TEXT("STORY SEASONS"), TEXT("STORY now opens on two cards: SEASON 1 AWAKEN holds chapters 1-9 (tap it for the chapter list, BACK returns to the cards) and SEASON 2 VOYAGER opens Season 2.") },
+{ TEXT("B355"), TEXT("AWAKEN LANDING + TRICK SHOT FIX"), TEXT("AWAKEN: press SUPERPOWER and time slows - tap where it lands. The meteor drops there and your Awaken goes off there. The Wolf Pack no longer comes with any Awaken (Vex now has VOID METEOR). DAILY TRICK SHOT no longer gets stuck on the loading screen - TAP TO START works.") },
+{ TEXT("B354"), TEXT("DAILY TRICK SHOT FRAME"), TEXT("The DAILY TRICK SHOT pop-up now uses the new frame art: the arena shot sits inside its picture window, and the title, goals, rewards, streak and LATER / PLAY! labels sit in their slots.") },
+{ TEXT("B353"), TEXT("DAILY TRICK SHOT RESTYLE"), TEXT("The DAILY TRICK SHOT pop-up matches the new mockup: a slanted comic panel with the orbit ball and a lightning title, the arena shot in a white frame with its # tag, star rows with pink chips, coin and gem rewards, a STREAK and TODAY BEST bar with a calendar, and slanted LATER / PLAY! buttons.") },
+{ TEXT("B352"), TEXT("HOME RESTYLE"), TEXT("Home now matches the new mockup: slanted comic plates with icons for TASKS, NEWS, SKILL LAB, SHOP, INVENTORY and BATTLE, a trophy on TROPHIES, a restyled LOADOUT with colour tags and stars, burst chest tiles and lightning on the STORY card.") },
+{ TEXT("B351"), TEXT("SEASON 1 STORY ON HOME"), TEXT("Home now has a big SEASON 1 STORY card in the middle (tap it to play Story mode) on the animated mode-select background - spinning rays, drifting dots and sliding stripes. The 3D Baller, its name and the logo are gone from home.") },
+{ TEXT("B350"), TEXT("HOME SCREEN RESTORED"), TEXT("The home screen is back the way it was before B347: your Baller in front of the live arena, halftone dots at the edges and your Baller's name on top.") },
+{ TEXT("B349"), TEXT("ANNOUNCER COACHING"), TEXT("The announcer now coaches you: when you miss your first REACTION, react too slowly, or a skill or power hits nothing, you get a quick spoken tip on how to do it right.") },
+{ TEXT("B348"), TEXT("NEW HOME BACKGROUND"), TEXT("Your Baller is back on the home screen, now in front of the P5 mode-select backdrop - magenta and black rays, halftone dots and ZOOGI ROLL wordmarks.") },
+{ TEXT("B346"), TEXT("BOSS CAM ON THE FACE"), TEXT("The boss close-up now frames the boss's face from in front at eye level - no more shots of the floor.") },
+{ TEXT("B345"), TEXT("MENU BUTTON BOTTOM LEFT + HUD: ONLY YOU"), TEXT("The MENU button sits in the bottom-left corner. MENU - HUD LAYOUT now cycles DEFAULT / MIRRORED / ONLY YOU: ONLY YOU hides the rival cards and puts yours on the right. ATTACK / GUARD / ITEM are back beside SUPERPOWER.") },
+{ TEXT("B343"), TEXT("MENU HUD: ONLY YOU"), TEXT("While the ATTACK / GUARD / ITEM menu is open, the rival cards hide and your card moves to the right.") },
+{ TEXT("B342"), TEXT("SKILLS = POWERS + GUARD, MENU BOTTOM LEFT"), TEXT("The ATTACK / GUARD / ITEM menu sits in the bottom-left corner. Skills tab: only skills you can use as your POWER, with ICE WALL and SAPPHIRE WALL as GUARD picks. TAP TO START on the left in every loading screen. Field pickups, items, boss attacks, tether and grapple checked in test matches.") },
+{ TEXT("B341"), TEXT("GUARD ON THE LOADOUT"), TEXT("The home LOADOUT card has a GUARD row (ICE WALL or SAPPHIRE WALL - CHANGE opens the Skills tab, tap the GUARD chip to switch). The POWER row shows your Zoogi's own power instead of EMPTY.") },
+{ TEXT("B340"), TEXT("WHIRLWIND TWISTERS"), TEXT("The WHIRLWIND arena event puts two standing twisters on the court - they drift around and slowly pull orbs in. Skills tab: the old play-style hand presets are gone so the GUARD chip is clear.") },
+{ TEXT("B339"), TEXT("GUARD CHIP FIX"), TEXT("Skills tab: the POWER and GUARD chips are shorter and both fit next to the tabs - tap GUARD to switch ICE WALL / SAPPHIRE WALL.") },
+{ TEXT("B338"), TEXT("GUARD SLOT + FIELD PICKUPS + BOSS ATTACKS"), TEXT("Skills tab: a GUARD slot - ICE WALL or SAPPHIRE WALL. REACTION in the air: the target rings sit on the floor and the dive SMASHES down with a screen shake and rumble. Frozen: GLACIER LANCE circles launch anything caught up and out. Raid bosses cast TIDE SHIFT and HEX (Meadow boss: PILLAR FIELD and FAULT LINE). BOUNCE PAD and DECOY are items. The orb generator drops RICOCHET (brown), STAR MAGNET (gold) and RUNE SEAL (violet, goes to ITEM). Two rivals in reach while aiming = a free TETHER.") },
+{ TEXT("B337"), TEXT("SKILL CLEAN-UP + NEW POWERS"), TEXT("20 skills left the skill list (Sword Slash, Fire Meteors, Frost Spikes, Glacier Lance, Ice Shards, Crescent / Cross Slash, Sapphire Wall, Pillar Field, Fault Line, Orb Relay, Bounce Pad, Ricochet, Decoy, Tether, Tide Shift, Hex, Star Magnet, Static Shock, Rune Seal) - they come back as items, pickups, map events and boss attacks. New powers: Vex BLACK HOLE, Frosti BLIZZARD, Hotstreak LAVA BURST. Aimed powers pause so you pick the target, then FIRE. Skill Lab no longer shows the home screen underneath. Training: TAP TO START sits under the steps.") },
+{ TEXT("B336"), TEXT("AIM YOUR AWAKEN + SHOWTIME"), TEXT("After the Awaken cinematic you choose where it lands again: the game waits, pick the spot / line / target and tap FIRE. CANCEL or running out of time drops it on the nearest target - it is never wasted. SHOWTIME now only shows up in raids and battle royale.") },
+{ TEXT("B335"), TEXT("POWERS GO OFF ON YOUR ZOOGI"), TEXT("Skill superpowers now go off where your Zoogi is: Fire Meteors, Ice Shards and other area powers land on and around your Zoogi, and walls rise right in front of it.") },
+{ TEXT("B334"), TEXT("GUARD = ICE WALL"), TEXT("GUARD now raises an ICE WALL: tap it, the game waits, draw the line where the wall should rise and tap FIRE (2 SP). CANCEL costs nothing. Ice Wall can't be picked as your superpower any more.") },
+{ TEXT("B333"), TEXT("ONE POWER SKILL"), TEXT("INVENTORY - SKILLS now picks ONE power skill: tap a skill to make it your power (it replaces the last one), tap it again to go back to your baller's own power. The LOADOUT POWER row shows it, and the SUPERPOWER button fires it in the match. No more 5-card hand.") },
+{ TEXT("B332"), TEXT("SUPERPOWER BUTTON = YOUR POWER"), TEXT("The POWER plate is gone from the command menu. Your baller's power is on the round SUPERPOWER button: it turns RED when the power is ready (3 SP, once a turn) and grey when it isn't.") },
+{ TEXT("B331"), TEXT("SHADOW CLONES LOOK"), TEXT("Dark's SHADOW CLONES now say so: SHADOW CLONES! cut-in, 3 CLONES! and a shadow-purple pack instead of the Wolf Pack banner.") },
+{ TEXT("B330"), TEXT("NEW INSTANT POWERS"), TEXT("Every baller has their own instant power with automatic moves. Blue CHAIN REBOUND: aims at the nearest rival, launches and rebounds twice. Zephyr HOMING STRIKE: launches, then dives at 2 more rivals. Lumi CHAIN LIGHTNING: lightning jumps rival to rival, knocking them back and SHOCKING them. Terra EARTH CHAINS: drags the 2 nearest rivals toward the edge and binds them. Dark SHADOW CLONES: a pack of shadow clones hunts rivals. Frosti ICE SHARDS, Vex FIRE METEORS, Hotstreak STATIC SHOCK, Ember GATTLING BURST, Bolt BOLT BALLS. Tapping POWER never fires a plain shot any more. The loadout has one POWER slot: equip a skill there to use it instead of your baller's power.") },
+{ TEXT("B329"), TEXT("GUARD IS BACK"), TEXT("GUARD works again without a guard card: tap it for 1 SP and a barrier goes up when your turn ends. (With the skill slots gone your hand was empty, so GUARD never lit up.)") },
+{ TEXT("B328"), TEXT("INSTANT POWERS + BOLT BALLS"), TEXT("Every superpower is instant now. Tap POWER and it happens straight away: shot powers (Blue's Resonance Rebound, Moss's Tactical Lock, Luma's Hype Shock, Orin's Granite Bind and the originals that share them) launch your Zoogi at once along your aim with the power on. Bolt's power is now BOLT BALLS: three purple lightning bolts fly at the nearest rivals and orbs. Wolfgang keeps WOLF PACK.") },
+{ TEXT("B327"), TEXT("ONE SUPERPOWER EACH"), TEXT("Every Zoogi now has one unique skill: its own superpower. The SKILL button is now POWER - tap it to use your Zoogi's superpower for 3 SP, once a turn. Lock-On, Ricochet, Static Shock and Bandage Bind charge up for your next shot; the rest fire straight away. The skill list and the SKILL 1 / SKILL 2 loadout slots are gone. GUARD and ITEM stay. The CPU uses its superpower too.") },
+{ TEXT("B326"), TEXT("BRAWLS ARE BACK TO CLASSIC + ANIME SMASH"), TEXT("The brawl rules are gone: brawl stops play like Classic again, with orbs, skills and your loadout. No more 9x-heavy GUARD that made your hits bounce off and launched you out. New ANIME SMASH: a strong, square hit on a Zoogi sends it flying along the hit line, and your Zoogi stops dead instead of flying off the edge. ROLL + HIT SOUNDS: the rolling rumble, ball clacks and orb clinks were far too quiet on phones - now clearly audible.") },
+{ TEXT("B325"), TEXT("SMOOTHER FIRST HITS + FPS METER"), TEXT("The most-used effects now load in the background as each match starts, so the first knockout, skill or titan hit no longer stalls a frame. The DEV panel has a SHOW FPS button that shows frame rate, 1% low and hitches on screen.") },
+{ TEXT("B324"), TEXT("SKILL TARGETING + PERFORMANCE CHECK"), TEXT("Static Shock and Rune Seal now only let you tap rivals, so you can no longer waste one on an orb. Behind the scenes: a frame-rate logger for tuning performance.") },
+{ TEXT("B323"), TEXT("STORY BOSS RAIDS"), TEXT("Every story boss is now a raid: you and two story allies take on the Court Titan, Dune Wyrm, Magma Colossus, Leviathan and Void Titan, and each titan carries its stop's name. The Frost Mites stop gives you its Prism Grenade again, and the brawl stop goals are updated.") },
+{ TEXT("B322"), TEXT("EVERY SKILL PLAYABLE + 2 NEW"), TEXT("Bank Strike and Fire Meteors are unlocked. Bank off walls and bumpers to speed up and land a power hit, or drop a meteor rain on a circle. Recovery Roll and Orb Relay no longer show as LOCKED in Classic. NEW: Static Shock (Chapter 3) shocks a rival, so its next shot is capped at 70%. NEW: Rune Seal (Chapter 5) seals a rival, so it gets no skills or reaction on its next turn.") },
+{ TEXT("B321"), TEXT("LOADOUT ONLY"), TEXT("In a match you only get the skills and item equipped in your LOADOUT. Your hand is no longer topped up from your collection, and the Prism Grenade and Golden Apple are no longer added to ITEM on top.") },
+{ TEXT("B320"), TEXT("AI TURNS PLAY STRAIGHT THROUGH"), TEXT("AI opponents no longer open the command menu or show their skill picks. They just play their turn, and you only see the skills they use land on the field. The knockout explosion no longer has the earth-bend rock burst.") },
+{ TEXT("B319"), TEXT("CHAPTER 8: HEART TITAN RAID"), TEXT("Chapter 8's final stop, The Heart Titan, is now a raid. Team up with Vex and Bolt to break the titan, using the same rules and HUD as RAID mode. Duels between players are gone. The duel now only happens when your Zoogi itself slams the titan, with a normal roll or a reaction. Skill and item hits do not start it.") },
+{ TEXT("B318"), TEXT("AI TURNS YOU CAN WATCH, MOMENTUM KEPT"), TEXT("On an AI turn you can watch its command menu open SKILL and look through its skills before it attacks, like another player. After an AI reaction, it now reaches that target before it reacts again. IMPULSE and other mid-roll skills keep your roll speed, and the REACTION pause comes back afterwards.") },
+{ TEXT("B317"), TEXT("SKILLS BACK IN CLASSIC, BRAWL IS TURN-BASED"), TEXT("Classic has the SKILL list back in the command menu. Story brawl stops are now turn-based every round, with the same ATTACK / SKILL / GUARD / ITEM menu. There's still no orbs, the view is from the top, and GUARD and IMPULSE are still there. Brawls also skip the duel and its full-screen anime.") },
+{ TEXT("B316"), TEXT("BRAWL EDGE BRAKE"), TEXT("Your lunge can't carry you off the ring any more. It stops a step before the edge and you don't roll on. When your pull would reach the edge, the aim line turns orange and says EDGE STOP.") },
+{ TEXT("B315"), TEXT("BRAWL PLAYTEST FIXES"), TEXT("Fixes from the brawl playtest. When you freeze a rival, the camera pulls back toward them, and a gold arrow on the screen edge points at any frozen rival you can't see. Dropping the shield with ATTACK makes the slingshot ready at once. After a lunge your Zoogi grips the floor for a moment, so rams barely move it, and the dash cooldown is shorter (1.8 s). Skill blasts are smaller and see-through so they no longer cover the arena.") },
+{ TEXT("B314"), TEXT("BRAWL PLAYTEST TOOLS"), TEXT("Behind the scenes: a test bot can now play the brawl with your controls, and the game logs why each ring-out happened, every freeze and every CRITICAL, to help tune the brawl.") },
+{ TEXT("B313"), TEXT("BRAWL: SHIELD + AIM CENTRED"), TEXT("The brawl shield arc and the DASH aim line are now centred on your Zoogi. A gold ring circles you while you aim, and the aim line starts from it.") },
+{ TEXT("B312"), TEXT("BRAWL: PLANT, LUNGE + SHIELD LOCK"), TEXT("No more flying off the ring. Holding the DASH stick plants your Zoogi, and letting go near the centre cancels. A dash is now a lunge that stops on its own, and when you hit someone they take your speed. GUARD plants you behind a shield you aim with the stick. Anyone who rams it is frozen for 5 seconds. Tap ATTACK to drop the shield and slingshot into them for a CRITICAL.") },
+{ TEXT("B311"), TEXT("BRAWL: P5 COMMAND MENU + DASH STICK"), TEXT("Round 2 of a BRAWL now uses the P5 command menu. ATTACK dashes at the nearest rival, SKILL opens the 7 brawl skills, GUARD raises your shield and ITEM fires an Impulse blast. The DASH stick sits where SUPERPOWER goes: drag to aim, let go to slingshot. Each plate shows its cooldown.") },
+{ TEXT("B310"), TEXT("BRAWL BUTTONS IN THE RAID STYLE"), TEXT("The real-time BRAWL controls now look like raid and classic. GUARD is the red P5 starburst on the right edge. A RIGHT STICK sits where SUPERPOWER goes, the same size: drag it to aim (a gold line shows where you will fly), let go to slingshot DASH. IMPULSE and SKILLS are classic plates, and SKILLS still opens the full menu of 7 skills.") },
+{ TEXT("B309"), TEXT("BRAWL: DASH, SKILLS, KNOCKOUT CAM"), TEXT("Round 2 of a BRAWL is now a real fight. DASH: drag back on the right side and let go to slingshot - a dash hits twice as hard. SKILLS: open the menu for Energy Shockwave, Water Cannon, Crescent Slash, Fire Meteors, Energy Buff, Recovery Roll and Edge Save, each on its own cooldown. Hit a rival with a skill then dash into them for a CRITICAL. Ring-outs play a slow-motion KNOCKOUT cam. CPUs dash and use skills too. The Apple pad and crosshair are gone from the brawl so nothing overlaps.") },
+{ TEXT("B308"), TEXT("NEW ROLL + HIT SOUNDS, SKILL FIXES"), TEXT("Rolling and hit sounds now match the anime: ball hits are cut from Orin's training scenes, with clean glass clacks, orb clinks and a new roll loop. RECOVERY ROLL now works - tap a safe spot and your roll brakes hard when it gets there (Chapter 5 stop 1). ORB RELAY now works - tap an orb and it flies straight away from you (Chapter 6 stop 2).") },
+{ TEXT("B307"), TEXT("BOSS HUNT FIX"), TEXT("Dracoria now actually shows up for the Chapter 2 BOSS HUNT.") },
+{ TEXT("B306"), TEXT("TEST: BOSS HUNT"), TEXT("Chapter 2, stop 4 THE FROST DRAGON is now a BOSS HUNT: you and Pinpoint fight Dracoria as third-person Voyagers. Aim at the dragon's head and shoot, collect crystals to transform and roll, and get out of the red ring before the ice breath lands. Bring its health to 0 to clear the stop.") },
+{ TEXT("B305"), TEXT("SEASON 2: VOYAGER"), TEXT("A new card on the Story page: SEASON 2 - VOYAGER. Dark Zoogi seals the ball form and Blue and Vex fight on in their Voyager forms - episodes 1-3 (the Frozen Ring and Dracoria, the Meadow golem, and the Cosmic showdown with Dark Zoogi). Tap the card to watch.") },
+{ TEXT("B304"), TEXT("BRAWL ROUND 2 FIX"), TEXT("BRAWL round 2 is the pure real-time brawl on the same arena (it had started the Battle Royale mix).") },
+{ TEXT("B303"), TEXT("BRAWL: TWO ROUNDS"), TEXT("BRAWL stops now have two rounds. Round 1 is turn-based (no orbs, top view, GUARD any time, IMPULSE once a turn). Round 2 is REAL TIME - everyone rolls at once, GUARD and IMPULSE on the right, last Zoogi standing wins. Win round 1 and you start round 2 with an extra life; win round 2 to clear the stop.") },
+{ TEXT("B302"), TEXT("BRAWL FIXES"), TEXT("BRAWL stops: the left button now reads GUARD, nobody can use REACTION in a brawl, and the round callout says KNOCK THEM OFF THE RING.") },
+{ TEXT("B301"), TEXT("STORY: BRAWL STOPS"), TEXT("New turn-based BRAWL stops - Dark Bolt (Ch6), Free Bolt (Ch7), Guard the Heart (Ch8) and Break the Chains (Ch9): no orbs, points only for knocking Zoogis off the ring, top view. GUARD works any time, even on a rival's turn - a heavy shield that rams bounce off. IMPULSE once per turn blasts everyone near you away. Chapter 5 and the Neon reunion now play the new Japanese takes.") },
+{ TEXT("B299"), TEXT("STORY: CHAPTERS 5-9 PLAYABLE + VOICE SWITCH"), TEXT("Chapters 5 to 9 now have real stops and battles, not just films: The Sunken Archive (Recovery Roll, Energy Buff, Awaken, the Leviathan), Neon Circuit (four-way brawl, Orb Relay, Dark Bolt), The Meadow Storm (Combo, free Bolt), The Underrealm (the descent, guard the Heart, the Heart Titan) and The Void Ring (break the chains, Showtime, the Void Titan). New VOICE switch on the Story page: Japanese voices with English subtitles, or English voices. The Japanese takes for chapters 6-9 are being remade.") },
+{ TEXT("B298"), TEXT("STORY: CREDITS FIX"), TEXT("The Chapter 9 ending credits now read ZOOGI ROLL ARENA.") },
+{ TEXT("B297"), TEXT("STORY: THE ENDING"), TEXT("Chapter 9 THE VOID RING now plays to the end: the Void Titan battle, the SHOWTIME finale with its KNOCKOUT CAM, what the Shadow really was, the homecoming at League Court, the dawn-training epilogue and the ending credits. Tap WATCH FILM on Chapter 9.") },
+{ TEXT("B296"), TEXT("STORY: CHAPTER FILMS 1-9"), TEXT("Every chapter card now has WATCH FILM - the chapter's whole anime as one seamless film (Japanese voices, English subtitles). Five new film chapters: The Sunken Archive, Neon Circuit, The Meadow Storm, The Underrealm and The Void Ring (tap the card to watch; their battles come later). The films grow as new scenes are made, including the new KNOCKOUT CAM moments.") },
+{ TEXT("B295"), TEXT("STORY: SUPERPOWER SKILL"), TEXT("At a story skill stop there is no SKILL list any more. The skill you are training shows as its own P5 label (ENERGY SHOCKWAVE at stop 2) and the SUPERPOWER button turns red when it is ready - tap SUPERPOWER to cast it. Fixes the skill missing from the list at the Energy Shockwave stop.") },
+{ TEXT("B294"), TEXT("STORY: CHAPTERS ONLY"), TEXT("The old episodes are hidden from Story mode - it is now just the four anime chapters: League Court, The Frozen Ring, Sunscorch Dunes and Ember Caldera. The menu theme no longer plays under the anime scenes (B291 only silenced the story's own track).") },
+{ TEXT("B293"), TEXT("STORY: TRAINING GOALS"), TEXT("Each story stop shows what you are training for in place of the turn challenge (stop 1: AIM AND SHOOT TO KNOCK AN ORB OFF, stop 2: USE ENERGY SHOCKWAVE...). A skill stop lists only its own skill, and GUARD and ITEM stay hidden until their Chapter 2 stops.") },
+{ TEXT("B292"), TEXT("STORY: POWERS ONE AT A TIME"), TEXT("Story stops now only show what the story has unlocked: the first stop is pure aim and roll (no SKILL, GUARD, ITEM, SUPERPOWER, REACTION, AWAKEN or SHOWTIME), and buttons appear as each chapter teaches them. No turn challenges or bounty in story mode. CPUs only use skills the story has taught so far, and no superpowers.") },
+{ TEXT("B291"), TEXT("STORY: NO MUSIC"), TEXT("Story mode no longer plays a music track over the screens and scenes, so you hear the anime voices and sound clearly.") },
+{ TEXT("B290"), TEXT("STORY CHAPTERS 2-4"), TEXT("Three more anime chapters: The Frozen Ring (Ice Wall, Prism Grenade, Guard, the Frost Dragon), Sunscorch Dunes (Static Shock, Water Cannon, Reaction, the Dune Wyrm) and Ember Caldera (Fire Meteors, Edge Save, Decoy, the Magma Colossus). 27 new scenes.") },
+{ TEXT("B289"), TEXT("STORY CHAPTER 1: LEAGUE COURT"), TEXT("New anime story chapter: 17 scenes over 5 stops - dawn training, Energy Shockwave, Wood Shield, Crescent Slash and the Court Titan. Each stop puts its skill in your hand. Every chapter is unlocked for testing. Classic is now pure aim and roll: no skills there.") },
+{ TEXT("B288"), TEXT("SMARTER CPU PLAYERS"), TEXT("CPU Zoogis now test shots before they take them: each turn they try dozens of angles and powers in a quick simulation and pick the best one for the mode - orbs and knockouts in Classic, holding the ring in King of the Hill, dodging the bomb in Hot Orb, the boss and team lives in Raid, the hole in Trick Course. They also save their skills when the shot alone is great and pick safety skills when a shot is risky.") },
+{ TEXT("B288"), TEXT("POWERS UNLOCK AS YOU PLAY"), TEXT("New players start simple: match 1 is aim and roll only, then SKILLS (3 to start), REACTION, AWAKEN, and finally COMBO and SHOWTIME. Power is earned during a match too: SP starts at 3 and grows by 2 every turn, and everyone starts with 1 crystal and earns 1 more each turn. Players who already finished the tutorial keep everything.") },
+{ TEXT("B287"), TEXT("KING OF THE HILL: POINTS WHILE YOU HOLD"), TEXT("Points now build up while you hold the ring: every turn that ends with your Zoogi inside the centre ring scores +5, on top of the +10 at the end of each round.") },
 { TEXT("B286"), TEXT("KING OF THE HILL: BUILD AND BREAK"), TEXT("King of the Hill is now a siege: the centre ring starts inside a fort of ice walls (3 knocks shatter one, and they rise again every 3 rounds). End your turn in or near the ring and you build your own wall toward the nearest rival. Smash a wall you didn't build for +5, and every Zoogi in the ring at the end of a round still scores 10.") },
 { TEXT("B285"), TEXT("NO MORE ENDLESS FALLS + RAID TIPS"), TEXT("A Zoogi that drops off the arena can no longer fall forever: while rolling it counts as a ring-out, and at any other time it is rescued back onto safe ground. The menu waits until your Zoogi has landed. The RAID loading screen now leads with KNOCK ORBS OFF = DAMAGE.") },
 { TEXT("B284"), TEXT("SWIPE TO LOOK AROUND"), TEXT("During a REDIRECT pause, swipe to turn the camera round your Zoogi and find targets that were off screen - a swipe never picks. A tap still picks the glowing target under your finger.") },
@@ -2397,8 +3473,214 @@ public:
 		});
 	}
 
+	void PaintTrickFrame(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self, UTexture2D* Fr) const
+	{	// b354 (Evan: "Use" + his frame art 264A4945): the frame PNG (Data/MenuArt/Front/trick_frame) with the live text and arena shot laid into its slots
+		const float K = FMath::Clamp((T - PopT) / 0.22f, 0.f, 1.f), Pk = 0.9f + 0.1f * K;
+		const FLinearColor Yel = FLinearColor::FromSRGBColor(FColor(255, 214, 40));
+		{ const FVector2D In = OffPx / S, Full = ScrPx / S; ZoogiP5::PaintSlant(Out, G, L, -In, Full, 0.f, FLinearColor(0.02f, 0.f, 0.05f, 0.6f * K)); }
+		const float Kf = FMath::Min(DW - 40.f, (DH - 40.f) * 1672.f / 941.f) / 1672.f * Pk; // frame px -> design units
+		const FVector2D TL(DW * 0.5f - 836.f * Kf, DH * 0.5f - 470.f * Kf + 20.f);
+		auto P = [&](float X, float Y) { return TL + FVector2D(X, Y) * Kf; };
+		ZTex(Out, G, L + 1, Fr, TL, FVector2D(1672.f, 941.f) * Kf);
+		AddHit(P(120.f, 60.f), FVector2D(1450.f, 840.f) * Kf, nullptr);
+		// arena shot into the picture window (cover crop)
+		const EZoogiArena Ar = ZoogiTrickShot::TodayArena();
+		const FString ArName = ZoogiUtil::ArenaName(Ar).ToUpper();
+		const TCHAR* Key = Ar == EZoogiArena::Ancient ? TEXT("ancient") : Ar == EZoogiArena::Volcanic ? TEXT("volcanic") : Ar == EZoogiArena::Arabian ? TEXT("arabian") : Ar == EZoogiArena::Tomb ? TEXT("tomb") : Ar == EZoogiArena::Neon ? TEXT("neon") : TEXT("meadow");
+		UTexture2D* Img = ZLoadPng(FString(TEXT("Data/MenuArt/ModeSelect/ms_map_")) + Key + TEXT("_p"));
+		if (!Img) Img = ZLoadPng(FString(TEXT("Data/MenuArt/ModeSelect/ms_map_")) + Key);
+		if (Img)
+		{
+			const float Ba = 640.f / 445.f, Ta = (float)Img->GetSizeX() / FMath::Max(1, Img->GetSizeY());
+			FVector2D U0(0.f, 0.f), U1(1.f, 1.f);
+			if (Ta > Ba) { const float Wu = Ba / Ta; U0.X = 0.5f - Wu * 0.5f; U1.X = 0.5f + Wu * 0.5f; } else { const float Hu = Ta / Ba; U0.Y = 0.5f - Hu * 0.5f; U1.Y = 0.5f + Hu * 0.5f; }
+			ZoogiP5::PaintTexQuad(Out, G, L + 2, Img, P(216.f, 297.f), P(830.f, 264.f), P(763.f, 717.f), P(128.f, 722.f), U0, U1, FLinearColor::White);
+		}
+		const float Ang = -3.f;
+		auto Tx = [&](const FString& S0, int32 Fi, float Size, float Outl, float X, float Y, float MaxW, float A, const FLinearColor& Col, int32 Lx)
+		{
+			FSlateFontInfo Fo = Font(Fi, Size * Kf, Outl * Kf);
+			const float W = ZMeasure(S0, Fo).X; if (W > MaxW * Kf && W > 1.f) Fo = Font(Fi, FMath::Max(8.f, Size * Kf * MaxW * Kf / W), Outl * Kf);
+			ZoogiP5::PaintText(Out, G, L + Lx, S0, Fo, P(X, Y), A, Col);
+		};
+		// title: DAILY TRICK SHOT! (TRICK in pink) across the top bar
+		{
+			const FSlateFontInfo Tf = Font(3, 118.f * Kf, 6.f * Kf);
+			const FString W1 = TEXT("DAILY "), W2 = TEXT("TRICK "), W3 = TEXT("SHOT!");
+			const float A = ZMeasure(W1, Tf).X, B = ZMeasure(W2, Tf).X, Cw = ZMeasure(W3, Tf).X, Tot = A + B + Cw;
+			const float Sc = FMath::Min(1.f, 720.f * Kf / FMath::Max(1.f, Tot));
+			const FSlateFontInfo Tf2 = Font(3, 118.f * Kf * Sc, 6.f * Kf * Sc);
+			const float A2 = A * Sc, B2 = B * Sc, C2 = Cw * Sc, T2 = A2 + B2 + C2;
+			const FVector2D Cc = P(790.f, 150.f); const float Rad = FMath::DegreesToRadians(-4.f);
+			const FVector2D Dir(FMath::Cos(Rad), FMath::Sin(Rad));
+			ZoogiP5::PaintText(Out, G, L + 5, W1, Tf2, Cc + Dir * (-T2 * 0.5f + A2 * 0.5f), -4.f, Paper);
+			ZoogiP5::PaintText(Out, G, L + 5, W2, Tf2, Cc + Dir * (-T2 * 0.5f + A2 + B2 * 0.5f), -4.f, Mag());
+			ZoogiP5::PaintText(Out, G, L + 5, W3, Tf2, Cc + Dir * (-T2 * 0.5f + A2 + B2 + C2 * 0.5f), -4.f, Paper);
+		}
+		// #N tag: the frame's tag bar sits over the picture, so it is redrawn on top of the arena shot
+		ZoogiP5::PaintSlant(Out, G, L + 3, P(150.f, 674.f), FVector2D(446.f, 86.f) * Kf, 34.f * Kf, Yel);
+		ZoogiP5::PaintSlant(Out, G, L + 4, P(163.f, 684.f), FVector2D(420.f, 66.f) * Kf, 28.f * Kf, Ink);
+		// #N tag text
+		Tx(FString::Printf(TEXT("#%d - %s"), ZoogiTrickShot::TodayNumber(), *ArName), 3, 54.f, 2.f, 368.f, 716.f, 380.f, Ang + 1.f, Paper, 5);
+		// yellow header
+		Tx(TEXT("ONE SHOT - 3 TRIES - YOUR BEST COUNTS"), 3, 44.f, 0.f, 1180.f, 280.f, 580.f, 0.f, Ink, 5);
+		// the 3 goal rows (chip + text)
+		const float RyC[3] = { 355.f, 425.f, 497.f }, ChX[3] = { 1028.f, 1040.f, 1044.f }, TxX[3] = { 1300.f, 1310.f, 1310.f };
+		const TCHAR* Chip[3] = { TEXT("1 STAR"), TEXT("2 STARS"), TEXT("3 STARS") };
+		const TCHAR* Goal[3] = { TEXT("KNOCK 1 RIVAL OFF"), TEXT("2 RIVALS IN ONE SHOT"), TEXT("ALL 3 IN ONE SHOT") };
+		for (int32 g = 0; g < 3; ++g)
+		{
+			Tx(Chip[g], 3, 40.f, 2.f, ChX[g], RyC[g], 130.f, 0.f, Paper, 5);
+			Tx(Goal[g], 3, 42.f, 2.f, TxX[g], RyC[g], 360.f, 0.f, Paper, 5);
+		}
+		// rewards + streak
+		Tx(TEXT("+20 PER NEW STAR"), 3, 42.f, 2.f, 1002.f, 585.f, 215.f, 0.f, Paper, 5);
+		Tx(TEXT("+5 FOR 3 STARS"), 3, 42.f, 2.f, 1345.f, 585.f, 220.f, 0.f, Paper, 5);
+		const int32 Best = ZoogiTrickShot::BestToday(), Streak = ZoogiTrickShot::Streak();
+		Tx(FString::Printf(TEXT("STREAK %d DAY%s"), Streak, Streak == 1 ? TEXT("") : TEXT("S")), 3, 40.f, 2.f, 1008.f, 678.f, 230.f, 0.f, Yel, 5);
+		Tx(FString::Printf(TEXT("TODAY'S BEST %d STAR%s"), Best, Best == 1 ? TEXT("") : TEXT("S")), 3, 40.f, 2.f, 1295.f, 678.f, 280.f, 0.f, Yel, 5);
+		// LATER / PLAY!
+		Tx(TEXT("LATER"), 3, 76.f, 0.f, 628.f, 812.f, 280.f, -2.f, Ink, 5);
+		AddHit(P(450.f, 758.f), FVector2D(370.f, 110.f) * Kf, [Self]() { Self->Sfx(TEXT("UiCancel")); Self->Pop = SZoogiFront::EPop::None; });
+		{
+			const FVector2D Tc = P(930.f, 812.f);
+			ZoogiP5::PaintTri(Out, G, L + 5, Tc + FVector2D(-26.f, -36.f) * Kf, Tc + FVector2D(-26.f, 36.f) * Kf, Tc + FVector2D(34.f, 0.f) * Kf, Paper);
+			Tx(Best >= 3 ? TEXT("AGAIN!") : TEXT("PLAY!"), 3, 112.f, 6.f, 1130.f, 810.f, 330.f, -2.f, Paper, 5);
+		}
+		AddHit(P(835.f, 740.f), FVector2D(510.f, 140.f) * Kf, [Self]()
+		{
+			Self->Pop = SZoogiFront::EPop::None;
+			Self->Sfx(TEXT("UiConfirm"), 0.9f);
+			TWeakObjectPtr<UZoogiMenuRoot> M = Self->Menu;
+			UWorld* W = Self->Ctx.IsValid() ? Self->Ctx->GetWorld() : nullptr;
+			ZoogiP5::PlayWipe(W, [M]() { if (M.IsValid()) M->StartTrickShot(); }, Mag(), TEXT("TRICK SHOT!"));
+		});
+	}
+
+	void PaintTrickNew(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
+	{
+		if (UTexture2D* Fr = ZLoadPng(TEXT("Data/MenuArt/Front/trick_frame"))) { PaintTrickFrame(Out, G, L, Self, Fr); return; } // b354	// b353 (Evan's mockup 227977CC): the DAILY TRICK SHOT pop-up as a slanted comic panel
+		const float K = FMath::Clamp((T - PopT) / 0.22f, 0.f, 1.f), Pk = 0.88f + 0.12f * K;
+		const FLinearColor Yel = FLinearColor::FromSRGBColor(FColor(255, 214, 40)), Deep = FLinearColor::FromSRGBColor(FColor(34, 14, 66)), Row = FLinearColor::FromSRGBColor(FColor(24, 14, 48)), RowRim = FLinearColor::FromSRGBColor(FColor(110, 96, 170)), Blu = FLinearColor::FromSRGBColor(FColor(60, 170, 255));
+		{	// dim the whole screen (past the safe inset too)
+			const FVector2D In = OffPx / S, Full = ScrPx / S;
+			ZoogiP5::PaintSlant(Out, G, L, -In, Full, 0.f, FLinearColor(0.02f, 0.f, 0.05f, 0.62f * K));
+		}
+		const FVector2D Sz = FVector2D(FMath::Min(1320.f, DW - 120.f), 690.f) * Pk;
+		const FVector2D TL(DW * 0.5f - Sz.X * 0.5f, DH * 0.5f - Sz.Y * 0.5f + 50.f);
+		HPlate(Out, G, L, TL, Sz, Deep, Mag(), Paper, 34.f);
+		ZTiled(Out, G, L + 3, ZDotsTex(), TL + FVector2D(20.f, Sz.Y - 120.f), FVector2D(Sz.X * 0.35f, 110.f), 22.f, Mag().CopyWithNewOpacity(0.55f));
+		ZTiled(Out, G, L + 3, ZDotsTex(), TL + FVector2D(Sz.X * 0.62f, 6.f), FVector2D(Sz.X * 0.34f, 60.f), 22.f, Yel.CopyWithNewOpacity(0.7f));
+		AddHit(TL, Sz, nullptr);
+		// title: ball + DAILY TRICK SHOT! on a yellow bolt
+		{
+			const float Ty = TL.Y - 112.f * Pk;
+			ZoogiP5::PaintBolt(Out, G, L + 4, TL + FVector2D(60.f, -20.f), TL + FVector2D(Sz.X * 0.70f, -70.f), 60.f * Pk, Ink);
+			ZoogiP5::PaintBolt(Out, G, L + 5, TL + FVector2D(70.f, -24.f), TL + FVector2D(Sz.X * 0.68f, -72.f), 46.f * Pk, Yel);
+			if (UTexture2D* Bi = ZLoadPng(TEXT("Data/MenuArt/Front/hm_ball"))) ZTexFit(Out, G, L + 6, Bi, FVector2D(TL.X + 10.f, Ty - 10.f), FVector2D(190.f, 150.f) * Pk);
+			const FSlateFontInfo Tf = Font(3, 112.f * Pk, 6.f);
+			float X = TL.X + 200.f * Pk;
+			const TCHAR* Wd[3] = { TEXT("DAILY "), TEXT("TRICK "), TEXT("SHOT!") }; const FLinearColor Wc[3] = { Paper, Mag(), Paper };
+			for (int32 w = 0; w < 3; ++w) { ZTextAt(Out, G, L + 7, Wd[w], Tf, FVector2D(X, Ty), Wc[w]); X += ZMeasure(Wd[w], Tf).X; }
+		}
+		// the arena shot (white frame) + its #N tag
+		const EZoogiArena Ar = ZoogiTrickShot::TodayArena();
+		const FString ArName = ZoogiUtil::ArenaName(Ar).ToUpper();
+		const TCHAR* Key = Ar == EZoogiArena::Ancient ? TEXT("ancient") : Ar == EZoogiArena::Volcanic ? TEXT("volcanic") : Ar == EZoogiArena::Arabian ? TEXT("arabian") : Ar == EZoogiArena::Tomb ? TEXT("tomb") : Ar == EZoogiArena::Neon ? TEXT("neon") : TEXT("meadow");
+		const FVector2D At = TL + FVector2D(54.f, 60.f) * Pk, As = FVector2D(Sz.X * 0.43f, Sz.Y - 220.f * Pk);
+		ZRect(Out, G, L + 3, At - FVector2D(14.f, 14.f), As + FVector2D(28.f, 28.f), Ink);
+		ZRect(Out, G, L + 4, At - FVector2D(8.f, 8.f), As + FVector2D(16.f, 16.f), Paper);
+		if (UTexture2D* Full = ZLoadPng(FString(TEXT("Data/MenuArt/ModeSelect/ms_map_")) + Key + TEXT("_p")))
+		{
+			FSlateBrush B; B.SetResourceObject(Full); B.ImageSize = As;
+			const float Ta = (float)Full->GetSizeX() / FMath::Max(1, Full->GetSizeY()), Ba = As.X / FMath::Max(1.f, As.Y);
+			if (Ta > Ba) { const float Wu = Ba / Ta; B.SetUVRegion(FBox2f(FVector2f(0.5f - Wu * 0.5f, 0.f), FVector2f(0.5f + Wu * 0.5f, 1.f))); }
+			else { const float Hu = Ta / Ba; B.SetUVRegion(FBox2f(FVector2f(0.f, 0.5f - Hu * 0.5f), FVector2f(1.f, 0.5f + Hu * 0.5f))); }
+			ZRect(Out, G, L + 5, At, As, FLinearColor::White, &B);
+		}
+		else if (UTexture2D* Img = ZLoadPng(FString(TEXT("Data/MenuArt/ModeSelect/ms_map_")) + Key)) ZTexFit(Out, G, L + 5, Img, At, As);
+		{
+			const FString Tg = FString::Printf(TEXT("#%d - %s"), ZoogiTrickShot::TodayNumber(), *ArName); const FSlateFontInfo Gf = ZFitFont(Tg, 3, 46.f * Pk, As.X - 20.f, 2.f);
+			const float Gw = ZMeasure(Tg, Gf).X + 50.f;
+			HPlate(Out, G, L + 6, FVector2D(At.X - 20.f, At.Y + As.Y - 44.f * Pk), FVector2D(Gw, 66.f * Pk), Ink, Yel, Ink, 14.f);
+			ZTextC(Out, G, L + 9, Tg, Gf, FVector2D(At.X - 20.f + Gw * 0.5f, At.Y + As.Y - 11.f * Pk), Paper);
+		}
+		// right column
+		const float Rx = At.X + As.X + 44.f * Pk, Rw = TL.X + Sz.X - 60.f - Rx;
+		float Y = At.Y - 10.f * Pk;
+		{
+			const FString Hd = TEXT("ONE SHOT - 3 TRIES - YOUR BEST COUNTS");
+			ZoogiP5::PaintSlant(Out, G, L + 4, FVector2D(Rx, Y), FVector2D(Rw, 60.f * Pk), 12.f, Ink);
+			ZoogiP5::PaintSlant(Out, G, L + 5, FVector2D(Rx + 4.f, Y + 4.f), FVector2D(Rw - 8.f, 52.f * Pk), 11.f, Yel);
+			ZTextC(Out, G, L + 6, Hd, ZFitFont(Hd, 3, 36.f * Pk, Rw - 50.f), FVector2D(Rx + Rw * 0.5f, Y + 30.f * Pk), Ink);
+			Y += 80.f * Pk;
+		}
+		const TCHAR* Chip[3] = { TEXT("1 STAR"), TEXT("2 STARS"), TEXT("3 STARS") };
+		const TCHAR* Goal[3] = { TEXT("KNOCK 1 RIVAL OFF"), TEXT("2 RIVALS IN ONE SHOT"), TEXT("ALL 3 IN ONE SHOT") };
+		const float RHh = 62.f * Pk;
+		for (int32 g = 0; g < 3; ++g)
+		{
+			const float Xo = -12.f * g; // rows step left like the mockup
+			ZoogiP5::PaintSlant(Out, G, L + 4, FVector2D(Rx + Xo - 3.f, Y - 3.f), FVector2D(Rw + 6.f, RHh + 6.f), 14.f, RowRim);
+			ZoogiP5::PaintSlant(Out, G, L + 5, FVector2D(Rx + Xo, Y), FVector2D(Rw, RHh), 14.f, Row);
+			for (int32 s = 0; s <= g; ++s) ZoogiP5::PaintStar(Out, G, L + 6, FVector2D(Rx + Xo + 40.f + s * 38.f, Y + RHh * 0.5f), 18.f * Pk, Gold);
+			const float Cx = Rx + Xo + 160.f * Pk; const FSlateFontInfo Cf = Font(3, 34.f * Pk, 2.f); const float Cw = ZMeasure(TEXT("3 STARS"), Cf).X + 30.f;
+			ZoogiP5::PaintSlant(Out, G, L + 6, FVector2D(Cx, Y + 6.f), FVector2D(Cw, RHh - 12.f), 10.f, Mag());
+			ZTextC(Out, G, L + 7, Chip[g], Cf, FVector2D(Cx + Cw * 0.5f, Y + RHh * 0.5f), Paper);
+			ZTextAt(Out, G, L + 7, Goal[g], ZFitFont(Goal[g], 3, 36.f * Pk, Rx + Xo + Rw - (Cx + Cw + 24.f) - 20.f, 2.f), FVector2D(Cx + Cw + 24.f, Y + 8.f * Pk), Paper);
+			Y += RHh + 16.f * Pk;
+		}
+		Y += 6.f * Pk;
+		{	// rewards
+			ZoogiP5::PaintSlant(Out, G, L + 4, FVector2D(Rx - 40.f - 3.f, Y - 3.f), FVector2D(Rw + 6.f, 70.f * Pk + 6.f), 14.f, Blu);
+			ZoogiP5::PaintSlant(Out, G, L + 5, FVector2D(Rx - 40.f, Y), FVector2D(Rw, 70.f * Pk), 14.f, Row);
+			const float X0 = Rx - 14.f, Half = (Rw - 50.f) * 0.5f, IcS = 54.f * Pk;
+			const FString A1 = TEXT("+20 PER NEW STAR"), A2 = TEXT("+5 FOR 3 STARS");
+			const FSlateFontInfo F1 = ZFitFont(A1, 3, 34.f * Pk, Half - IcS - 14.f, 2.f), F2 = ZFitFont(A2, 3, 34.f * Pk, Half - IcS - 14.f, 2.f);
+			const FSlateFontInfo Rf = F1.Size < F2.Size ? F1 : F2;
+			if (UTexture2D* Ci = ZCoinIcon()) ZTex(Out, G, L + 6, Ci, FVector2D(X0, Y + 8.f * Pk), FVector2D(IcS, IcS));
+			ZTextAt(Out, G, L + 6, A1, Rf, FVector2D(X0 + IcS + 8.f, Y + 35.f * Pk - ZMeasure(A1, Rf).Y * 0.5f), Paper);
+			ZTextC(Out, G, L + 6, TEXT("|"), Rf, FVector2D(X0 + Half + 8.f, Y + 35.f * Pk), Paper);
+			if (UTexture2D* Gi = ZGemIcon()) ZTex(Out, G, L + 6, Gi, FVector2D(X0 + Half + 24.f, Y + 6.f * Pk), FVector2D(IcS + 4.f, IcS + 4.f));
+			ZTextAt(Out, G, L + 6, A2, Rf, FVector2D(X0 + Half + 24.f + IcS + 10.f, Y + 35.f * Pk - ZMeasure(A2, Rf).Y * 0.5f), Paper);
+			Y += 92.f * Pk;
+		}
+		const int32 Best = ZoogiTrickShot::BestToday(), Streak = ZoogiTrickShot::Streak();
+		{	// streak + today's best
+			ZoogiP5::PaintSlant(Out, G, L + 4, FVector2D(Rx - 52.f - 3.f, Y - 3.f), FVector2D(Rw + 6.f, 64.f * Pk + 6.f), 14.f, Mag());
+			ZoogiP5::PaintSlant(Out, G, L + 5, FVector2D(Rx - 52.f, Y), FVector2D(Rw, 64.f * Pk), 14.f, Row);
+			if (UTexture2D* Ca = ZLoadPng(TEXT("Data/MenuArt/Front/hm_cal"))) ZTexFit(Out, G, L + 6, Ca, FVector2D(Rx - 32.f, Y + 4.f), FVector2D(58.f, 56.f) * Pk);
+			struct FSeg { FString S; FLinearColor C; };
+			const TArray<FSeg> Sg = { { TEXT("STREAK "), Yel }, { FString::FromInt(Streak), Mag() }, { Streak == 1 ? TEXT(" DAY   |   TODAY'S BEST ") : TEXT(" DAYS   |   TODAY'S BEST "), Yel }, { FString::FromInt(Best), Mag() }, { Best == 1 ? TEXT(" STAR") : TEXT(" STARS"), Yel } };
+			FString All; for (const FSeg& Q : Sg) All += Q.S;
+			const FSlateFontInfo Sf = ZFitFont(All, 3, 34.f * Pk, Rw - 110.f, 2.f); float X = Rx + 40.f * Pk;
+			for (const FSeg& Q : Sg) { ZTextAt(Out, G, L + 6, Q.S, Sf, FVector2D(X, Y + 12.f * Pk), Q.C); X += ZMeasure(Q.S, Sf).X; }
+		}
+		// LATER / PLAY!
+		const FVector2D Lb = FVector2D(300.f, 104.f) * Pk, Pb = FVector2D(440.f, 128.f) * Pk;
+		const FVector2D Pp(TL.X + Sz.X - Pb.X - 70.f, TL.Y + Sz.Y - Pb.Y * 0.62f), Lp(Pp.X - Lb.X - 60.f, Pp.Y + (Pb.Y - Lb.Y) * 0.5f);
+		HButton(Out, G, L + 8, TEXT("LATER"), Lp, Lb, Paper, Ink, Ink, Ink, nullptr, 58.f * Pk, [Self]() { Self->Sfx(TEXT("UiCancel")); Self->Pop = SZoogiFront::EPop::None; }, 22.f);
+		ZoogiP5::PaintBolt(Out, G, L + 8, Pp + FVector2D(Pb.X - 30.f, Pb.Y * 0.2f), Pp + FVector2D(Pb.X + 110.f, Pb.Y * 0.95f), 34.f * Pk, Yel);
+		HPlate(Out, G, L + 9, Pp, Pb, Mag(), Yel, Paper, 28.f);
+		{
+			const FVector2D Tc = Pp + FVector2D(70.f, Pb.Y * 0.5f) * FVector2D(1.f, 1.f);
+			ZoogiP5::PaintTri(Out, G, L + 12, Tc + FVector2D(-22.f, -30.f) * Pk, Tc + FVector2D(-22.f, 30.f) * Pk, Tc + FVector2D(30.f, 0.f) * Pk, Paper);
+			const FString Pl = Best >= 3 ? TEXT("AGAIN!") : TEXT("PLAY!");
+			ZTextC(Out, G, L + 12, Pl, ZFitFont(Pl, 3, 92.f * Pk, Pb.X - 150.f, 5.f), Pp + FVector2D(Pb.X * 0.5f + 46.f, Pb.Y * 0.5f), Paper);
+		}
+		AddHit(Pp, Pb, [Self]()
+		{
+			Self->Pop = SZoogiFront::EPop::None;
+			Self->Sfx(TEXT("UiConfirm"), 0.9f);
+			TWeakObjectPtr<UZoogiMenuRoot> M = Self->Menu;
+			UWorld* W = Self->Ctx.IsValid() ? Self->Ctx->GetWorld() : nullptr;
+			ZoogiP5::PlayWipe(W, [M]() { if (M.IsValid()) M->StartTrickShot(); }, Mag(), TEXT("TRICK SHOT!"));
+		});
+	}
+
 	void PaintTrick(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
 	{	// b157: the DAILY TRICK SHOT pop-up (start-up, once a day)
+		if (ZHomeNew() && DW > DH) { PaintTrickNew(Out, G, L, Self); return; } // b353
 		const float K = FMath::Clamp((T - PopT) / 0.22f, 0.f, 1.f), Pk = 0.88f + 0.12f * K;
 		const FVector2D Sz = FVector2D(FMath::Min(1180.f, DW - 80.f), 640.f) * Pk;
 		const FVector2D TL(DW * 0.5f - Sz.X * 0.5f, DH * 0.5f - Sz.Y * 0.5f + 30.f);
@@ -2510,9 +3792,30 @@ public:
 
 	void PaintSettings(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
 	{
-		const FVector2D Sz(860.f, 914.f); // b93: + WATCH CPU PLAY row; b96c: + TRAINING BOTS row; b177r: + ALL SKILLS (DEV)
+		const FVector2D Sz(860.f, 946.f); // b93: + WATCH CPU PLAY row; b96c: + TRAINING BOTS row; b177r: + ALL SKILLS (DEV); b410: + the ACCOUNT row
 		const FVector2D TL = PopCard(Out, G, L, Self, Sz, { TEXT("SET"), TEXT("TINGS") });
-		SettingsRows(Out, G, L + 2, TL.X, TL.Y + 40.f, Sz.X, [this](const FVector2D& A, const FVector2D& B, TFunction<void()> Fn) { AddHit(A, B, Fn); }, [Self](float Pp) { Self->Sfx(TEXT("UiClick"), 0.7f, Pp); });
+		const float Ye = SettingsRows(Out, G, L + 2, TL.X, TL.Y + 40.f, Sz.X, [this](const FVector2D& A, const FVector2D& B, TFunction<void()> Fn) { AddHit(A, B, Fn); }, [Self](float Pp) { Self->Sfx(TEXT("UiClick"), 0.7f, Pp); }, true);
+		{	// b410 (launch readiness): RESTORE PURCHASES (Apple asks for it once the shop sells) + the crash report
+			const float Bw = (Sz.X - 90.f) * 0.5f, Bh = 52.f, By = Ye + 6.f;
+			const bool bRep = ZoogiCrash::HasReport();
+			const FString Ct = bRep ? FString::Printf(TEXT("COPY CRASH REPORT (%d)"), ZoogiCrash::ReportCount()) : FString(TEXT("NO CRASH REPORTS"));
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const FVector2D BTL(TL.X + 30.f + k * (Bw + 30.f), By), BSz(Bw, Bh);
+				const bool bLive = k == 0 || bRep;
+				ZRect(Out, G, L + 7, BTL + FVector2D(6.f, 6.f), BSz, bLive ? Mag() : FLinearColor(0.6f, 0.6f, 0.65f, 1.f));
+				ZRect(Out, G, L + 8, BTL, BSz, bLive ? Ink : FLinearColor(0.35f, 0.35f, 0.4f, 1.f));
+				const FString Tx = k == 0 ? FString(TEXT("RESTORE PURCHASES")) : Ct;
+				ZTextC(Out, G, L + 9, Tx, ZFitFont(Tx, 0, 28.f, Bw - 24.f), BTL + BSz * 0.5f, Paper);
+				if (k == 0) AddHit(BTL - FVector2D(6.f, 6.f), BSz + FVector2D(12.f, 12.f), [Self]() { Self->RestorePurchases(); });
+				else AddHit(BTL - FVector2D(6.f, 6.f), BSz + FVector2D(12.f, 12.f), [Self, bRep]()
+				{
+					if (!bRep) { Self->Sfx(TEXT("UiCancel"), 0.5f); Self->Say(TEXT("NO CRASH REPORTS - ALL GOOD")); return; }
+					FPlatformApplicationMisc::ClipboardCopy(*ZoogiCrash::LastReportText());
+					Self->Sfx(TEXT("UiConfirm"), 0.8f, 1.1f); Self->Say(TEXT("CRASH REPORT COPIED (") + ZoogiCrash::LastReportWhen() + TEXT(") - PASTE IT IN TESTFLIGHT FEEDBACK"));
+				});
+			}
+		}
 	}
 
 	void PaintLogin(FSlateWindowElementList& Out, const FGeometry& G, int32 L, SZoogiFront* Self) const
@@ -2619,9 +3922,12 @@ public:
 			// in a coloured band at the bottom (shrinks to fit, never cut off), the count in a badge at the top-right corner (never over the name)
 			const FVector2D O = FVector2D::ZeroVector;
 			const float Rim = FMath::Clamp(Sz.X * 0.035f, 4.f, 10.f);
-			ZRect(Out, TG, Lv, O - FVector2D(Rim, Rim), Sz + FVector2D(Rim, Rim) * 2.f, Paper);
-			ZRect(Out, TG, Lv + 1, O, Sz, Ink);
 			const bool bGold = R.Kind == FName(TEXT("gold")), bChestR = R.Kind == FName(TEXT("chest"));
+			const bool bHs = ZHomeNew() && ZInvH(); // b358 (Evan: "Restyle"): neon-rimmed cards like the LOADOUT rows
+			const FLinearColor NeonC = bGold ? Gold : bChestR ? FLinearColor::FromSRGBColor(FColor(60, 210, 255)) : Mag();
+			if (bHs) { ZRect(Out, TG, Lv, O - FVector2D(Rim, Rim), Sz + FVector2D(Rim, Rim) * 2.f, NeonC); ZRect(Out, TG, Lv + 1, O, Sz, FLinearColor::FromSRGBColor(FColor(30, 18, 64))); }
+			else { ZRect(Out, TG, Lv, O - FVector2D(Rim, Rim), Sz + FVector2D(Rim, Rim) * 2.f, Paper);
+			ZRect(Out, TG, Lv + 1, O, Sz, Ink); }
 			const FString Ids = R.Id.ToString();
 			FString Name;
 			if (bGold) Name = FString::Printf(TEXT("%s GOLD"), *ZNumS(R.Amount));
@@ -2632,7 +3938,7 @@ public:
 			if (Name.IsEmpty()) Name = R.Kind.ToString().ToUpper();
 			const float Band = FMath::Max(30.f, Sz.Y * 0.2f), Pad = FMath::Max(6.f, Sz.X * 0.04f);
 			const FVector2D ArtTL(Pad, Pad), ArtSz(Sz.X - Pad * 2.f, Sz.Y - Band - Pad * 1.5f);
-			ZRect(Out, TG, Lv + 2, ArtTL, ArtSz, FLinearColor(0.01f, 0.01f, 0.02f, 1.f)); // art well
+			ZRect(Out, TG, Lv + 2, ArtTL, ArtSz, bHs ? (NeonC * 0.16f).CopyWithNewOpacity(1.f) : FLinearColor(0.01f, 0.01f, 0.02f, 1.f)); // art well
 			if (bGold)
 			{
 				if (UTexture2D* Ic = ZCoinIcon()) { const float IcS = FMath::Min(ArtSz.X, ArtSz.Y) * 0.72f; ZTexFit(Out, TG, Lv + 3, Ic, ArtTL + (ArtSz - FVector2D(IcS, IcS)) * 0.5f, FVector2D(IcS, IcS)); }
@@ -2650,8 +3956,10 @@ public:
 			}
 			// name band
 			const FVector2D BandTL(0.f, Sz.Y - Band);
+			if (bHs) { ZoogiP5::PaintSlant(Out, TG, Lv + 4, BandTL + FVector2D(0.f, -2.f), FVector2D(Sz.X, Band), Band * 0.3f, NeonC); ZTextC(Out, TG, Lv + 5, Name, ZFitFont(Name, 3, Band * 0.6f, Sz.X - Band * 0.5f - 8.f, 2.f), BandTL + FVector2D(Sz.X * 0.5f, Band * 0.5f - 2.f), bGold ? Ink : Paper); }
+			else {
 			ZRect(Out, TG, Lv + 4, BandTL, FVector2D(Sz.X, Band), bP5 ? Red : Mag());
-			ZTextC(Out, TG, Lv + 5, Name, ZFitFont(Name, 0, Band * 0.52f, Sz.X - 12.f), BandTL + FVector2D(Sz.X * 0.5f, Band * 0.5f), Paper);
+			ZTextC(Out, TG, Lv + 5, Name, ZFitFont(Name, 0, Band * 0.52f, Sz.X - 12.f), BandTL + FVector2D(Sz.X * 0.5f, Band * 0.5f), Paper); }
 			// count badge, top-right
 			if (!bGold && !bChestR)
 			{
@@ -2659,9 +3967,11 @@ public:
 				const FSlateFontInfo F = Font(0, FMath::Max(16.f, Sz.Y * 0.09f));
 				const FVector2D Bs = ZMeasure(Badge, F) + FVector2D(14.f, 4.f);
 				const FVector2D BTL(Sz.X - Bs.X + Rim * 0.5f, -Rim * 0.5f);
+				if (bHs) { ZoogiP5::PaintSlant(Out, TG, Lv + 5, BTL - FVector2D(6.f, 0.f), Bs + FVector2D(12.f, 0.f), 6.f, Gold); ZTextC(Out, TG, Lv + 6, Badge, F, BTL + Bs * 0.5f, Ink); }
+				else {
 				ZRect(Out, TG, Lv + 5, BTL - FVector2D(3.f, 3.f), Bs + FVector2D(6.f, 6.f), Paper);
 				ZRect(Out, TG, Lv + 5, BTL, Bs, Ink);
-				ZTextC(Out, TG, Lv + 6, Badge, F, BTL + Bs * 0.5f, Paper);
+				ZTextC(Out, TG, Lv + 6, Badge, F, BTL + Bs * 0.5f, Paper); }
 			}
 		};
 		struct FEv { float At; const TCHAR* Name; float Vol, Pitch; };
@@ -2684,6 +3994,14 @@ public:
 			TArray<FString> Parts; RewardTitle.ParseIntoArray(Parts, TEXT(" "));
 			if (!Parts.Num()) Parts.Add(TEXT("CHEST"));
 			float Tw = 0.f; for (const FString& Pp : Parts) Tw += ZMeasure(Pp, Font(0, 62.f)).X + 30.f;
+			if (ZHomeNew() && ZInvH())
+			{	// b358 (Evan: "Restyle"): the title on a slanted plate like the home LOADOUT header
+				const FString Ttl = RewardTitle.IsEmpty() ? FString(TEXT("CHEST")) : RewardTitle.ToUpper(); const FSlateFontInfo Tf = Font(3, 66.f * U, 3.f);
+				const float Pw = ZMeasure(Ttl, Tf).X + 120.f * U, Ph = 96.f * U;
+				HPlate(Out, G, L + 1, FVector2D(DW * 0.5f - Pw * 0.5f, 28.f), FVector2D(Pw, Ph), FLinearColor::FromSRGBColor(FColor(56, 26, 130)), Mag(), Gold, 22.f * U);
+				ZTextC(Out, G, L + 4, Ttl, Tf, FVector2D(DW * 0.5f, 28.f + Ph * 0.5f), Paper);
+			}
+			else
 			ZRansom(Out, G, L + 1, Parts, FVector2D(DW * 0.5f - Tw * 0.5f, 40.f), 62.f);
 		}
 
@@ -2894,9 +4212,9 @@ public:
 			const FVector2D PTL(PX, Y + (RH - Pic) * 0.5f);
 			if (R.Id == 0) ZTexFit(Out, G, L + 5, ZBallIcon(TEXT("Hotstreak")), PTL, FVector2D(Pic, Pic));
 			else if (R.Id == 1) ZTexFit(Out, G, L + 5, ZBallIcon(TEXT("Blue")), PTL, FVector2D(Pic, Pic));
-			else if (R.Id == 7) ZTexFit(Out, G, L + 5, ZLoadPng(TEXT("Data/CardArt/wolf_pack")), PTL + FVector2D(Pic * 0.1f, Pic * 0.1f), FVector2D(Pic * 0.8f, Pic * 0.8f));
+			else if (R.Id == 7) ZTexFit(Out, G, L + 5, ZPackArt(NAME_None), PTL + FVector2D(Pic * 0.06f, Pic * 0.06f), FVector2D(Pic * 0.88f, Pic * 0.88f)); // b413
 			else if (R.Id == 2) ZChest(Out, G, L + 5, FName(TEXT("epic")), PTL + FVector2D(Pic * 0.5f, Pic * 0.55f), Pic * 0.8f);
-			else if (R.Id == 3) ZTexFit(Out, G, L + 5, ZLoadPng(TEXT("Data/CardArt/ice_wall")), PTL + FVector2D(Pic * 0.1f, Pic * 0.1f), FVector2D(Pic * 0.8f, Pic * 0.8f));
+			else if (R.Id == 3) ZSkillArt(Out, G, L + 5, TEXT("bolt_balls"), PTL + FVector2D(Pic * 0.04f, Pic * 0.2f), FVector2D(Pic * 0.92f, Pic * 0.6f), FLinearColor::White); // b413
 			else if (R.Id == 4) ZTexFit(Out, G, L + 5, ZLoadPng(TEXT("Data/MenuArt/Front/icon_gem_pile")), PTL, FVector2D(Pic, Pic));
 			else ZTexFit(Out, G, L + 5, ZLoadPng(TEXT("Data/MenuArt/Front/icon_coin_stack")), PTL, FVector2D(Pic, Pic));
 			const float TX = bLeft ? X0 + 60.f : X0 + Pic + 10.f, TW = RW - Pic - 70.f;
@@ -3041,7 +4359,8 @@ public:
 					Pp->Mutable().EquippedPackSkin = Id;
 					Pp->Save();
 				});
-				WolfHead(TL + FVector2D(W * 0.5f, (HalfH - 46.f) * 0.5f + 14.f), FMath::Min(W, HalfH - 60.f) * 0.30f, bOwn ? Sk.Tint : FLinearColor(Sk.Tint.R * 0.6f, Sk.Tint.G * 0.6f, Sk.Tint.B * 0.6f, 1.f));
+				if (UTexture2D* Pa = ZPackArt(Id)) ZTexFit(Out, G, L + 5, Pa, TL + FVector2D(16.f, 36.f), FVector2D(W - 32.f, HalfH - 92.f), bOwn ? FLinearColor::White : FLinearColor(0.62f, 0.62f, 0.68f, 1.f)); // b413
+				else WolfHead(TL + FVector2D(W * 0.5f, (HalfH - 46.f) * 0.5f + 14.f), FMath::Min(W, HalfH - 60.f) * 0.30f, bOwn ? Sk.Tint : FLinearColor(Sk.Tint.R * 0.6f, Sk.Tint.G * 0.6f, Sk.Tint.B * 0.6f, 1.f));
 				ZTextC(Out, G, L + 6, Nm, ZFitFont(Nm, 0, 22.f, W - 16.f), TL + FVector2D(W * 0.5f, 20.f), Paper);
 				if (!bOwn && !Lock(TL, W, HalfH, ZPackLockLv(n, Price))) // b156: buying goes through the BUY pop-up
 					AddHit(TL, FVector2D(W, HalfH), [Self, Id, Price, Kind, Nm]() { Self->AskBuy(TEXT("UNLOCK PACK?"), Nm, nullptr, ZTile(1), Price, Kind, [Self, Id, Price, Kind, Nm]()
@@ -3060,7 +4379,8 @@ public:
 				const int32 Xp = P ? P->Data().PackXP : 0; int32 Base = 0, Next = 0;
 				const int32 Lv = ZoogiWolf::LevelForXP(Xp, &Base, &Next);
 				const FVector2D TL = Card(300.f, H, Y0, Paper, FString::Printf(TEXT("PACK LV %d"), Lv), nullptr);
-				WolfHead(TL + FVector2D(150.f, 110.f), 60.f, P ? ZoogiWolf::SkinById(P->Data().EquippedPackSkin).Tint : ZoogiWolf::Skins()[0].Tint);
+				if (UTexture2D* Pa = ZPackArt(P ? P->Data().EquippedPackSkin : NAME_None)) ZTexFit(Out, G, L + 5, Pa, TL + FVector2D(70.f, 30.f), FVector2D(160.f, 150.f)); // b413
+				else WolfHead(TL + FVector2D(150.f, 110.f), 60.f, P ? ZoogiWolf::SkinById(P->Data().EquippedPackSkin).Tint : ZoogiWolf::Skins()[0].Tint);
 				const FString Prog = Lv >= 5 ? FString(TEXT("MAX LEVEL")) : FString::Printf(TEXT("%d / %d XP"), Xp, Next);
 				ZTextC(Out, G, L + 6, Prog, Font(0, 24.f), TL + FVector2D(150.f, 200.f), Mag());
 				static const TCHAR* Perks[] = { TEXT("LV2 LONGER HUNT"), TEXT("LV3 BIGGER BLAST"), TEXT("LV4 WOLVES REBOUND"), TEXT("LV5 A 4TH WOLF") };
@@ -3111,7 +4431,7 @@ public:
 						if (Free || Bought) { Do(); return; }
 						Self->AskBuy(TEXT("BUY CARD?"), Nm2, ZLoadPng(TEXT("Data/CardArt/") + Art.ToString()), ZTile(5), Price, 0, Do);
 					});
-				if (UTexture2D* A = ZLoadPng(TEXT("Data/CardArt/") + Dl.CardId.ToString())) ZTexFit(Out, G, L + 5, A, TL + FVector2D(12.f, 10.f), FVector2D(W - 24.f, HalfH - 64.f), Dl.bBought ? FLinearColor(1.f, 1.f, 1.f, 0.4f) : FLinearColor::White);
+				ZSkillArt(Out, G, L + 5, Dl.CardId.ToString(), TL + FVector2D(14.f, 14.f), FVector2D(W - 28.f, HalfH - 96.f), Dl.bBought ? FLinearColor(1.f, 1.f, 1.f, 0.4f) : FLinearColor::White); // b413: IconsNew / card / line icon - never blank
 				const FString Nm = FString::Printf(TEXT("%s x%d"), Cd ? *Cd->Name.ToUpper() : *Dl.CardId.ToString(), Dl.Count);
 				ZTextC(Out, G, L + 6, Nm, ZFitFont(Nm, 0, 22.f, W - 12.f), TL + FVector2D(W * 0.5f, HalfH - 64.f), Paper);
 				X = SaveX;
@@ -3128,7 +4448,14 @@ public:
 			{
 				const float SaveX = X; X = X + (i / 2) * (W + 22.f);
 				const FVector2D TL = Card(W, HalfH, Y0 + (i % 2) * (HalfH + 20.f), ZTile(2), FString::Printf(TEXT("$%.2f"), Gp[i].USD), [Self]() { Self->Say(TEXT("GEM PACKS OPEN ONCE THE APP STORE IS SET UP")); });
-				ZTexFit(Out, G, L + 5, ZLoadPng(i < 2 ? TEXT("Data/MenuArt/Front/icon_gem3d") : TEXT("Data/MenuArt/Front/icon_gem_pile")), TL + FVector2D(14.f, 8.f), FVector2D(W - 28.f, HalfH - 128.f)); // b156: the real gem art
+				{	// b413 (Evan: "a better avi for each"): the pile grows with the pack
+					UTexture2D* Gm1 = ZLoadPng(TEXT("Data/MenuArt/Front/icon_gem3d")); UTexture2D* Gp1 = ZLoadPng(TEXT("Data/MenuArt/Front/icon_gem_pile"));
+					const FVector2D B(W - 28.f, HalfH - 128.f), A0 = TL + FVector2D(14.f, 8.f);
+					const float Sc[6] = { 0.62f, 0.9f, 0.7f, 0.95f, 1.f, 1.f };
+					const float K2 = Sc[FMath::Clamp(i, 0, 5)];
+					if (i >= 4) { ZTexFit(Out, G, L + 5, Gp1, A0 + FVector2D(-B.X * 0.12f, B.Y * 0.08f), B * 0.86f); ZTexFit(Out, G, L + 5, Gp1, A0 + FVector2D(B.X * 0.26f, B.Y * 0.08f), B * 0.86f); if (i == 5) ZTexFit(Out, G, L + 6, Gm1, A0 + FVector2D(B.X * 0.22f, -B.Y * 0.06f), B * 0.62f); }
+					else ZTexFit(Out, G, L + 5, i < 2 ? Gm1 : Gp1, A0 + B * (1.f - K2) * 0.5f + FVector2D(0.f, B.Y * (1.f - K2) * 0.4f), B * K2);
+				}
 				ZTextC(Out, G, L + 6, ZNumS(Gp[i].Gems), ZFitFont(ZNumS(Gp[i].Gems), 0, 40.f, W - 20.f), TL + FVector2D(W * 0.5f, HalfH - 74.f), Paper);
 				X = SaveX;
 			}
@@ -3141,7 +4468,13 @@ public:
 			for (int32 i = 0; i < Gp.Num(); ++i)
 			{
 				const FVector2D TL = Card(250.f, H, Y0, ZTile(3), FString::Printf(TEXT("GEMS %s"), *ZNumS(Gp[i].Gems)), [Self, i, Gm = Gp[i].Gems, Gd = Gp[i].Gold]() { Self->AskBuy(TEXT("BUY COINS?"), ZNumS(Gd) + TEXT(" COINS"), ZLoadPng(TEXT("Data/MenuArt/Front/icon_coin_stack")), ZTile(3), Gm, 1, [Self, i]() { FString Wy; UZoogiFrontProfileSubsystem* Pp = Self->FP(); if (Pp && Pp->BuyGold(i, Wy)) Self->Say(TEXT("COINS ADDED!")); else Self->Say(Wy.ToUpper()); }); });
-				ZTexFit(Out, G, L + 5, ZLoadPng(TEXT("Data/MenuArt/Front/icon_coin_stack")), TL + FVector2D(25.f, 30.f), FVector2D(200.f, 200.f)); // b156: the real coin art
+				{	// b413 (Evan: "a better avi for each"): stack / sack / cart - more coins each step
+					UTexture2D* Cs = ZLoadPng(TEXT("Data/MenuArt/Front/icon_coin_stack")); UTexture2D* C1 = ZCoinIcon();
+					const FVector2D Ct = TL + FVector2D(125.f, H * 0.34f);
+					if (i == 0) { ZTexFit(Out, G, L + 5, Cs, Ct - FVector2D(85.f, 85.f), FVector2D(170.f, 170.f)); }
+					else if (i == 1) { ZTexFit(Out, G, L + 5, Cs, Ct - FVector2D(120.f, 70.f), FVector2D(160.f, 160.f)); ZTexFit(Out, G, L + 6, Cs, Ct - FVector2D(40.f, 110.f), FVector2D(160.f, 160.f)); ZTexFit(Out, G, L + 7, C1, Ct + FVector2D(10.f, 10.f), FVector2D(90.f, 90.f)); }
+					else { for (int32 c = 0; c < 3; ++c) ZTexFit(Out, G, L + 5 + c, Cs, Ct + FVector2D(-120.f + c * 60.f, -60.f - (c == 1 ? 60.f : 0.f)), FVector2D(150.f, 150.f)); ZTexFit(Out, G, L + 8, C1, Ct + FVector2D(-110.f, 40.f), FVector2D(80.f, 80.f)); ZTexFit(Out, G, L + 8, C1, Ct + FVector2D(30.f, 50.f), FVector2D(80.f, 80.f)); }
+				}
 				ZTextC(Out, G, L + 6, ZNumS(Gp[i].Gold), Font(0, 44.f), TL + FVector2D(125.f, H * 0.62f), Paper);
 				ZTextC(Out, G, L + 6, FString(Gp[i].Name).ToUpper().Replace(TEXT("GOLD"), TEXT("COINS")), ZFitFont(FString(Gp[i].Name).ToUpper().Replace(TEXT("GOLD"), TEXT("COINS")), 0, 26.f, 230.f), TL + FVector2D(125.f, H * 0.62f + 50.f), Ink);
 				X += 280.f;
@@ -3151,17 +4484,42 @@ public:
 		if (bPhone) return; // b172g: no side-scrolling tab bar on the phone - BACK returns to the category menu
 		// bottom tab bar
 		ZRect(Out, G, L + 20, FVector2D(0.f, DH - 76.f), FVector2D(DW, 76.f), Paper);
-		static const TCHAR* Names[] = { TEXT("SPECIAL OFFERS"), TEXT("SKINS"), TEXT("CHESTS"), TEXT("EQUIPMENT"), TEXT("GEMS"), TEXT("COINS") };
+		// b413 (Evan: "show each category for sale on the bottom. And a better avi for each"): all 7 sections in shop order
+		// (WOLF PACKS was missing), each with its picture; the tab of the section on screen is inked
+		struct FTab { int32 Id; const TCHAR* Name; };
+		static const FTab Tabs[] = { { 0, TEXT("SPECIAL OFFERS") }, { 1, TEXT("SKINS") }, { 7, TEXT("WOLF PACKS") }, { 2, TEXT("CHESTS") }, { 3, TEXT("EQUIPMENT") }, { 4, TEXT("GEMS") }, { 5, TEXT("COINS") } };
+		const int32 NT = UE_ARRAY_COUNT(Tabs);
 		int32 Cur = 0;
-		for (int32 k = 0; k < 6; ++k) if (ShopX + 60.f >= SectionX.FindRef(k)) Cur = k;
-		float Tw = 0.f; for (const TCHAR* N : Names) Tw += ZMeasure(N, Font(0, 30.f)).X + 60.f;
-		float Tx = DW * 0.5f - Tw * 0.5f;
-		for (int32 k = 0; k < 6; ++k)
+		for (int32 k = 0; k < NT; ++k) if (ShopX + 60.f >= SectionX.FindRef(Tabs[k].Id)) Cur = k;
+		if (ShopMax > 0.f && ShopX >= ShopMax - 2.f) Cur = NT - 1; // scrolled to the end: the last section is the one on screen
+		const float Ic = 58.f;
+		float FontSz = 30.f, Tw = 0.f;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
 		{
-			const float W = ZMeasure(Names[k], Font(0, 30.f)).X + 60.f;
-			if (k == Cur) ZRect(Out, G, L + 21, FVector2D(Tx + 8.f, DH - 66.f), FVector2D(W - 16.f, 56.f), Ink);
-			ZTextC(Out, G, L + 22, Names[k], Font(0, 30.f), FVector2D(Tx + W * 0.5f, DH - 38.f), k == Cur ? Paper : Ink);
-			AddHit(FVector2D(Tx, DH - 76.f), FVector2D(W, 76.f), [Self, k]() { Self->ShopX = FMath::Min(Self->ShopMax, Self->SectionX.FindRef(k)); Self->ShopXVel = 0.f; Self->Sfx(TEXT("UiClick"), 0.6f, 1.1f); });
+			Tw = 0.f; for (const FTab& Tb : Tabs) Tw += ZMeasure(Tb.Name, Font(0, FontSz)).X + Ic + 44.f;
+			if (Tw <= DW - 40.f) break;
+			FontSz *= (DW - 40.f - NT * (Ic + 44.f)) / FMath::Max(1.f, Tw - NT * (Ic + 44.f));
+		}
+		float Tx = DW * 0.5f - Tw * 0.5f;
+		for (int32 k = 0; k < NT; ++k)
+		{
+			const float W = ZMeasure(Tabs[k].Name, Font(0, FontSz)).X + Ic + 44.f;
+			const bool bOn = k == Cur;
+			if (bOn) ZRect(Out, G, L + 21, FVector2D(Tx + 6.f, DH - 70.f), FVector2D(W - 12.f, 64.f), Ink);
+			const FVector2D IcTL(Tx + 14.f, DH - 38.f - Ic * 0.5f);
+			switch (Tabs[k].Id)
+			{
+			case 0: ZTexFit(Out, G, L + 22, ZBallIcon(TEXT("Hotstreak")), IcTL, FVector2D(Ic, Ic)); break;
+			case 1: ZTexFit(Out, G, L + 22, ZBallIcon(TEXT("Blue")), IcTL, FVector2D(Ic, Ic)); break;
+			case 7: ZTexFit(Out, G, L + 22, ZPackArt(NAME_None), IcTL, FVector2D(Ic, Ic)); break;
+			case 2: ZChest(Out, G, L + 22, FName(TEXT("epic")), IcTL + FVector2D(Ic, Ic) * 0.5f, Ic * 0.8f); break;
+			case 3: ZSkillArt(Out, G, L + 22, TEXT("bolt_balls"), IcTL + FVector2D(-4.f, 8.f), FVector2D(Ic + 8.f, Ic - 16.f), FLinearColor::White); break;
+			case 4: ZTexFit(Out, G, L + 22, ZGemIcon(), IcTL, FVector2D(Ic, Ic)); break;
+			default: ZTexFit(Out, G, L + 22, ZCoinIcon(), IcTL, FVector2D(Ic, Ic)); break;
+			}
+			ZTextAt(Out, G, L + 24, Tabs[k].Name, Font(0, FontSz), FVector2D(Tx + Ic + 26.f, DH - 38.f - ZMeasure(Tabs[k].Name, Font(0, FontSz)).Y * 0.5f), bOn ? Paper : Ink);
+			const int32 Id = Tabs[k].Id;
+			AddHit(FVector2D(Tx, DH - 76.f), FVector2D(W, 76.f), [Self, Id]() { Self->ShopX = FMath::Min(Self->ShopMax, Self->SectionX.FindRef(Id)); Self->ShopXVel = 0.f; Self->Sfx(TEXT("UiClick"), 0.6f, 1.1f); });
 			Tx += W;
 		}
 	}
@@ -3206,6 +4564,8 @@ AZoogiFrontStage::AZoogiFrontStage()
 		C->SetCastShadow(false);
 		C->SetHiddenInGame(true);
 	}
+	Backdrop = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Backdrop"));
+	Backdrop->SetupAttachment(RootComponent); Backdrop->SetCollisionEnabled(ECollisionEnabled::NoCollision); Backdrop->SetCastShadow(false); Backdrop->SetHiddenInGame(true);
 	Model = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Model"));
 	Model->SetupAttachment(RootComponent); Model->SetCollisionEnabled(ECollisionEnabled::NoCollision); Model->SetCastShadow(false); Model->SetHiddenInGame(true);
 	Key = CreateDefaultSubobject<UPointLightComponent>(TEXT("Key"));
@@ -3227,6 +4587,14 @@ AZoogiFrontStage* AZoogiFrontStage::Ensure(UWorld* World)
 	S->Idle = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Mecha_Aurex/Anims/Animations/Idle/M_Neutral_Stand_Idle_Loop.M_Neutral_Stand_Idle_Loop"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	for (const TCHAR* C : { TEXT("/Game/Mecha_Aurex/Anims/Actions/GEN_cheer.GEN_cheer"), TEXT("/Game/Mecha_Aurex/Anims/Rifle/R_MF_Emote_FingerGuns.R_MF_Emote_FingerGuns"), TEXT("/Game/Mecha_Aurex/Anims/Actions/GEN_cast_a_spell.GEN_cast_a_spell") })
 		if (UAnimSequence* A = LoadObject<UAnimSequence>(nullptr, C, nullptr, LOAD_NoWarn | LOAD_Quiet)) S->Cheers.Add(A);
+	{	// b348: the HOME backdrop plane (unlit texture)
+		S->Backdrop->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Plane")));
+		UMaterialInterface* Pm = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Env/Cosmic/M_CosmicPlanet.M_CosmicPlanet"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UTexture2D* Bt = nullptr; { const FString Pth = FPaths::ProjectContentDir() / TEXT("Data/MenuArt/Front/home_bg.png"); if (FPaths::FileExists(Pth)) Bt = FImageUtils::ImportFileAsTexture2D(Pth); }
+		if (Pm && Bt) { S->BackdropMID = UMaterialInstanceDynamic::Create(Pm, S); S->BackdropMID->SetTextureParameterValue(TEXT("Tex"), Bt); S->BackdropMID->SetScalarParameterValue(TEXT("Bright"), 1.f); S->Backdrop->SetMaterial(0, S->BackdropMID); }
+		else S->Backdrop->SetMaterial(0, ZoogiUtil::FxMID(S, FLinearColor(0.84f, 0.09f, 0.42f), 1.f));
+		UE_LOG(LogZoogi, Log, TEXT("FRONT home backdrop: material %s, texture %s"), Pm ? TEXT("ok") : TEXT("MISSING"), Bt ? TEXT("ok") : TEXT("MISSING"));
+	}
 	UStaticMesh* Cyl = ZoogiUtil::BasicShape(TEXT("Cylinder"));
 	S->Disc->SetStaticMesh(Cyl); S->DiscRim->SetStaticMesh(Cyl); S->DiscRim2->SetStaticMesh(Cyl);
 	S->Disc->SetMaterial(0, ZoogiUtil::SurfaceMID(S, FLinearColor(0.01f, 0.01f, 0.012f), 0.4f));
@@ -3377,6 +4745,23 @@ void AZoogiFrontStage::Tick(float Dt)
 	if (V.Hero != HeroShown) ApplyHero(V.Hero);
 	const bool bShow = V.bRobot && Mesh->GetSkeletalMeshAsset();
 	Mesh->SetHiddenInGame(!bShow || bStaticModel);
+	{	// b348: HOME = the P5 backdrop fills the view behind the Baller (follows the camera)
+		static const bool bNewBg = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNewHomeBg")); // b350 (Evan: "revert home screen"): the B347/B348 backdrop is off again; -ZoogiNewHomeBg = on
+		const bool bBd = bNewBg && V.Screen == 0 && Cam;
+		Backdrop->SetHiddenInGame(!bBd);
+		if (bBd)
+		{
+			const FTransform CT = Cam->GetActorTransform();
+			const float Dist = 1500.f, TanH = FMath::Tan(FMath::DegreesToRadians(Cam->GetCameraComponent()->FieldOfView * 0.5f)); // just behind the Baller, in front of the arena
+			FVector2D VP(16.f, 9.f); if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(VP);
+			const float Wv = 2.f * Dist * TanH * 1.15f, Hv = FMath::Max(Wv * VP.Y / FMath::Max(1.f, VP.X), Wv * 9.f / 16.f) * 1.15f;
+			const float Wf = FMath::Max(Wv, Hv * 16.f / 9.f), Hf = Wf * 9.f / 16.f; // keep the art's 16:9
+			const FVector Fwd = CT.GetRotation().GetForwardVector(), Up = CT.GetRotation().GetUpVector(), Rt = CT.GetRotation().GetRightVector();
+			Backdrop->SetWorldLocation(CT.GetLocation() + Fwd * Dist);
+			Backdrop->SetWorldRotation(FRotationMatrix::MakeFromXZ(Rt, -Fwd).Rotator()); // the plane's +Z faces the camera, +X runs to the right
+			Backdrop->SetWorldScale3D(FVector(Wf / 100.f, Hf / 100.f, 1.f));
+		}
+	}
 	if (Model) Model->SetHiddenInGame(!bShow || !bStaticModel);
 	for (UStaticMeshComponent* C : { Disc.Get(), DiscRim.Get(), DiscRim2.Get() }) C->SetHiddenInGame(!bShow);
 	if (!bShow) return;

@@ -78,6 +78,18 @@ bool UZoogiAnnouncerSubsystem::Say(const FString& Line, int32 Priority, float Co
 	return PlayNow(Line, Priority, Cooldown);
 }
 
+bool UZoogiAnnouncerSubsystem::Coach(const FString& Line, float Cooldown, bool bForce)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (!bForce && Now < CoachQuietUntil) { UE_LOG(LogZoogi, Log, TEXT("VO coach %s held back (coach line %.1f s ago)"), *Line, 8.0 - (CoachQuietUntil - Now)); return false; }
+	FZoogiVoLineSet* S = Lines(Line);
+	const FString Use = (S && S->Variants.Num()) ? Line : FString(TEXT("Coach_Miss"));
+	if (bForce) if (FZoogiVoLineSet* U = Lines(Use)) U->ReadyAt = 0.0;
+	const bool bOk = PlayNow(Use, ZoogiVO::PPlay + 1, Cooldown); // b185's mute (bDisabled) is for the old match lines only
+	if (bOk) CoachQuietUntil = Now + 8.0;
+	return bOk;
+}
+
 bool UZoogiAnnouncerSubsystem::PlayNow(const FString& Line, int32 Priority, float Cooldown, bool bRetry)
 {
 	FZoogiVoLineSet* S = Lines(Line);

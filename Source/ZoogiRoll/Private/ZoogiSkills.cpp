@@ -1,4 +1,9 @@
 #include "ZoogiSkills.h"
+#include "ZoogiRedirect.h" // b379
+#include "CableComponent.h" // b368 TETHER band
+#include "ZoogiPillar.h" // b369 light pillar on cast
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ZoogiArtifactComponent.h" // b322 SHOCKED
 #include "ZoogiVoyager.h" // b233
 #include "Misc/App.h"
 #include "ZoogiEarthEvents.h"
@@ -15,10 +20,13 @@
 #include "ZoogiMusicSubsystem.h"
 #include "ZoogiScreenFx.h"
 #include "Containers/Ticker.h"
+#include "ZoogiFeel.h" // b381 meteor shakes
+#include "Engine/StaticMeshActor.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
+#include "ZoogiScreenSmash.h"
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
 #include "ZoogiBall.h"
@@ -27,9 +35,12 @@
 #include "ZoogiTypes.h"
 #include "ZoogiFX.h"
 #include "ZoogiFabFX.h"
+#include "ZoogiCrackFX.h" // b338
 #include "ZoogiIceBarrier.h"
 #include "ZoogiCPUSmart.h"
 #include "ZoogiGrenadeItem.h"
+#include "ZoogiDrill.h" // b385
+#include "ZoogiMapCritters.h" // b390
 #include "ZoogiItems.h"
 #include "ZoogiCards.h"
 #include "ZoogiCardSubsystem.h"
@@ -56,6 +67,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
+#include "Components/InstancedStaticMeshComponent.h" // b380 hex shield
 #include "CanvasItem.h"
 #include "ImageUtils.h"
 #include "Misc/Paths.h"
@@ -96,24 +108,29 @@ namespace ZoogiSkills
 		struct FDef { const TCHAR* Id; EAim Aim; float R; int32 Count; const TCHAR* Hint; };
 		const FDef Defs[] = {
 			{ TEXT("meteor_rain"), EAim::Area, 430.f, 1, TEXT("DRAG THE CIRCLE INSIDE YOUR RANGE") },
-			{ TEXT("fire_meteors"), EAim::Area, 230.f, 1, TEXT("DRAG THE CIRCLE INSIDE YOUR RANGE") },
+			{ TEXT("fire_meteors"), EAim::Spots, 0.f, 5, TEXT("TAP UP TO 5 SPOTS - THE METEORS HIT THERE") }, // b381 (Evan): pick up to 5 targets like the boss
 			{ TEXT("ice_wall"), EAim::Line, 0.f, 1, TEXT("SWIPE WHERE THE WALL RISES") },
 			{ TEXT("water_cannon"), EAim::Tap, 0.f, 1, TEXT("TAP A RIVAL OR AN ORB") },
+			{ TEXT("static_shock"), EAim::Self, 0.f, 1, TEXT("") }, // b322; b392 (Evan): three lightning bolts like Bolt Balls - everything they hit is SHOCKED
+			{ TEXT("rune_seal"), EAim::Tap, 0.f, 1, TEXT("TAP A RIVAL - SEAL ITS SKILLS AND REACTION") }, // b322
 			{ TEXT("magic_rays"), EAim::MultiTap, 0.f, 3, TEXT("TAP UP TO 3 TARGETS") },
 			{ TEXT("sword_slash"), EAim::Self, 380.f, 1, TEXT("") },
 			// b272 (review "New skills")
 			{ TEXT("grapple_hook"), EAim::Tap, 0.f, 1, TEXT("TAP A RIVAL OR AN ORB - YOU ARE YANKED TO IT") },
 			{ TEXT("edge_save"), EAim::Self, 0.f, 1, TEXT("") },
+			{ TEXT("recovery_roll"), EAim::Spots, 0.f, 1, TEXT("TAP THE SAFE SPOT - YOUR ROLL BRAKES THERE") }, // b308
+			{ TEXT("orb_relay"), EAim::Tap, 0.f, 1, TEXT("TAP AN ORB - IT FLIES STRAIGHT AWAY FROM YOU") }, // b308
 			{ TEXT("bounce_pad"), EAim::Spots, 0.f, 1, TEXT("TAP WHERE THE BOUNCE PAD GOES") },
 			{ TEXT("ricochet"), EAim::Self, 0.f, 1, TEXT("") },
 			{ TEXT("decoy"), EAim::Self, 0.f, 1, TEXT("") },
-			{ TEXT("tether"), EAim::MultiTap, 0.f, 2, TEXT("TAP TWO RIVALS TO CHAIN TOGETHER") },
+			{ TEXT("tether"), EAim::MultiTap, 0.f, 2, TEXT("TAP TWO RIVALS - THEN LAUNCH AWAY: THE BAND STRETCHES AND SLINGSHOTS THEM") }, // b368 (Evan): a rubber band
 			{ TEXT("tide_shift"), EAim::Area, 300.f, 1, TEXT("DRAG THE CIRCLE - THE ARENA TILTS THAT WAY") },
 			{ TEXT("hex"), EAim::Tap, 0.f, 1, TEXT("TAP THE RIVAL TO HEX") },
 			{ TEXT("star_magnet"), EAim::Self, 0.f, 1, TEXT("") },
 			{ TEXT("energy_shockwave"), EAim::Area, 450.f, 1, TEXT("DRAG THE PULSE WHERE THE ORBS GATHER") }, // b271 (review: too strong for 1 SP) was 600
 			{ TEXT("energy_buff"), EAim::Self, 0.f, 1, TEXT("") },
 			{ TEXT("wood_shield"), EAim::Self, 0.f, 1, TEXT("") },
+			{ TEXT("hex_shield"), EAim::Self, 0.f, 1, TEXT("") }, // b380 (Evan): the anime's GUARD - a dome of glowing hexagons
 			{ TEXT("apple_bombs"), EAim::Spots, 0.f, 3, TEXT("TAP 3 SPOTS FOR THE APPLE MINES") },
 			{ TEXT("golden_apple"), EAim::Tap, 0.f, 1, TEXT("TAP AN ORB OR A WOOD SHIELD") }, // b188: an ITEM now (Evan), breaks wood shields
 			// b66 (Evan): "wolf pack is a skill and can only be activated as such" + Bolt Balls (the old electric effect)
@@ -208,6 +225,7 @@ namespace ZoogiSkills
 			bool bCpu = false; double CpuFireAt = 0.0;
 			bool bGrenade = false; // b130: the PRISM GRENADE throw pick (no card, no SP)
 			bool bWeapon = false; FName WeaponId; // b137: a weapon from the item collection (no card, no SP)
+			bool bFreeCast = false; int32 FreeCost = 0; bool bAwakenPick = false; bool bPowerPick = false; bool bRollGuard = false; /* b366 */ /* b337 */ // b334; b336: an Awaken's own target pick: GUARD's ICE WALL (no card, SP on FIRE)
 			bool bComboCast = false; // b122c: a COMBO cast's pick - FIRE casts it (already paid), CANCEL puts it back
 			FVector CpuCtr = FVector::ZeroVector, CpuA = FVector::ZeroVector, CpuB = FVector::ZeroVector;
 			TArray<TWeakObjectPtr<AActor>> CpuTargets; TArray<FVector> CpuSpots;
@@ -220,8 +238,8 @@ namespace ZoogiSkills
 		TArray<FWall> Walls;
 		struct FMine { FVector P; int32 Owner = -1; TWeakObjectPtr<AZoogiFabFX> Fx; float Pow = 1.f; }; // b136: Pow = the cast's strength
 		// b139a: the Volcano's meteor strikes (warning circle -> meteors)
-		struct FVolcWarn { FVector P = FVector::ZeroVector; float R = 260.f; double T0 = 0.0, FireAt = 0.0; bool bFired = false; };
-		TArray<FVolcWarn> VolcWarns; int32 VolcTurn = -1;
+		struct FVolcWarn { FVector P = FVector::ZeroVector; float R = 260.f; double T0 = 0.0, FireAt = 0.0; bool bFired = false; bool bIce = false; /* b338 glacier lance */ };
+		TArray<FVolcWarn> VolcWarns; int32 VolcTurn = -1, GlacTurn = -1;
 		struct FGoldApple { TWeakObjectPtr<AActor> A; FVector P = FVector::ZeroVector; int32 Owner = -1; double ArmAt = 0.0; float Spin = 0.f; }; // b138c: the apple left on the court
 		TArray<FGoldApple> GoldApples;
 		void DropGoldApples() { for (FGoldApple& Ga : GoldApples) if (AActor* A = Ga.A.Get()) A->Destroy(); GoldApples.Reset(); }
@@ -240,8 +258,8 @@ namespace ZoogiSkills
 		TMap<TWeakObjectPtr<AZoogiBall>, FVector> PlusPrevVel;
 		TMap<TWeakObjectPtr<AZoogiBall>, double> PlusWallCool;
 		// b272 new skills
-		struct FNewFx { int32 Kind = 0; TWeakObjectPtr<AZoogiBall> B, B2; FVector P = FVector::ZeroVector, Dir = FVector::ZeroVector, PrevV = FVector::ZeroVector; int32 Owner = -1, Until = 0; double NextFx = 0.0; float Sp1 = 0.f, Sp2 = 0.f; bool bArmed = false; };
-		enum { NK_EdgeSave = 1, NK_Pad, NK_Rico, NK_Decoy, NK_Tether, NK_Tide, NK_Hex, NK_Magnet, NK_Fault }; // b273 NK_Fault
+		struct FNewFx { TWeakObjectPtr<UCableComponent> Cab[2]; /* b368 */ int32 Kind = 0; TWeakObjectPtr<AZoogiBall> B, B2; FVector P = FVector::ZeroVector, Dir = FVector::ZeroVector, PrevV = FVector::ZeroVector; int32 Owner = -1, Until = 0; double NextFx = 0.0; float Sp1 = 0.f, Sp2 = 0.f; bool bArmed = false; };
+		enum { NK_EdgeSave = 1, NK_Pad, NK_Rico, NK_Decoy, NK_Tether, NK_Tide, NK_Hex, NK_Magnet, NK_Fault, NK_Recover }; // b273 NK_Fault, b308 NK_Recover
 		TArray<FNewFx> NewFx;
 		TMap<TWeakObjectPtr<AActor>, double> PadCool;
 		// b271 (review): ELEMENT BONUS - two skills of one element in your deck: Fire +10% skill knockback, Frost: orbs you hit slide further,
@@ -252,12 +270,59 @@ namespace ZoogiSkills
 		TArray<FCrater> Craters;
 		struct FBuff { TWeakObjectPtr<AZoogiBall> B; float SavedMass = 0.f; int32 Turn = -1; bool bVelPending = false; };
 		TArray<FBuff> Buffs;
-		struct FShield { TWeakObjectPtr<AZoogiBall> B; float SavedMass = 0.f; bool bHeavy = false; float HitAt = -1.f; int32 Turn = -1; float NextFx = 0.f; TWeakObjectPtr<AZoogiFabFX> Fx; double CastAt = 0.0; bool bFrozen = false; bool bLocked = false; FVector Anchor = FVector::ZeroVector; };
+		struct FShield { TWeakObjectPtr<AZoogiBall> B; float SavedMass = 0.f; bool bHeavy = false; float HitAt = -1.f; int32 Turn = -1; float NextFx = 0.f; TWeakObjectPtr<AZoogiFabFX> Fx; double CastAt = 0.0; bool bFrozen = false; bool bLocked = false; FVector Anchor = FVector::ZeroVector; TWeakObjectPtr<AActor> Hex; };
 		static void DropShieldFx(FShield& Sh)
 		{
 			if (AZoogiFabFX* F = Sh.Fx.Get()) F->Destroy(); Sh.Fx.Reset();
+			if (AActor* Hx = Sh.Hex.Get()) Hx->Destroy(); Sh.Hex.Reset(); // b380
 			if (Sh.bLocked) if (AZoogiBall* B = Sh.B.Get()) if (B->Sphere) { B->Sphere->SetSimulatePhysics(true); B->Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector); } // b177k: free again
 			Sh.bLocked = false;
+		}
+		// b380 (Evan: "Guard in the anime is a hex shield - build a hex shield for free"): a dome of glowing hexagon outlines + a faint
+		// energy skin, built from basic shapes at runtime (one instanced mesh for every edge - cheap on phones)
+		static AActor* SpawnHexDome(UWorld* W, AZoogiBall* Caster)
+		{
+			if (!W || !Caster) return nullptr;
+			const float R = ZoogiConst::ZoogiRadius * 2.1f;
+			const FVector C = Caster->BallLocation() - FVector(0, 0, ZoogiConst::ZoogiRadius * 0.55f);
+			FActorSpawnParameters Sp; Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AActor* A = W->SpawnActor<AActor>(AActor::StaticClass(), FTransform(C), Sp);
+			if (!A) return nullptr;
+			USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root")); A->SetRootComponent(Root); Root->RegisterComponent(); Root->SetWorldLocation(C);
+			const FLinearColor Cy(0.35f, 0.85f, 1.f);
+			UInstancedStaticMeshComponent* Ed = NewObject<UInstancedStaticMeshComponent>(A, TEXT("HexEdges"));
+			Ed->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Cube"))); Ed->SetMaterial(0, ZoogiUtil::FxMID(A, Cy, 9.f));
+			Ed->SetCollisionEnabled(ECollisionEnabled::NoCollision); Ed->SetCastShadow(false);
+			Ed->SetupAttachment(Root); Ed->RegisterComponent();
+			// hexagon centres: a Fibonacci spiral over the dome (down to a little below the middle)
+			const int32 N = 46; const float Gold = PI * (3.f - FMath::Sqrt(5.f));
+			const float Hr = R * 0.30f; // hexagon "radius"
+			int32 Made = 0;
+			for (int32 i = 0; i < N * 2 && Made < N; ++i)
+			{
+				const float Zc = 1.f - (i + 0.5f) / (float)N; // 1 .. -1 over 2N
+				if (Zc < -0.25f) break;
+				const float Rr = FMath::Sqrt(FMath::Max(0.f, 1.f - Zc * Zc)), Th = Gold * i;
+				const FVector Nn(FMath::Cos(Th) * Rr, FMath::Sin(Th) * Rr, Zc);
+				FVector U = FVector::CrossProduct(Nn, FVector::UpVector); if (U.SizeSquared() < 1e-3f) U = FVector(1, 0, 0); U.Normalize();
+				const FVector V = FVector::CrossProduct(Nn, U).GetSafeNormal();
+				const FVector Pc = Nn * R;
+				for (int32 k = 0; k < 6; ++k)
+				{
+					const float A0 = PI / 3.f * k, A1 = PI / 3.f * (k + 1);
+					const FVector P0 = Pc + (U * FMath::Cos(A0) + V * FMath::Sin(A0)) * Hr, P1 = Pc + (U * FMath::Cos(A1) + V * FMath::Sin(A1)) * Hr;
+					const FVector Dd = P1 - P0; const float L = Dd.Size();
+					const FRotator Rot = FRotationMatrix::MakeFromXZ(Dd / L, Nn).Rotator();
+					Ed->AddInstance(FTransform(Rot, (P0 + P1) * 0.5f, FVector(L / 100.f, 0.035f, 0.035f)));
+				}
+				++Made;
+			}
+			UStaticMeshComponent* Skin = NewObject<UStaticMeshComponent>(A, TEXT("HexSkin"));
+			Skin->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Sphere"))); Skin->SetMaterial(0, ZoogiUtil::FxMID(A, Cy * 0.5f, 0.35f));
+			Skin->SetCollisionEnabled(ECollisionEnabled::NoCollision); Skin->SetCastShadow(false);
+			Skin->SetupAttachment(Root); Skin->RegisterComponent(); Skin->SetRelativeScale3D(FVector(R * 2.f / 100.f * 0.985f));
+			UE_LOG(LogZoogi, Log, TEXT("SKILL hex shield: %d hexagons (%d edges)"), Made, Ed->GetInstanceCount());
+			return A;
 		}
 		static bool WoodLock() { static const bool b = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiWoodShieldHeavy")); return b; } // b177k: -ZoogiWoodShieldHeavy = the old x6 mass
 		bool WoodStays() { static const bool b = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldWoodShield")); return b; }
@@ -429,8 +494,9 @@ namespace ZoogiSkills
 		{
 			const AZoogiBall* Cb = S.Caster.Get();
 			const bool bOrbsOnly = S.Id == FName(TEXT("golden_apple"));
+			const bool bRivalsOnly = S.Id == FName(TEXT("static_shock")) || S.Id == FName(TEXT("rune_seal")); // b324: these only work on a rival
 			for (AZoogiBall* B : G->Balls) if (B && B != Cb && !B->bOut && (!bOrbsOnly || HasShield(B)) && FVector::Dist2D(B->BallLocation(), S.Origin) <= S.Range) Out.Add(B); // b188: the apple can target a wood shield
-			for (AZoogiOrb* O : G->Orbs) if (O && !O->bOut && !(bOrbsOnly && O->bStar) && FVector::Dist2D(O->OrbLocation(), S.Origin) <= S.Range) Out.Add(O);
+			if (!bRivalsOnly) for (AZoogiOrb* O : G->Orbs) if (O && !O->bOut && !(bOrbsOnly && O->bStar) && FVector::Dist2D(O->OrbLocation(), S.Origin) <= S.Range) Out.Add(O);
 		}
 		FVector ActorPos(AActor* A)
 		{
@@ -459,13 +525,28 @@ namespace ZoogiSkills
 		static const TSet<FName> Ev = { FName(TEXT("boulder_block")), FName(TEXT("sandstone_spire")), FName(TEXT("stone_barricade")), FName(TEXT("desert_rubble")), FName(TEXT("jade_boulder")), FName(TEXT("rock_burst")), FName(TEXT("boulder_fountain")), FName(TEXT("slab_row")), FName(TEXT("jade_wall")), FName(TEXT("snowcap_pillar")), FName(TEXT("granite_block")), FName(TEXT("moss_tower")), FName(TEXT("frostrock_grove")), FName(TEXT("obsidian_spike")), FName(TEXT("obsidian_wall")), FName(TEXT("obsidian_cluster")), FName(TEXT("obsidian_burst")), FName(TEXT("sapphire_pillar")), FName(TEXT("sapphire_burst")), FName(TEXT("sapphire_block")), FName(TEXT("gold_rush")), FName(TEXT("gold_nugget")), FName(TEXT("gold_wall")), FName(TEXT("rune_pillar")), FName(TEXT("rune_wall")), FName(TEXT("rune_monolith")), FName(TEXT("stone_teeth")), FName(TEXT("toppled_columns")), FName(TEXT("landslide")), FName(TEXT("starburst_spikes")), FName(TEXT("rock_geyser")), FName(TEXT("crater_ring")), FName(TEXT("gold_column")), FName(TEXT("jade_columns")), FName(TEXT("sandstone_ruins")), FName(TEXT("obsidian_star")), FName(TEXT("earth_flash")), FName(TEXT("rubble_storm")), FName(TEXT("stone_cage")), FName(TEXT("shatter_star")), FName(TEXT("slab_slam")), FName(TEXT("rift_crack")), FName(TEXT("boulder_pile")) };
 		return Ev.Contains(Id) || Id == FName(TEXT("ground_slash")); // b179: Ground Slash belongs to the Volcano Golem now
 	}
-	TArray<FName> AllSkillIds() { TArray<FName> Out; for (const FDef& D : Defs) if (FCString::Strcmp(D.Id, TEXT("skill_lab")) != 0 && FCString::Strcmp(D.Id, TEXT("halo_disc")) != 0 && FCString::Strcmp(D.Id, TEXT("long_rampart")) != 0 && FCString::Strcmp(D.Id, TEXT("magic_rays")) != 0 /* b266 */ && FCString::Strcmp(D.Id, TEXT("fire_meteors")) != 0 && FCString::Strcmp(D.Id, TEXT("golden_apple")) != 0 && FCString::Strcmp(D.Id, TEXT("gattling_turret")) != 0 && FCString::Strcmp(D.Id, TEXT("stone_pillar")) != 0 && FCString::Strcmp(D.Id, TEXT("earthquake")) != 0 && FCString::Strcmp(D.Id, TEXT("rock_rampart")) != 0 && !IsEventOnlyEarth(FName(D.Id))) Out.Add(FName(D.Id)); return Out; } // b203: turret = item; 3 earth skills removed // b179: + the event-only Earthbender effects stay out // b139a: fire_meteors is a Volcano event now
+	bool Retired(FName Id) { static const TCHAR* R[] = { TEXT("sword_slash"), TEXT("fire_meteors"), TEXT("frost_spikes"), TEXT("glacier_lance"), TEXT("ice_shards"), TEXT("crescent_slash"), TEXT("cross_slash"), TEXT("sapphire_wall"), TEXT("pillar_field"), TEXT("fault_line"), TEXT("orb_relay"), TEXT("gattling_beat"), TEXT("bounce_pad"), TEXT("ricochet"), TEXT("decoy"), TEXT("tether"), TEXT("tide_shift"), TEXT("hex"), TEXT("star_magnet"), TEXT("static_shock"), TEXT("rune_seal") }; for (const TCHAR* X : R) if (Id == FName(X)) return true; return false; }
+	TArray<FName> AllSkillIds() { TArray<FName> Out; for (const FDef& D : Defs) if (!Retired(FName(D.Id)) && FCString::Strcmp(D.Id, TEXT("skill_lab")) != 0 && FCString::Strcmp(D.Id, TEXT("halo_disc")) != 0 && FCString::Strcmp(D.Id, TEXT("long_rampart")) != 0 && FCString::Strcmp(D.Id, TEXT("magic_rays")) != 0 /* b266 */ && FCString::Strcmp(D.Id, TEXT("fire_meteors")) != 0 && FCString::Strcmp(D.Id, TEXT("golden_apple")) != 0 && FCString::Strcmp(D.Id, TEXT("gattling_turret")) != 0 && FCString::Strcmp(D.Id, TEXT("stone_pillar")) != 0 && FCString::Strcmp(D.Id, TEXT("earthquake")) != 0 && FCString::Strcmp(D.Id, TEXT("rock_rampart")) != 0 && !IsEventOnlyEarth(FName(D.Id))) Out.Add(FName(D.Id)); return Out; } // b203: turret = item; 3 earth skills removed // b179: + the event-only Earthbender effects stay out // b139a: fire_meteors is a Volcano event now
 	EAim AimOf(FName Id) { const FDef* D = Find(Id); return D ? D->Aim : EAim::Self; }
 	bool Picking() { return S.bOn && !S.bConfirmed; }
 	void Cancel(const TCHAR* Why)
 	{
 		if (S.bOn) UE_LOG(LogZoogi, Log, TEXT("SKILL pick %s cancelled (%s)"), *S.Id.ToString(), Why);
-		if (S.bOn && !S.bConfirmed && S.bComboCast) if (AZoogiBall* Cb = S.Caster.Get()) if (AZoogiGameMode* Gc = Cb->GetWorld()->GetAuthGameMode<AZoogiGameMode>()) ComboPutBack(Gc, Cb->PlayerIndex, S.Id); // b122c
+		if (S.bOn && !S.bConfirmed && S.bAwakenPick)
+		{	// b336: an Awaken is never wasted - cancel / time up = it lands on the nearest target
+			const FName Aid = S.Id; AZoogiBall* Ab = S.Caster.Get(); AZoogiGameMode* Ag = Ab ? Ab->GetWorld()->GetAuthGameMode<AZoogiGameMode>() : nullptr;
+			Reset();
+			if (Ag) { GAwakenNext = true; if (!AutoCast(Ag, Aid)) GAwakenNext = false; }
+			return;
+		}
+		if (S.bOn && !S.bConfirmed && S.bPowerPick)
+		{	// b337: a SUPERPOWER is already paid - cancel / time up = it lands on the best target
+			const FName Pid = S.Id; AZoogiBall* Pb = S.Caster.Get(); AZoogiGameMode* Pg = Pb ? Pb->GetWorld()->GetAuthGameMode<AZoogiGameMode>() : nullptr;
+			Reset();
+			if (Pg) SelfCast(Pg, Pid);
+			return;
+		}
+		if (S.bOn && !S.bConfirmed && S.bComboCast && !S.bFreeCast) if (AZoogiBall* Cb = S.Caster.Get()) if (AZoogiGameMode* Gc = Cb->GetWorld()->GetAuthGameMode<AZoogiGameMode>()) ComboPutBack(Gc, Cb->PlayerIndex, S.Id); // b122c
 		Reset();
 	}
 
@@ -517,8 +598,9 @@ namespace ZoogiSkills
 		if (bPress && S.FireBtn.bIsValid && S.FireBtn.IsInside(Ptr) && S.bComboCast)
 		{	// b122c: a COMBO cast - already paid when armed, cast it now and play resumes
 			if (!CanFire()) { ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); return; }
+			if (S.bFreeCast) if (AZoogiBall* Fb = S.Caster.Get()) { UZoogiCardSubsystem* Cs = UZoogiCardSubsystem::Get(G); if (Cs && G->CardsOn() && !Cs->SpendEnergy(Fb->PlayerIndex, S.FreeCost)) { ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); Cancel(TEXT("not enough SP")); return; } }
 			S.bConfirmed = true;
-			if (AZoogiBall* Cb = S.Caster.Get()) { UE_LOG(LogZoogi, Log, TEXT("COMBO cast %s fired from its pick"), *S.Id.ToString()); Execute(G, Cb, S.Id); }
+			if (AZoogiBall* Cb = S.Caster.Get()) { UE_LOG(LogZoogi, Log, TEXT("%s cast %s fired from its pick"), S.bFreeCast ? TEXT("GUARD") : TEXT("COMBO"), *S.Id.ToString()); Execute(G, Cb, S.Id); }
 			return;
 		}
 		if (bPress && S.FireBtn.bIsValid && S.FireBtn.IsInside(Ptr))
@@ -602,14 +684,41 @@ namespace ZoogiSkills
 				const float K = FMath::Clamp((float)((Nw - Wv.T0) / (Wv.FireAt - Wv.T0)), 0.f, 1.f);
 				const float Pulse = 0.6f + 0.4f * FMath::Abs(FMath::Sin((float)Nr * 14.f));
 				Ring(C, PC, Wv.P, Wv.R + 18.f, 16.f * Uw, FLinearColor(0.02f, 0.02f, 0.03f, 0.9f), 40, false);
-				Ring(C, PC, Wv.P, Wv.R, 9.f * Uw, FLinearColor(1.f, 0.12f, 0.08f, Pulse), 40, false);
-				Ring(C, PC, Wv.P, Wv.R * (1.f - K) + 20.f, 6.f * Uw, FLinearColor(1.f, 0.85f, 0.2f, 0.95f), 32, true);
+				Ring(C, PC, Wv.P, Wv.R, 9.f * Uw, Wv.bIce ? FLinearColor(0.3f, 0.85f, 1.f, Pulse) : FLinearColor(1.f, 0.12f, 0.08f, Pulse), 40, false);
+				Ring(C, PC, Wv.P, Wv.R * (1.f - K) + 20.f, 6.f * Uw, Wv.bIce ? FLinearColor(0.9f, 0.98f, 1.f, 0.95f) : FLinearColor(1.f, 0.85f, 0.2f, 0.95f), 32, true);
 				FVector2D Sp;
 				if (PC->ProjectWorldLocationToScreen(Wv.P + FVector(0.f, 0.f, 40.f), Sp, true))
 				{
-					ZoogiFunCanvasText(C, TEXT("!"), Sp.X, Sp.Y - 30.f * Uw, 64.f * Uw, FLinearColor(1.f, 0.15f, 0.1f), 1, 0);
-					ZoogiFunCanvasText(C, TEXT("METEOR!"), Sp.X, Sp.Y + 26.f * Uw, 26.f * Uw, FLinearColor::White, 1, 0);
+					ZoogiFunCanvasText(C, TEXT("!"), Sp.X, Sp.Y - 30.f * Uw, 64.f * Uw, Wv.bIce ? FLinearColor(0.3f, 0.85f, 1.f) : FLinearColor(1.f, 0.15f, 0.1f), 1, 0);
+					ZoogiFunCanvasText(C, Wv.bIce ? TEXT("GLACIER!") : TEXT("METEOR!"), Sp.X, Sp.Y + 26.f * Uw, 26.f * Uw, FLinearColor::White, 1, 0);
 				}
+			}
+		}
+		if (G && C && PC)
+		{	// b338 (Evan: "the icon floating above it"): Ricochet / Star Magnet / Rune Seal pickups
+			TArray<TPair<FVector, int32>> Pk; ZoogiGrenade::Pickups(Pk);
+			static UTexture2D* PIcon[4] = { nullptr, nullptr, nullptr, nullptr }; static bool bPTried = false;
+			if (Pk.Num() && !bPTried)
+			{
+				bPTried = true;
+				const TCHAR* Nm[4] = { TEXT(""), TEXT("ricochet"), TEXT("star_magnet"), TEXT("rune_wall") };
+				for (int32 k = 1; k < 4; ++k) { const FString Pth = FPaths::ProjectContentDir() / TEXT("Data/CardArt/Icons") / (FString(Nm[k]) + TEXT(".png")); if (FPaths::FileExists(Pth)) PIcon[k] = FImageUtils::ImportFileAsTexture2D(Pth); if (PIcon[k]) PIcon[k]->AddToRoot(); }
+			}
+			const float Ua = FMath::Min(C->ClipX, C->ClipY) / 1080.f; const float Tn = (float)FPlatformTime::Seconds();
+			for (const TPair<FVector, int32>& Pp : Pk)
+			{
+				const int32 K = FMath::Clamp(Pp.Value, 1, 3);
+				const FLinearColor Kc = K == 1 ? FLinearColor(0.55f, 0.32f, 0.12f) : K == 2 ? FLinearColor(1.f, 0.8f, 0.2f) : FLinearColor(0.65f, 0.35f, 1.f);
+				FVector2D Sp, Sa;
+				if (!PC->ProjectWorldLocationToScreen(Pp.Key + FVector(0.f, 0.f, 170.f), Sp, true) || !PC->ProjectWorldLocationToScreen(Pp.Key + FVector(0.f, 0.f, 60.f), Sa, true)) continue;
+				Sp.Y = FMath::Min(Sp.Y, Sa.Y - 70.f * Ua) + 6.f * Ua * FMath::Sin(Tn * 3.2f + K);
+				const float Sz = 64.f * Ua, Pulse = 0.85f + 0.15f * FMath::Sin(Tn * 5.f);
+				ZoogiFunCanvasQuad(C, Sp + FVector2D(5.f, 5.f) * Ua, Sz * 1.25f, Sz * 1.25f, 45.f, 0.f, FLinearColor(0.f, 0.f, 0.f, 0.45f));
+				ZoogiFunCanvasQuad(C, Sp, Sz * 1.3f, Sz * 1.3f, 45.f, 0.f, FLinearColor(Kc.R, Kc.G, Kc.B, Pulse));
+				ZoogiFunCanvasQuad(C, Sp, Sz * 1.12f, Sz * 1.12f, 45.f, 0.f, FLinearColor(0.03f, 0.02f, 0.04f, 0.95f));
+				if (PIcon[K]) { FCanvasTileItem Ti(Sp - FVector2D(Sz, Sz) * 0.42f, PIcon[K]->GetResource(), FVector2D(Sz, Sz) * 0.84f, FLinearColor::White); Ti.BlendMode = SE_BLEND_Translucent; C->DrawItem(Ti); }
+				else ZoogiFunCanvasText(C, K == 1 ? TEXT("R") : K == 2 ? TEXT("S") : TEXT("Z"), Sp.X, Sp.Y - 24.f * Ua, 44.f * Ua, Kc, 1, 1);
+				ZoogiFunCanvasQuad(C, FVector2D(Sp.X, Sp.Y + Sz * 0.95f), 16.f * Ua, 16.f * Ua, 45.f, 0.f, FLinearColor(Kc.R, Kc.G, Kc.B, Pulse));
 			}
 		}
 		if (G && C && PC && GoldApples.Num() && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldAppleLook")))
@@ -856,11 +965,43 @@ namespace ZoogiSkills
 		else ZoogiUtil::PlaySfx(G, TEXT("CritBoom"), 0.8f, 1.f);
 	}
 
+	// b322: STATIC SHOCK (SHOCKED status) and RUNE SEAL (no skills / REACTION next turn) on the rivals a tap skill hit
+	static TMap<int32, int32> GSealUntil;
+	static void PackAfter(AZoogiGameMode* G, const TCHAR* Id, const FVector& At, float R, int32 Caster)
+	{
+		const bool bShock = FCString::Strcmp(Id, TEXT("static_shock")) == 0, bSeal = FCString::Strcmp(Id, TEXT("rune_seal")) == 0;
+		if (!G || (!bShock && !bSeal)) return;
+		AZoogiBall* Best = nullptr; float Bd = R + ZoogiConst::ZoogiRadius * 3.f;
+		for (AZoogiBall* Bz : G->Balls) if (Bz && !Bz->bOut && Bz->PlayerIndex != Caster) { const float D = FVector::Dist2D(Bz->BallLocation(), At); if (D < Bd) { Bd = D; Best = Bz; } }
+		if (!Best) return;
+		const FVector Up = Best->BallLocation() + FVector(0, 0, 150.f);
+		if (bShock)
+		{
+			if (Best->Artifact) { Best->Artifact->Status = EZoogiStatus::Shocked; Best->Artifact->StatusTurns = 1; }
+			G->PublicPopup(TEXT("SHOCKED - NEXT SHOT MAX 70%"), Up, FLinearColor(1.f, 0.9f, 0.3f));
+			AZoogiFX::Spawn(G->GetWorld(), Best->BallLocation(), FLinearColor(1.f, 0.9f, 0.3f), 140.f, 1.2f, false, 8.f, Best);
+		}
+		else
+		{
+			GSealUntil.Add(Best->PlayerIndex, G->TurnCounter + FMath::Max(2, G->Balls.Num()));
+			G->PublicPopup(TEXT("SEALED - NO SKILLS OR REACTION NEXT TURN"), Up, FLinearColor(0.75f, 0.45f, 1.f));
+			AZoogiFX::Spawn(G->GetWorld(), Best->BallLocation(), FLinearColor(0.7f, 0.4f, 1.f), 160.f, 2.f, true, 8.f, Best);
+		}
+		UE_LOG(LogZoogi, Log, TEXT("SKILL %s P%d -> P%d"), Id, Caster + 1, Best->PlayerIndex + 1);
+	}
+	bool Sealed(const AZoogiGameMode* G, int32 Player)
+	{
+		const int32* U = GSealUntil.Find(Player);
+		return G && U && G->TurnCounter <= *U;
+	}
 	static bool ExecPack(AZoogiGameMode* G, AZoogiBall* Caster, FName Id, const FPick& P, float FZ)
 	{
 		struct FPk { const TCHAR* Id; const TCHAR* Fx; float Scale; int32 Kind; float R; float Speed; float Up; float Delay; FLinearColor Col; };
 		static const FPk Pks[] = {
 			{ TEXT("frost_spikes"), TEXT("/Game/IceAttack/IceAttack/Particles/NiagaraSystems/NS_IceAttackV06.NS_IceAttackV06"), 0.8f, 0, 360.f, 1100.f, 650.f, 0.25f, FLinearColor(0.5f, 0.85f, 1.f) },
+			{ TEXT("fire_meteors"), TEXT("/Game/StylizedToonVFX3/Effects/NS_Fire_meteors.NS_Fire_meteors"), 1.0f, 0, 260.f, 1250.f, 520.f, 0.6f, FLinearColor(1.f, 0.45f, 0.1f) }, // b322
+			{ TEXT("static_shock"), TEXT("/Game/Vefects/Easy_Impact_Frames/VFX/Extras/Particles/NS_Extra_Lightning_Example_VFX.NS_Extra_Lightning_Example_VFX"), 1.0f, 1, 170.f, 750.f, 260.f, 0.1f, FLinearColor(1.f, 0.9f, 0.3f) }, // b322
+			{ TEXT("rune_seal"), TEXT("/Game/StylizedToonVFX3/Effects/NS_Magic_ray.NS_Magic_ray"), 1.0f, 1, 150.f, 250.f, 100.f, 0.15f, FLinearColor(0.7f, 0.4f, 1.f) }, // b322
 			{ TEXT("glacier_lance"), TEXT("/Game/IceAttack/IceAttack/Particles/NiagaraSystems/NS_IceAttackV08.NS_IceAttackV08"), 0.55f, 1, 190.f, 1500.f, 900.f, 0.3f, FLinearColor(0.45f, 0.8f, 1.f) },
 			{ TEXT("ice_shards"), TEXT("/Game/IceAttack/IceAttack/Particles/NiagaraSystems/NS_IceAttackV02.NS_IceAttackV02"), 0.25f, 2, 230.f, 700.f, 420.f, 0.2f, FLinearColor(0.6f, 0.9f, 1.f) },
 			{ TEXT("stone_pillar"), TEXT("/Game/EarthbenderV1/Particles/NiagaraSystems/NS_Earthbender_V01.NS_Earthbender_V01"), 1.4f, 1, 190.f, 1400.f, 850.f, 0.25f, FLinearColor(0.55f, 0.6f, 0.8f) },
@@ -919,6 +1060,7 @@ namespace ZoogiSkills
 			{ TEXT("boulder_pile"), TEXT("/Game/EarthbenderV1/Particles/NiagaraSystems/NS_Earthbender_V50.NS_Earthbender_V50"), 1.20f, 1, 190.f, 1300.f, 800.f, 0.25f, FLinearColor(0.55f, 0.60f, 0.80f) } };
 		const FPk* D = nullptr;
 		for (const FPk& K : Pks) if (Id == FName(K.Id)) D = &K;
+		if (Id == FName(TEXT("fire_meteors"))) return false; // b381: the falling red orbs (hand-made in Execute), not the pack effect
 		if (!D || !G || !Caster) return false;
 		UWorld* W = G->GetWorld();
 		const int32 Pi = Caster->PlayerIndex;
@@ -975,6 +1117,7 @@ namespace ZoogiSkills
 					if (N == 0) N += Assist(Gm, H, FVector::ZeroVector, Dd.R * 2.5f, Dd.Speed, Dd.Up, WC.Get(), Pi); // b176g (Evan: "every effect is meant to hit")
 					UZoogiScreenFx::Shockwave(Gm->GetWorld(), H, Dd.R + 60.f, Dd.Col);
 					PackSfx(Gm, Dd.Id, Dd.Fx, Dd.Kind, 1); // b178f (was one CritBoom)
+					PackAfter(Gm, Dd.Id, H, Dd.R, Pi); // b322
 					ZoogiHaptics::Kick(0.6f, Gm->GetWorld(), TEXT("pack_skill"));
 					UE_LOG(LogZoogi, Log, TEXT("SKILL %s P%d at (%.0f, %.0f): %d pushed"), Dd.Id, Pi + 1, H.X, H.Y, N);
 				});
@@ -1044,6 +1187,9 @@ namespace ZoogiSkills
 		return true;
 	}
 
+	static TWeakObjectPtr<AActor> GNextBoltSkip; static int32 GNextBoltGen = 0; // b395: set around BoltFireAt by a charged orb
+	static bool GNextBoltShock = false; // b392: the next bolt fired is a STATIC SHOCK bolt (yellow; shocks what it hits)
+	static void StaticShockFire(AZoogiGameMode* G, AZoogiBall* Caster); // b392: below
 	bool BoltFireAt(AZoogiGameMode* G, AZoogiBall* B, const FVector& From, AActor* Prefer, const FVector* AimPt = nullptr); // b195: below (Bolt Balls); b200: AimPt = a tapped circle
 	// ================================================================ b190 GATTLING skills (Evan picked: 6-shot burst, beat burst, turret)
 	namespace
@@ -1654,6 +1800,85 @@ namespace ZoogiSkills
 		UE_LOG(LogZoogi, Log, TEXT("SKILL gattling turret by P%d at (%.0f, %.0f) until turn %d"), T.Owner + 1, P.X, P.Y, T.EndTurn);
 	}
 
+		// b381: one red meteor orb - a target ring on the ground, the orb drops out of the sky, BOOM
+		static void DropMeteor(AZoogiGameMode* G, const FVector& Hit, int32 Pi, float Delay)
+		{
+			UWorld* W = G ? G->GetWorld() : nullptr; if (!W) return;
+			const float BlastR = 260.f * 1.8f, OrbR = ZoogiConst::ZoogiRadius * 1.8f;
+			FActorSpawnParameters Sp; Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			// the boss-style warning ring
+			AActor* Ring = W->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Hit + FVector(0, 0, 4.f)), Sp);
+			if (Ring)
+			{	// a thin glowing red target ring + cross (the boss's METEOR marker), not a filled disc
+				USceneComponent* Rt = NewObject<USceneComponent>(Ring, TEXT("Root")); Ring->SetRootComponent(Rt); Rt->RegisterComponent(); Rt->SetWorldLocation(Hit + FVector(0, 0, 4.f));
+				UInstancedStaticMeshComponent* Seg = NewObject<UInstancedStaticMeshComponent>(Ring, TEXT("RingSeg"));
+				Seg->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Cube"))); Seg->SetMaterial(0, ZoogiUtil::FxMID(Ring, FLinearColor(1.f, 0.1f, 0.05f), 4.f));
+				Seg->SetCollisionEnabled(ECollisionEnabled::NoCollision); Seg->SetCastShadow(false); Seg->SetupAttachment(Rt); Seg->RegisterComponent();
+				const float Rr = BlastR * 0.55f; const int32 NSeg = 32;
+				for (int32 q = 0; q < NSeg; ++q)
+				{
+					const float A0 = 2.f * PI * q / NSeg, A1 = 2.f * PI * (q + 1) / NSeg;
+					const FVector P0(FMath::Cos(A0) * Rr, FMath::Sin(A0) * Rr, 0.f), P1(FMath::Cos(A1) * Rr, FMath::Sin(A1) * Rr, 0.f);
+					Seg->AddInstance(FTransform((P1 - P0).Rotation(), (P0 + P1) * 0.5f, FVector((P1 - P0).Size() / 100.f, 0.12f, 0.02f)));
+				}
+				Seg->AddInstance(FTransform(FRotator(0.f, 0.f, 0.f), FVector::ZeroVector, FVector(Rr * 0.6f / 100.f, 0.08f, 0.02f)));
+				Seg->AddInstance(FTransform(FRotator(0.f, 90.f, 0.f), FVector::ZeroVector, FVector(Rr * 0.6f / 100.f, 0.08f, 0.02f)));
+			}
+			// the falling red orb
+			const FVector From = Hit + FVector(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), 2400.f);
+			AStaticMeshActor* Orb = W->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(FRotator::ZeroRotator, From, FVector(OrbR * 2.f / 100.f)), Sp);
+			if (Orb) { Orb->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable); Orb->GetStaticMeshComponent()->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Sphere"))); Orb->GetStaticMeshComponent()->SetMaterial(0, ZoogiUtil::FxMID(Orb, FLinearColor(1.f, 0.18f, 0.04f), 6.f)); Orb->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision); Orb->SetActorHiddenInGame(true); }
+			TWeakObjectPtr<AZoogiGameMode> WG = G; TWeakObjectPtr<AActor> WR = Ring, WO = Orb;
+			const double T0 = FPlatformTime::Seconds() + Delay, Fall = 0.75;
+			double NextTrail = 0.0;
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WG, WR, WO, Hit, From, T0, Fall, Pi, BlastR, NextTrail](float) mutable
+			{
+				AZoogiGameMode* Gm = WG.Get();
+				const double Now = FPlatformTime::Seconds();
+				if (AActor* R = WR.Get()) { const float Pz = 0.9f + 0.1f * FMath::Sin((float)Now * 14.f); R->SetActorScale3D(FVector(Pz, Pz, 1.f)); }
+				if (!Gm) { if (AActor* O = WO.Get()) O->Destroy(); if (AActor* R = WR.Get()) R->Destroy(); return false; }
+				if (Now < T0) return true;
+				const float A = (float)FMath::Clamp((Now - T0) / Fall, 0.0, 1.0);
+				if (AActor* O = WO.Get())
+				{
+					O->SetActorHiddenInGame(false);
+					O->SetActorLocation(FMath::Lerp(From, Hit + FVector(0, 0, 60.f), A * A)); // speeds up as it falls
+					if (Now > NextTrail && A < 0.95f) { NextTrail = Now + 0.05; AZoogiFX::Spawn(Gm->GetWorld(), O->GetActorLocation(), FLinearColor(1.f, 0.35f, 0.08f), 60.f, 0.25f, false, 4.f); }
+				}
+				if (A < 1.f) return true;
+				// IMPACT
+				if (AActor* O = WO.Get()) O->Destroy();
+				if (AActor* R = WR.Get()) R->Destroy();
+				UWorld* Wg = Gm->GetWorld();
+				{ FTuneScope Tn(1.f, FName(TEXT("fire_meteors"))); Blast(Gm, Hit, BlastR, 980.f, 320.f, nullptr, Pi); }
+				AZoogiFabFX::Play(Wg, FX(TEXT("NS_Meteor_hit")), Hit, Sc(FName(TEXT("meteor_hit")), 0.4f), 2.5f);
+				AZoogiFX::Spawn(Wg, Hit + FVector(0, 0, 40.f), FLinearColor(1.f, 0.45f, 0.12f), 200.f, 0.3f, false, 10.f);
+				ZoogiFeel::TryCameraShake(1.f, Wg);
+				ZoogiUtil::PlaySfx(Gm, TEXT("RockSmash"), 1.f, FMath::FRandRange(0.85f, 1.05f));
+				ZoogiUtil::PlaySfx(Gm, TEXT("RockShatter"), 0.9f, FMath::FRandRange(0.9f, 1.1f));
+				ZoogiUtil::PlaySfx(Gm, TEXT("Rumble"), 0.8f, 0.85f);
+				{ FTimerHandle Th; TWeakObjectPtr<AZoogiGameMode> W2 = Gm; Wg->GetTimerManager().SetTimer(Th, [W2]() { if (AZoogiGameMode* G2 = W2.Get()) { ZoogiUtil::PlaySfx(G2, TEXT("Debris"), 0.8f, 1.f); ZoogiUtil::PlaySfx(G2, TEXT("RockCrack"), 0.6f, 0.9f); } }, 0.3f, false); }
+				// rocks fly and roll away
+				UStaticMesh* Cube = ZoogiUtil::BasicShape(TEXT("Cube"));
+				for (int32 k = 0; k < 8; ++k)
+				{
+					FActorSpawnParameters S2; S2.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					const float Sz = FMath::FRandRange(0.14f, 0.32f);
+					AStaticMeshActor* Rk = Wg->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0.f), Hit + FVector(FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(-80.f, 80.f), 70.f), FVector(Sz)), S2);
+					if (!Rk) continue;
+					UStaticMeshComponent* Mc = Rk->GetStaticMeshComponent();
+					Mc->SetMobility(EComponentMobility::Movable); Mc->SetStaticMesh(Cube);
+					Mc->SetMaterial(0, ZoogiUtil::SurfaceMID(Rk, k % 3 == 0 ? FLinearColor(0.35f, 0.12f, 0.05f) : FLinearColor(0.22f, 0.2f, 0.2f), 0.9f));
+					Mc->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics); Mc->SetCollisionResponseToAllChannels(ECR_Ignore); Mc->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+					Mc->SetSimulatePhysics(true); Mc->SetMassOverrideInKg(NAME_None, 3.f, true);
+					Mc->SetPhysicsLinearVelocity(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal() * FMath::FRandRange(350.f, 900.f) + FVector(0, 0, FMath::FRandRange(450.f, 1000.f)));
+					Mc->SetPhysicsAngularVelocityInDegrees(FVector(FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f)));
+					Rk->SetLifeSpan(FMath::FRandRange(3.f, 4.5f));
+				}
+				UE_LOG(LogZoogi, Log, TEXT("SKILL fire meteor impact at (%.0f, %.0f) r%.0f"), Hit.X, Hit.Y, BlastR);
+				return false;
+			}));
+		}
 	static FName GSbId; static int32 GSbP = -1; static double GSbAt = -100.0; // b205 skill banner
 	bool LastCast(FName& OutId, int32& OutPlayer, double& OutAt) { OutId = GSbId; OutPlayer = GSbP; OutAt = GSbAt; return !GSbId.IsNone(); }
 	void Execute(AZoogiGameMode* G, AZoogiBall* Caster, FName Id)
@@ -1670,6 +1895,7 @@ namespace ZoogiSkills
 		const FPick P = S; // copy, the pick closes now
 		Reset();
 		const FVector Me = Caster->BallLocation(), MeFloor(Me.X, Me.Y, Me.Z - ZoogiConst::ZoogiRadius + 2.f);
+		ZoogiMapCritters::OnSkill(G, Caster, Id, (P.Targets.Num() && P.Targets[0].IsValid()) ? P.Targets[0]->GetActorLocation() : P.Ctr); // b390 map creatures
 		const float FZ = MeFloor.Z;
 		auto At = [FZ](const FVector& V) { return FVector(V.X, V.Y, FZ); };
 		TWeakObjectPtr<AZoogiGameMode> WG = G;
@@ -1708,6 +1934,30 @@ namespace ZoogiSkills
 				UE_LOG(LogZoogi, Log, TEXT("SKILL bounce pad P%d at (%.0f, %.0f)"), Pi + 1, F.P.X, F.P.Y);
 				Done(); return;
 			}
+			if (Id == FName(TEXT("recovery_roll"))) // b308
+			{
+				FNewFx F; F.Kind = NK_Recover; F.B = Caster; F.P = At(P.Spots.Num() ? P.Spots[0] : P.Ctr); F.Owner = Pi; F.Until = G->TurnCounter + NPl; NewFx.Add(F);
+				AZoogiFX::SpawnMark(W, F.P + FVector(0, 0, 4.f), FLinearColor(0.4f, 0.85f, 1.f), 150.f, 2.f);
+				G->PublicPopup(TEXT("RECOVERY SPOT SET"), F.P + FVector(0, 0, 160.f), FLinearColor(0.4f, 0.85f, 1.f));
+				ZoogiUtil::PlaySfx(G, TEXT("GuardClang"), 0.5f, 1.4f);
+				UE_LOG(LogZoogi, Log, TEXT("SKILL recovery roll P%d: safe spot (%.0f, %.0f)"), Pi + 1, F.P.X, F.P.Y);
+				Done(); return;
+			}
+			if (Id == FName(TEXT("orb_relay"))) // b308
+			{
+				AActor* T = P.Targets.Num() ? P.Targets[0].Get() : nullptr;
+				if (AZoogiOrb* O = Cast<AZoogiOrb>(T))
+				{
+					FVector D = O->OrbLocation() - Me; D.Z = 0.f; if (!D.Normalize()) D = FVector::ForwardVector;
+					if (O->Sphere) { O->Sphere->WakeAllRigidBodies(); O->Sphere->SetPhysicsLinearVelocity(D * 2100.f + FVector(0, 0, 80.f)); }
+					O->LastHitBy = Pi;
+					for (int32 k = 1; k <= 5; ++k) AZoogiFX::Spawn(W, FMath::Lerp(Me, O->OrbLocation(), k / 6.f) + FVector(0, 0, 40.f), FLinearColor(1.f, 0.82f, 0.3f), 36.f, 0.3f, false, 10.f);
+					G->PublicPopup(TEXT("ORB RELAY!"), O->OrbLocation() + FVector(0, 0, 150.f), FLinearColor(1.f, 0.82f, 0.3f));
+					ZoogiUtil::PlaySfx(G, TEXT("Dash"), 0.8f, 1.3f);
+					UE_LOG(LogZoogi, Log, TEXT("SKILL orb relay P%d"), Pi + 1);
+				}
+				Done(); return;
+			}
 			if (Id == FName(TEXT("ricochet")))
 			{
 				FNewFx F; F.Kind = NK_Rico; F.B = Caster; F.Owner = Pi; F.Until = G->TurnCounter; F.PrevV = Caster->GetBallVelocity(); NewFx.Add(F);
@@ -1721,6 +1971,7 @@ namespace ZoogiSkills
 				AZoogiFX::Spawn(W, Me, ZoogiUtil::PlayerColor(Pi), ZoogiConst::ZoogiRadius * 1.3f, 0.6f, false, 10.f);
 				G->PublicPopup(TEXT("DECOY"), Me + FVector(0, 0, 190.f), FLinearColor(0.7f, 0.5f, 1.f));
 				UE_LOG(LogZoogi, Log, TEXT("SKILL decoy P%d at (%.0f, %.0f)"), Pi + 1, Me.X, Me.Y);
+				ZoogiMapCritters::OnDecoy(G, Me, F.Until); // b390 cinder imps
 				Done(); return;
 			}
 			if (Id == FName(TEXT("tether")))
@@ -1731,7 +1982,35 @@ namespace ZoogiSkills
 				if (!A2) A2 = NearestRival(A1);
 				if (A1 && A2)
 				{
-					FNewFx F; F.Kind = NK_Tether; F.B = A1; F.B2 = A2; F.Owner = Pi; F.Until = G->TurnCounter + NPl; F.Sp1 = A1->GetBallVelocity().Size2D(); F.Sp2 = A2->GetBallVelocity().Size2D(); NewFx.Add(F);
+					static const bool bOldTether = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldTether"));
+					FNewFx F; F.Kind = NK_Tether; F.B = A1; F.B2 = A2; F.Owner = Pi; F.Until = G->TurnCounter + NPl; F.Sp1 = A1->GetBallVelocity().Size2D(); F.Sp2 = A2->GetBallVelocity().Size2D();
+					if (!bOldTether)
+					{	// b368 (Evan: "tap two rivals and launch in the opposite direction - think of how a rubber band would act"): both rivals are
+						// banded to the caster for this turn's roll; the band's slack is the distance now; going past it pulls them after you
+						F.Until = G->TurnCounter; F.bArmed = true; F.P = FVector::ZeroVector;
+						F.Sp1 = FVector::Dist2D(Caster->BallLocation(), A1->BallLocation()) + 60.f;
+						F.Sp2 = FVector::Dist2D(Caster->BallLocation(), A2->BallLocation()) + 60.f;
+						G->PublicPopup(TEXT("TETHERED! LAUNCH AWAY"), Caster->BallLocation() + FVector(0, 0, 190.f), FLinearColor(0.5f, 0.85f, 1.f));
+						for (int32 c = 0; c < 2; ++c)
+						{	// the band itself: a cable from the caster to each rival (sags while slack, pulls straight when taut)
+							AZoogiBall* Rc = c == 0 ? A1 : A2;
+							UCableComponent* Cb = NewObject<UCableComponent>(Caster);
+							if (!Cb || !Caster->Sphere) continue;
+							Cb->SetupAttachment(Caster->Sphere);
+							Cb->CableLength = (c == 0 ? F.Sp1 : F.Sp2) - 60.f;
+							Cb->NumSegments = 12; Cb->CableWidth = 7.f; Cb->NumSides = 6; Cb->SolverIterations = 2; Cb->bEnableCollision = false;
+							Cb->SetCollisionEnabled(ECollisionEnabled::NoCollision); Cb->CastShadow = false;
+							Cb->RegisterComponent();
+							Cb->SetAttachEndTo(Rc, NAME_None);
+							Cb->EndLocation = FVector::ZeroVector;
+							if (UMaterialInterface* Bm = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+								if (UMaterialInstanceDynamic* Md = UMaterialInstanceDynamic::Create(Bm, Cb)) { Md->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.3f, 0.75f, 1.f)); Cb->SetMaterial(0, Md); }
+							F.Cab[c] = Cb;
+							static const bool bCable = FParse::Param(FCommandLine::Get(), TEXT("ZoogiCableBand"));
+							if (!bCable) { Cb->SetVisibility(false); AZoogiPillar::SpawnBeam(G->GetWorld(), Caster, Rc, Cb, Cb->CableLength + 60.f, FLinearColor(0.3f, 0.75f, 1.f)); } // b371: the band is the light beam (-ZoogiCableBand = the plain cable)
+						}
+					}
+					NewFx.Add(F);
 					ZoogiUtil::PlaySfx(G, TEXT("GuardClang"), 0.6f, 0.8f);
 					UE_LOG(LogZoogi, Log, TEXT("SKILL tether P%d: P%d <-> P%d"), Pi + 1, A1->PlayerIndex + 1, A2->PlayerIndex + 1);
 				}
@@ -1795,6 +2074,7 @@ namespace ZoogiSkills
 			UE_LOG(LogZoogi, Log, TEXT("SKILL sword slash spin dash P%d (1.5 s)"), Pi + 1);
 			GLastCastAt = FPlatformTime::Seconds(); return;
 		}
+		if (Id == FName(TEXT("static_shock"))) { StaticShockFire(G, Caster); GLastCastAt = FPlatformTime::Seconds(); return; } // b392
 		if (ExecPack(G, Caster, Id, P, FZ))
 		{
 			GLastCastAt = FPlatformTime::Seconds(); // b176a
@@ -1925,7 +2205,7 @@ namespace ZoogiSkills
 			AZoogiFX::Spawn(W, Bp, FLinearColor(0.7f, 0.85f, 1.f), 260.f, 0.35f, false, 16.f);
 			AZoogiFX::Shockwave(W, FVector(Bp.X, Bp.Y, FZ + 4.f), EZoogiShockwaveSize::Big, EZoogiShockwaveKind::Flat, nullptr, false);
 			ZoogiHaptics::Kick(0.6f, W, TEXT("impulse"));
-			if (AnS && !AnS->PlayPowerIntro(TEXT("Impulse"), Pi, FLinearColor(0.7f, 0.85f, 1.f))) AnS->PlayPowerIntro(TEXT("WolfPack"), Pi, FLinearColor(0.7f, 0.85f, 1.f)); // mandatory anime (placeholder: the Wolf Pack clip)
+			if (AnS) AnS->PlayPowerIntro(TEXT("Impulse"), Pi, FLinearColor(0.7f, 0.85f, 1.f)); // b355 (Evan): no Wolf Pack clip in its place - the Wolf Pack is its own skill
 			UE_LOG(LogZoogi, Log, TEXT("SKILL impulse: P%d wolf blast at (%.0f, %.0f) + anime"), Pi + 1, Bp.X, Bp.Y);
 		}
 		else if (Id == FName(TEXT("meteor_rain")) && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldMeteorRain")))
@@ -2156,14 +2436,12 @@ namespace ZoogiSkills
 		}
 		else if (Id == FName(TEXT("fire_meteors")))
 		{
-			AZoogiFabFX::Play(W, FX(TEXT("NS_Fire_meteors")), At(P.Ctr), Sc(Id, 0.3f), 3.5f);
-			AZoogiFabFX::Sound(W, SFX(TEXT("S_Fire_meteors")), At(P.Ctr), 1.f);
-			for (int32 k = 0; k < 3; ++k)
-			{
-				const float A = 2.f * PI * k / 3.f + 0.4f;
-				const FVector Hit = At(P.Ctr) + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * P.R * 0.45f;
-				Later(G, 0.6f + 0.22f * k, [WG, Hit, Pi, k]() { if (AZoogiGameMode* Gm = WG.Get()) { Blast(Gm, Hit, 260.f, 820.f, 300.f, nullptr, Pi); AZoogiFabFX::Play(Gm->GetWorld(), FX(k % 2 ? TEXT("NS_Meteor_hit") : TEXT("NS_Meteor_hit_2")), Hit, Sc(FName(TEXT("meteor_hit")), 0.22f), 2.5f); } });
-			}
+			// b381 (Evan: "red orbs falling from the sky ... 80% larger ... select up to 5 spots like the boss meteor targets ... each one smashes
+			// into the ground like it hit another marble, high-impact camera shake, rocks crushing, falling, rumbling and rolling")
+			TArray<FVector> Hits; for (const FVector& Sv : P.Spots) Hits.Add(At(Sv)); if (Hits.Num() == 0) Hits.Add(At(P.Ctr));
+			AZoogiFabFX::Sound(W, SFX(TEXT("S_Fire_meteors")), Hits[0], 1.f);
+			ZoogiUtil::PlaySfx(G, TEXT("Rumble"), 0.7f, 0.8f);
+			for (int32 k = 0; k < Hits.Num() && k < 5; ++k) DropMeteor(G, Hits[k], Pi, 0.25f * k);
 		}
 		else if (Id == FName(TEXT("ice_wall")))
 		{
@@ -2201,6 +2479,8 @@ namespace ZoogiSkills
 					const float Undo = bDriveWc ? 1.f : 1.f / FMath::Max(0.05f, GSkillPow); // Kick scales by the skill strength - cancel it (b87 had none)
 					if (AZoogiBall* Bb = Cast<AZoogiBall>(Tt)) { Kick(Bb->Sphere, (Dir * Vb + FVector(0, 0, 120.f)) * Undo); UE_LOG(LogZoogi, Log, TEXT("SKILL water_cannon hits P%d at %.0f (b87 launch force)"), Bb->PlayerIndex + 1, Vb); }
 					else if (AZoogiOrb* O = Cast<AZoogiOrb>(Tt)) { Kick(O->Sphere, (Dir * Vo + FVector(0, 0, 100.f)) * Undo); O->LastHitBy = Pi; }
+					static const bool bNoSplash = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoCannonSplash"));
+					if (!bNoSplash) { const int32 Nsp = Blast(Gm, ActorPos(Tt), 380.f, 850.f, 180.f, Cast<AZoogiBall>(Tt), Pi); UE_LOG(LogZoogi, Log, TEXT("SKILL water_cannon splash: %d around the target scattered"), Nsp); } // b436 (Evan: "the targeted orb shoots and surrounding orbs scatter")
 				});
 			}
 		}
@@ -2353,18 +2633,28 @@ namespace ZoogiSkills
 			UE_LOG(LogZoogi, Log, TEXT("AWAKEN charge P%d %d -> %d (energy buff +3)"), CrPi + 1, CrWas, G->AwakenCharge[CrPi]);
 			G->PublicPopup(TEXT("+3 CRYSTALS"), Caster->BallLocation() + FVector(0, 0, 190.f), FLinearColor(1.f, 0.85f, 0.45f));
 		}
-		else if (Id == FName(TEXT("wood_shield")))
+		else if (Id == FName(TEXT("wood_shield")) || Id == FName(TEXT("hex_shield")))
 		{
-			AZoogiFabFX* WoodFx = AZoogiFabFX::Play(W, FX(TEXT("NS_Wood_shield")), MeFloor, 0.3f, WoodStays() ? 9999.f : 1.6f, Caster, FVector(0, 0, -ZoogiConst::ZoogiRadius));
+			const bool bHex = Id == FName(TEXT("hex_shield")); // b380: the same guard rules, glowing hexagons instead of wood
+			AZoogiFabFX* WoodFx = bHex ? nullptr : AZoogiFabFX::Play(W, FX(TEXT("NS_Wood_shield")), MeFloor, 0.3f, WoodStays() ? 9999.f : 1.6f, Caster, FVector(0, 0, -ZoogiConst::ZoogiRadius));
 			if (WoodFx && !WoodStays()) WoodFx->StopAfter = 1.4f; // b71 (Grok): bigger, stays up longer
-			AZoogiFabFX::Sound(W, SFX(TEXT("S_Wood_shield")), Me, 1.f);
+			if (bHex) ZoogiUtil::PlaySfx(G, TEXT("Zap"), 0.8f, 1.5f); else AZoogiFabFX::Sound(W, SFX(TEXT("S_Wood_shield")), Me, 1.f);
 			for (FShield& Old : Shields) if (Old.B.Get() == Caster) DropShieldFx(Old);
 			Shields.RemoveAll([Caster](const FShield& X) { return X.B.Get() == Caster; });
 			FShield Sh; Sh.B = Caster; Sh.SavedMass = Caster->Sphere ? Caster->Sphere->GetMass() : 0.f; Sh.Turn = G->TurnCounter; Sh.NextFx = Now(G) + 1.3f; Sh.Fx = WoodFx; Sh.CastAt = FPlatformTime::Seconds(); Shields.Add(Sh);
-			if (WoodStays())
+			if (bHex && Caster->Sphere) Caster->Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector);
+			if (bHex) Shields.Last().Hex = SpawnHexDome(W, Caster);
+			if (WoodStays() && G->Phase == EZoogiPhase::Rolling)
+			{	// b379 (Evan: "you activate it after a reaction combo, then that ends your turn"): the roll stops dead, the shield plants, turn over
+				if (ZoogiRedirect::Picking()) ZoogiRedirect::CancelPick(TEXT("wood shield"));
+				if (Caster->Sphere) { Caster->Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector); Caster->Sphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector); }
+				if (UZoogiFunSys* Fs = UZoogiFunSys::Get(G)) Fs->PublicCallout(bHex ? TEXT("HEX SHIELD!") : TEXT("WOOD SHIELD!"), TEXT("TURN OVER - THE SHIELD HOLDS UNTIL YOUR NEXT TURN"), bHex ? FLinearColor(0.35f, 0.85f, 1.f) : FLinearColor(0.55f, 0.85f, 0.35f), 1.6f, 1.f);
+				UE_LOG(LogZoogi, Log, TEXT("SKILL wood shield ends P%d's roll (after %d reactions)"), G->ActivePlayer + 1, ZoogiRedirect::Combo());
+			}
+			else if (WoodStays())
 			{	// b90b (Evan): the cast ends the turn; the shield stays until this Zoogi's next turn
 				const int32 Tc = G->TurnCounter;
-				if (UZoogiFunSys* Fs = UZoogiFunSys::Get(G)) Fs->PublicCallout(TEXT("WOOD SHIELD!"), TEXT("TURN OVER - THE SHIELD HOLDS UNTIL YOUR NEXT TURN"), FLinearColor(0.55f, 0.85f, 0.35f), 1.6f, 1.f);
+				if (UZoogiFunSys* Fs = UZoogiFunSys::Get(G)) Fs->PublicCallout(bHex ? TEXT("HEX SHIELD!") : TEXT("WOOD SHIELD!"), TEXT("TURN OVER - THE SHIELD HOLDS UNTIL YOUR NEXT TURN"), bHex ? FLinearColor(0.35f, 0.85f, 1.f) : FLinearColor(0.55f, 0.85f, 0.35f), 1.6f, 1.f);
 				Later(G, 1.2f, [WG, Tc]() { AZoogiGameMode* Gm = WG.Get(); if (Gm && Gm->TurnCounter == Tc && Gm->Phase == EZoogiPhase::Aiming) { UE_LOG(LogZoogi, Log, TEXT("SKILL wood shield ends P%d's turn"), Gm->ActivePlayer + 1); Gm->SkillEndsTurn(); } });
 			}
 		}
@@ -2548,10 +2838,46 @@ namespace ZoogiSkills
 	void Tick(AZoogiGameMode* G, float RealDt)
 	{
 		if (G) GatTick(G); // b190 GATTLING
+		{	// b368 test: -ZoogiTetherAway taps the two nearest rivals on the TETHER pick and presses FIRE
+			static const bool bTa = FParse::Param(FCommandLine::Get(), TEXT("ZoogiTetherAway"));
+			static double TaFiredFor = -1.0;
+			if (bTa && G && Picking() && S.Id == FName(TEXT("tether")) && S.FireBtn.bIsValid && TaFiredFor != S.OpenedAt && FPlatformTime::Seconds() - S.OpenedAt > 1.0)
+			{
+				TaFiredFor = S.OpenedAt;
+				if (AZoogiBall* Cb0 = S.Caster.Get())
+				{
+					TArray<AZoogiBall*> Rv; for (AZoogiBall* O : G->Balls) if (O && O != Cb0 && !O->bOut && !G->IsAlly(Cb0, O)) Rv.Add(O);
+					Rv.Sort([Cb0](const AZoogiBall& A, const AZoogiBall& B) { return FVector::Dist2D(A.BallLocation(), Cb0->BallLocation()) < FVector::Dist2D(B.BallLocation(), Cb0->BallLocation()); });
+					S.Targets.Reset(); for (int32 i = 0; i < FMath::Min(2, Rv.Num()); ++i) S.Targets.Add(Rv[i]);
+				}
+				UE_LOG(LogZoogi, Log, TEXT("TETHER TEST: taps %d rivals and presses FIRE"), S.Targets.Num());
+				G->TakeShotDelayed(TEXT("tether_tapped"), 0.f);
+				Input(G, nullptr, S.FireBtn.GetCenter(), true, false, false);
+			}
+		}
+		{	// b366 test: -ZoogiRollGuardTest draws a wall line and presses FIRE on the roll GUARD pick
+			static const bool bRg = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRollGuardTest"));
+			static double RgFiredFor = -1.0;
+			if (bRg && G && Picking() && S.bRollGuard && S.FireBtn.bIsValid && RgFiredFor != S.OpenedAt && FPlatformTime::Seconds() - S.OpenedAt > 1.2)
+			{
+				RgFiredFor = S.OpenedAt;
+				if (FVector::Dist2D(S.A, S.B) < 50.f) { S.A = S.Ctr - FVector(150.f, 0.f, 0.f); S.B = S.Ctr + FVector(150.f, 0.f, 0.f); }
+				UE_LOG(LogZoogi, Log, TEXT("ROLL GUARD TEST: presses FIRE on the %s pick"), *S.Id.ToString());
+				G->TakeShotDelayed(TEXT("roll_guard_drawn"), 0.f);
+				Input(G, nullptr, S.FireBtn.GetCenter(), true, false, false);
+				G->TakeShotDelayed(TEXT("roll_guard_wall"), 0.6f);
+			}
+		}
 		{	// b144b: -ZoogiItemTest - press FIRE on the human's grenade throw pick
 			static const bool bIt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiItemTest"));
 			static double CardShotFor = -1.0; // b178g: a frame of the HOW TO USE card while the pick is open
 			if (bIt && G && Picking() && S.bGrenade && !S.bCpu && CardShotFor != S.OpenedAt && FPlatformTime::Seconds() - S.OpenedAt > 0.9) { CardShotFor = S.OpenedAt; G->TakeShotDelayed(TEXT("grenade_card"), 0.f); }
+			static double ItemFiredFor = -1.0; // b342 test: any item pick (bounce pad / rune seal ...) gets FIRE too
+			if (bIt && G && Picking() && S.bWeapon && !S.bCpu && S.FireBtn.bIsValid && ItemFiredFor != S.OpenedAt && FPlatformTime::Seconds() - S.OpenedAt > 1.6)
+			{ ItemFiredFor = S.OpenedAt;
+				if (S.Aim == EAim::Spots && S.Spots.Num() == 0) S.Spots.Add(S.Ctr); // test: the tap a player makes
+				if ((S.Aim == EAim::Tap || S.Aim == EAim::MultiTap) && S.Targets.Num() == 0) if (AZoogiBall* Cb0 = S.Caster.Get()) { AZoogiBall* Bt = nullptr; float Bd = 1e9f; for (AZoogiBall* O : G->Balls) if (O && O != Cb0 && !O->bOut && !G->IsAlly(Cb0, O)) { const float D = FVector::Dist2D(O->BallLocation(), Cb0->BallLocation()); if (D < Bd) { Bd = D; Bt = O; } } if (Bt) S.Targets.Add(Bt); }
+				UE_LOG(LogZoogi, Log, TEXT("ITEM TEST: presses FIRE on the %s pick (%d spots, %d targets)"), *S.WeaponId.ToString(), S.Spots.Num(), S.Targets.Num()); G->TakeShotDelayed(TEXT("item_pick"), 0.f); Input(G, nullptr, S.FireBtn.GetCenter(), true, false, false); G->TakeShotDelayed(TEXT("item_used"), 0.8f); }
 			if (bIt && G && Picking() && S.bGrenade && !S.bCpu && S.FireBtn.bIsValid && FPlatformTime::Seconds() - S.OpenedAt > 1.6)
 			{
 				UE_LOG(LogZoogi, Log, TEXT("ITEM TEST: presses FIRE on the grenade pick"));
@@ -2594,10 +2920,38 @@ namespace ZoogiSkills
 					UE_LOG(LogZoogi, Log, TEXT("VOLCANO meteors: %d strike(s) this roll (round %d)"), N, G->RoundNumber);
 				}
 			}
+			// b338 (Evan: "make glacier lance a frozen map event ... if caught in the circle zoogi get launched in the air and out the arena")
+			static const bool bGOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoGlacierEvent"));
+			static const bool bGTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiGlacierTest"));
+			if (!bGOff && (bGTest || G->Arena->GetTheme() == EZoogiArena::Frozen) && G->Phase == EZoogiPhase::Rolling && GlacTurn != G->TurnCounter && G->PhaseTime > 0.3f)
+			{
+				GlacTurn = G->TurnCounter;
+				FRandomStream Rg(HashCombine(GetTypeHash(G->GameSeed), GetTypeHash(G->TurnCounter * 6271)));
+				const float Chance = FMath::Min(0.6f, 0.2f + 0.1f * ((G->RoundNumber - 1) / 2));
+				if (bGTest || Rg.FRand() < Chance)
+				{
+					const FVector C0 = G->Arena->GetActorLocation();
+					const float ArR = 1350.f * FMath::Max(1.f, G->Arena->GetActorScale3D().X);
+					float Fz = C0.Z;
+					if (const AZoogiBall* Ab = G->GetActiveBall()) Fz = Ab->BallLocation().Z - ZoogiConst::ZoogiRadius;
+					TArray<AZoogiBall*> Idle; for (AZoogiBall* B : G->Balls) if (B && !B->bOut && B != G->GetActiveBall()) Idle.Add(B);
+					for (int32 k = 0; k < 2; ++k)
+					{	// one lance under a resting Zoogi (it has 1.8 s to be knocked clear), one at a random spot
+						FVolcWarn Wv; Wv.bIce = true; Wv.R = 230.f;
+						if (k == 0 && Idle.Num()) { const FVector Bp = Idle[Rg.RandRange(0, Idle.Num() - 1)]->BallLocation(); Wv.P = FVector(Bp.X, Bp.Y, Fz + 2.f); }
+						else { const float A = Rg.FRandRange(0.f, 2.f * PI), Rr = ArR * FMath::Sqrt(Rg.FRandRange(0.05f, 0.7f)); Wv.P = FVector(C0.X + FMath::Cos(A) * Rr, C0.Y + FMath::Sin(A) * Rr, Fz + 2.f); }
+						Wv.T0 = Now(G) + 0.3 * k; Wv.FireAt = Wv.T0 + 1.8;
+						VolcWarns.Add(Wv);
+					}
+					ZoogiUtil::PlaySfx(G, TEXT("RockShatter"), 0.5f, 0.7f);
+					if (UZoogiFunSys* F = UZoogiFunSys::Get(G)) F->PublicCallout(TEXT("GLACIER LANCE!"), TEXT("GET OUT OF THE BLUE CIRCLES"), FLinearColor(0.3f, 0.85f, 1.f), 1.4f, 0.9f);
+					UE_LOG(LogZoogi, Log, TEXT("FROZEN glacier lance event: 2 circles this roll (round %d)"), G->RoundNumber);
+				}
+			}
 			for (int32 i = VolcWarns.Num() - 1; i >= 0; --i)
 			{
 				FVolcWarn& Wv = VolcWarns[i];
-				if (!Wv.bFired && Now(G) >= Wv.FireAt) { Wv.bFired = true; WorldFireMeteors(G, Wv.P, Wv.R); }
+				if (!Wv.bFired && Now(G) >= Wv.FireAt) { Wv.bFired = true; if (Wv.bIce) WorldGlacierLance(G, Wv.P, Wv.R); else WorldFireMeteors(G, Wv.P, Wv.R); }
 				if (Now(G) > Wv.FireAt + 1.6) VolcWarns.RemoveAt(i);
 			}
 		}
@@ -2640,7 +2994,7 @@ namespace ZoogiSkills
 			else ++i;
 		}
 		// a pick left open when the turn moved on closes
-		if (Picking() && (G->GetActiveBall() != S.Caster.Get())) Cancel(TEXT("turn over"));
+		if (Picking() && (G->GetActiveBall() != S.Caster.Get()) && !S.bRollGuard) Cancel(TEXT("turn over")); // b366: a GUARD raised during a rival's roll is not "your turn over"
 		const bool bNewTurn = G->TurnCounter != LastTurn; LastTurn = G->TurnCounter;
 		for (int32 i = Walls.Num() - 1; i >= 0; --i)
 		{
@@ -2735,7 +3089,7 @@ namespace ZoogiSkills
 			}
 			PlusWalls.RemoveAll([Tn](const FPlusWall& X) { return X.Until < Tn; });
 			{	// b272 new skills
-				NewFx.RemoveAll([Tn](const FNewFx& X) { return X.Until < Tn; });
+				NewFx.RemoveAll([Tn](const FNewFx& X) { if (X.Until < Tn) for (int32 c = 0; c < 2; ++c) if (UCableComponent* Cc = X.Cab[c].Get()) Cc->DestroyComponent(); return X.Until < Tn; }); // b368: band cables go with it
 				const FVector Ac = G->Arena ? G->Arena->GetActorLocation() : FVector::ZeroVector;
 				for (int32 k = NewFx.Num() - 1; k >= 0; --k)
 				{
@@ -2743,15 +3097,34 @@ namespace ZoogiSkills
 					if (F.Kind == NK_EdgeSave)
 					{
 						AZoogiBall* B = F.B.Get(); if (!B || B->bOut || !B->Sphere) continue;
+						ZoogiScreenSmash::EdgeArmed(G); // b427: the rim pulses green while the save is armed
 						const FVector V = B->GetBallVelocity(); const FVector2D V2(V.X, V.Y);
 						if (V2.Size() > 180.f && G->Arena && G->Arena->DistanceToEdge(FVector2D(B->BallLocation()), V2.GetSafeNormal()) < 150.f)
 						{
-							FVector In = Ac - B->BallLocation(); In.Z = 0.f; In.Normalize();
-							B->Sphere->SetPhysicsLinearVelocity(In * FMath::Max(500.f, V2.Size() * 0.6f) + FVector(0, 0, 120.f));
-							AZoogiFX::Spawn(Wp, B->BallLocation(), FLinearColor(0.45f, 1.f, 0.55f), 160.f, 0.5f, true, 12.f);
-							G->PublicPopup(TEXT("EDGE SAVE!"), B->BallLocation() + FVector(0, 0, 190.f), FLinearColor(0.45f, 1.f, 0.55f));
-							ZoogiUtil::PlaySfx(G, TEXT("GuardClang"), 0.8f, 1.1f);
+							if (!ZoogiScreenSmash::EdgeSave(G, B, FVector(V2.X, V2.Y, 0.f))) // b427: the save is an action shot (over the edge, anchors, swings back in); else the old snap-back
+							{
+								FVector In = Ac - B->BallLocation(); In.Z = 0.f; In.Normalize();
+								B->Sphere->SetPhysicsLinearVelocity(In * FMath::Max(500.f, V2.Size() * 0.6f) + FVector(0, 0, 120.f));
+								AZoogiFX::Spawn(Wp, B->BallLocation(), FLinearColor(0.45f, 1.f, 0.55f), 160.f, 0.5f, true, 12.f);
+								G->PublicPopup(TEXT("EDGE SAVE!"), B->BallLocation() + FVector(0, 0, 190.f), FLinearColor(0.45f, 1.f, 0.55f));
+								ZoogiUtil::PlaySfx(G, TEXT("GuardClang"), 0.8f, 1.1f);
+							}
 							UE_LOG(LogZoogi, Log, TEXT("SKILL edge save: P%d pulled back from the edge"), B->PlayerIndex + 1);
+							bDrop = true;
+						}
+					}
+					else if (F.Kind == NK_Recover) // b308 RECOVERY ROLL: brake hard on the safe spot
+					{
+						AZoogiBall* B = F.B.Get(); if (!B || B->bOut || !B->Sphere) continue;
+						if (Nw > F.NextFx) { F.NextFx = Nw + 0.9; AZoogiFX::SpawnMark(Wp, F.P + FVector(0, 0, 4.f), FLinearColor(0.4f, 0.85f, 1.f), 150.f, 1.f); }
+						const FVector V = B->GetBallVelocity();
+						if (V.Size2D() > 120.f && FVector::Dist2D(B->BallLocation(), F.P) < 170.f)
+						{
+							B->Sphere->SetPhysicsLinearVelocity(FVector(V.X * 0.06f, V.Y * 0.06f, 0.f));
+							AZoogiFX::Spawn(Wp, B->BallLocation(), FLinearColor(0.4f, 0.85f, 1.f), 170.f, 0.5f, true, 12.f);
+							G->PublicPopup(TEXT("RECOVERED!"), B->BallLocation() + FVector(0, 0, 190.f), FLinearColor(0.4f, 0.85f, 1.f));
+							ZoogiUtil::PlaySfx(G, TEXT("GuardClang"), 0.8f, 0.9f);
+							UE_LOG(LogZoogi, Log, TEXT("SKILL recovery roll: P%d braked on the safe spot"), B->PlayerIndex + 1);
 							bDrop = true;
 						}
 					}
@@ -2805,6 +3178,59 @@ namespace ZoogiSkills
 							UE_LOG(LogZoogi, Log, TEXT("SKILL decoy: P%d stopped dead"), R->PlayerIndex + 1);
 							bDrop = true; break;
 						}
+					}
+					else if (F.Kind == NK_Tether && F.bArmed)
+					{	// b368 (Evan, option B): the band holds the rivals while it stretches (and tugs the caster back a little); when it snaps
+						// or the caster comes to a stop it lets go and slingshots them toward the caster and past it - they can smash into each other
+						AZoogiBall* Ow = nullptr; for (AZoogiBall* Bo : G->Balls) if (Bo && Bo->PlayerIndex == F.Owner) Ow = Bo;
+						if (!Ow || Ow->bOut || !Ow->Sphere) bDrop = true;
+						else
+						{
+							bool bAny = false;
+							const bool bRoll = (G->Phase == EZoogiPhase::Rolling || G->Phase == EZoogiPhase::Resolving) && G->ActivePlayer == F.Owner;
+							const float OwSp = Ow->GetBallVelocity().Size2D();
+							for (int32 kb = 0; kb < 2; ++kb)
+							{
+								AZoogiBall* R = kb == 0 ? F.B.Get() : F.B2.Get();
+								const float Rest = kb == 0 ? F.Sp1 : F.Sp2;
+								double& Done = kb == 0 ? F.P.X : F.P.Y;
+								UCableComponent* Cb = F.Cab[kb].Get();
+								if (!R || R->bOut || !R->Sphere || Done > 0.0) { if (Cb) Cb->DestroyComponent(); F.Cab[kb] = nullptr; continue; }
+								bAny = true;
+								FVector D = Ow->BallLocation() - R->BallLocation(); D.Z = 0.f;
+								const float Dist = D.Size(); const FVector Dir = Dist > 1.f ? D / Dist : FVector::ForwardVector;
+								const float Stretch = Dist - Rest;
+								const float T01 = FMath::Clamp(Stretch / 900.f, 0.f, 1.f);
+								if (Cb)
+								{	// taut band: thinner and red-hot; slack band: thick and blue
+									Cb->CableWidth = FMath::Lerp(7.f, 3.f, T01);
+									if (UMaterialInstanceDynamic* Md = Cast<UMaterialInstanceDynamic>(Cb->GetMaterial(0))) Md->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(FLinearColor(0.3f, 0.75f, 1.f), FLinearColor(1.f, 0.2f, 0.1f), T01));
+								}
+								if (!bRoll || Stretch <= 0.f) continue; // aiming, someone else's turn, or slack: nothing
+								const float Mr = FMath::Clamp(R->Def.MassRatio() / FMath::Max(Ow->Def.MassRatio(), 0.1f), 0.4f, 2.5f);
+								const float Acc = 1.1f * Stretch; // the stretched band holds the rival (a little give) ...
+								R->Sphere->WakeAllRigidBodies();
+								R->Sphere->SetPhysicsLinearVelocity(R->GetBallVelocity() + Dir * Acc * Dtp / Mr);
+								Ow->Sphere->SetPhysicsLinearVelocity(Ow->GetBallVelocity() - Dir * Acc * 0.18f * Mr * Dtp); // ... and slows the caster a little
+								const bool bSnap = Stretch > 900.f;
+								const bool bStop = Stretch > 120.f && OwSp < 170.f && G->PhaseTime > 0.4f;
+								if (bSnap || bStop)
+								{	// let go: the rival flies toward the caster and past it
+									Done = 1.0;
+									const float Fling = FMath::Clamp(1200.f + 2.2f * Stretch, 1200.f, 3200.f) / FMath::Sqrt(Mr);
+									R->Sphere->SetPhysicsLinearVelocity(Dir * Fling + FVector(0, 0, 50.f));
+									R->LastHitPlayer = F.Owner;
+									AZoogiFX::Spawn(Wp, R->BallLocation(), FLinearColor(1.f, 0.4f, 0.15f), 70.f, 0.35f, true, 8.f);
+									if (Cb) Cb->DestroyComponent(); F.Cab[kb] = nullptr;
+									G->PublicPopup(TEXT("SLINGSHOT!"), R->BallLocation() + FVector(0, 0, 190.f), FLinearColor(1.f, 0.55f, 0.2f));
+									ZoogiUtil::PlaySfx(G, TEXT("Whoosh"), 0.9f, 1.25f);
+									ZoogiUtil::PlaySfx(G, TEXT("HitClick"), 0.6f, 1.4f);
+									UE_LOG(LogZoogi, Log, TEXT("SKILL tether band: P%d slingshot toward P%d (%s) at %.0f cm stretch -> %.0f cm/s"), R->PlayerIndex + 1, F.Owner + 1, bSnap ? TEXT("snap") : TEXT("caster stopped"), Stretch, Fling);
+								}
+							}
+							if (!bAny) bDrop = true;
+						}
+						if (bDrop) for (int32 c = 0; c < 2; ++c) if (UCableComponent* Cc = F.Cab[c].Get()) { Cc->DestroyComponent(); F.Cab[c] = nullptr; }
 					}
 					else if (F.Kind == NK_Tether)
 					{
@@ -2975,10 +3401,10 @@ namespace ZoogiSkills
 				// b96b (Evan): no replay - the forming plays once, then it is paused fully closed
 				if (!Sh.bFrozen && FPlatformTime::Seconds() - Sh.CastAt > 0.9) { Sh.bFrozen = true; if (AZoogiFabFX* F = Sh.Fx.Get()) if (F->NC) F->NC->SetPaused(true); }
 				if (Sh.HitAt >= 0.f && T - Sh.HitAt > 0.6f) Sh.HitAt = -1.f;
-				if (WoodLock() && G->ActivePlayer != B->PlayerIndex)
+				if (WoodLock() && (G->ActivePlayer != B->PlayerIndex || G->TurnCounter == Sh.Turn)) // b379 (Evan: "stop the player in its place and never slide"): locked from the moment it is cast
 				{	// b177k (Evan: "the wood shield can't move no matter what"): once it settles it is a fixed wall - shots bounce off it,
 					// blasts and pushes don't move it - until this Zoogi's own next turn
-					if (!Sh.bLocked && (B->GetBallVelocity().Size() < 40.f || FPlatformTime::Seconds() - Sh.CastAt > 2.0))
+					if (!Sh.bLocked)
 					{
 						Sh.bLocked = true; Sh.Anchor = B->Sphere->GetComponentLocation();
 						B->Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector); B->Sphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
@@ -3021,6 +3447,9 @@ namespace ZoogiSkills
 
 	bool EffectBusy() { const double D = FPlatformTime::Seconds() - GLastCastAt; return D < 0.7 || (D < 2.5 && Events.Num() > 0); } // b190 FAST FX: was 1.6 / 4.0
 	bool CpuPicking() { return Picking() && S.bCpu; }
+	static bool GSelfCastNow = false; // b335
+	static bool GCastAtNow = false; static FVector GCastAtP = FVector::ZeroVector; // b355: an Awaken centred on its landing point
+	void SelfCast(AZoogiGameMode* G, FName Id) { GSelfCastNow = true; CpuCast(G, Id); GSelfCastNow = false; }
 	void CpuCast(AZoogiGameMode* G, FName Id)
 	{
 		if (Id == FName(TEXT("skill_lab"))) return; // b107: a CPU never opens the lab
@@ -3031,6 +3460,7 @@ namespace ZoogiSkills
 		S.Id = Id; S.Aim = D->Aim; S.R = D->R; S.Count = D->Count; S.Caster = B;
 		S.Origin = B->BallLocation(); S.FloorZ = B->BallLocation().Z - ZoogiConst::ZoogiRadius; S.Range = FMath::Max(400.f, G->ArcRange()) * RangeMul(Id); // b178k
 		if (D->Aim == EAim::Self) { S.bOn = true; S.bConfirmed = true; Execute(G, B, Id); return; }
+		if (GCastAtNow) { S.Origin = FVector(GCastAtP.X, GCastAtP.Y, S.Origin.Z); S.Range = 5000.f; } // b355: aimed from the landing point
 		TArray<AActor*> Cand; Candidates(G, Cand);
 		// a person picks rivals first, then whatever is closest
 		Cand.Sort([&](const AActor& X, const AActor& Y)
@@ -3056,6 +3486,8 @@ namespace ZoogiSkills
 				if (N > BestN) { BestN = N; Fwd = Sum / FMath::Max(W, 1.f); }
 			}
 		}
+		const FVector Toward = Fwd; // b335: where the best target is (for the direction of a self wall)
+		if ((GSelfCastNow || GCastAtNow) && (D->Aim == EAim::Area || D->Aim == EAim::Spots)) Fwd = S.Origin; // b335: the power goes off where the Zoogi is (b355: where the Awaken landed)
 		S.CpuCtr = ClampRange(Fwd);
 		S.CpuA = ClampRange(S.Origin + (Fwd - S.Origin) * 0.5f + FVector(0, 250.f, 0)); S.CpuB = ClampRange(S.Origin + (Fwd - S.Origin) * 0.5f - FVector(0, 250.f, 0));
 		if (bSmart && D->Aim == EAim::Line)
@@ -3089,10 +3521,24 @@ namespace ZoogiSkills
 			FVector Dir = (Fwd - S.Origin).GetSafeNormal2D(); if (Dir.IsNearlyZero()) Dir = FVector(1.f, 0.f, 0.f);
 			S.CpuA = ClampRange(S.Origin + Dir * 70.f); S.CpuB = ClampRange(Fwd + Dir * 160.f);
 		}
+		if (GSelfCastNow && D->Aim == EAim::Line && !IsPackLine(Id))
+		{	// b335: a wall rises right in front of the Zoogi, across the way to its best target
+			FVector Dir = (Toward - S.Origin).GetSafeNormal2D(); if (Dir.IsNearlyZero()) Dir = FRotator(0.f, B->AimYaw, 0.f).Vector();
+			const FVector Ctr = S.Origin + Dir * 170.f, Perp(-Dir.Y, Dir.X, 0.f);
+			S.CpuA = ClampRange(Ctr + Perp * 280.f); S.CpuB = ClampRange(Ctr - Perp * 280.f);
+		}
 		for (int32 k = 0; k < Cand.Num() && k < D->Count; ++k) S.CpuTargets.Add(Cand[k]);
 		for (int32 k = 0; k < D->Count; ++k) S.CpuSpots.Add(ClampRange(Fwd + FVector(FMath::Cos(k * 2.1f), FMath::Sin(k * 2.1f), 0.f) * 220.f));
 		S.Ctr = S.A = S.B = S.Origin;
 		S.bOn = true; S.bCpu = true; S.OpenedAt = FPlatformTime::Seconds();
+		static const bool bShowCpu = FParse::Param(FCommandLine::Get(), TEXT("ZoogiCpuMenu"));
+		if (!bShowCpu)
+		{	// b320 (Evan): no visible CPU target pick - it fires straight away
+			S.Targets = S.CpuTargets; S.Spots = S.CpuSpots; S.Ctr = S.CpuCtr; S.A = S.CpuA; S.B = S.CpuB; S.bConfirmed = true;
+			UE_LOG(LogZoogi, Log, TEXT("SKILL cpu P%d casts %s at once (no pick shown, %d targets)"), B->PlayerIndex + 1, *Id.ToString(), S.CpuTargets.Num());
+			Execute(G, B, Id);
+			return;
+		}
 		const int32 N = (S.Aim == EAim::Tap || S.Aim == EAim::MultiTap) ? S.CpuTargets.Num() : (S.Aim == EAim::Spots ? S.CpuSpots.Num() : 1);
 		S.CpuFireAt = bBlock ? S.OpenedAt + 0.35 + FMath::FRandRange(0.f, 0.15f) /* b244: a quick reaction, still rolling */ : S.OpenedAt + 1.5 + 0.35 * FMath::Max(0, N - 1) + FMath::FRandRange(0.f, 0.5f);
 		ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 0.7f, 1.3f);
@@ -3141,9 +3587,10 @@ namespace ZoogiSkills
 		return true;
 	}
 	// ---- b80 bolt balls
-	struct FBoltShot { TWeakObjectPtr<AActor> Vis; FVector P = FVector::ZeroVector, D = FVector::ForwardVector; float Age = 0.f, Spark = 0.f; int32 Owner = -1; float GroundZ = -1e9f; bool b3D = false; bool bStop = false; FVector Stop = FVector::ZeroVector; }; // b152a: GroundZ / b3D - aimed down at the floor
+	struct FBoltShot { TWeakObjectPtr<AActor> Vis; FVector P = FVector::ZeroVector, D = FVector::ForwardVector; float Age = 0.f, Spark = 0.f; int32 Owner = -1; float GroundZ = -1e9f; bool b3D = false; bool bShock = false; bool bStop = false; FVector Stop = FVector::ZeroVector; TWeakObjectPtr<AActor> Skip; int32 Gen = 0; }; // b395: Skip = the charged orb that fired it, Gen = how many orbs it came through // b152a: GroundZ / b3D - aimed down at the floor
 	static TWeakObjectPtr<const AZoogiGameMode> GBoltG;
 	static TMap<int32, int32> GBolts;
+	static TSet<int32> GShockHeld; // b394: bolts held by STATIC SHOCK (the Bolt Balls electricity round the marble, then they fire yellow)
 	static TArray<FBoltShot> GBoltShots;
 	static float GStemT = 0.f;
 	// b81 (Evan: "Bolt Balls look amazing but still not the intended purple lightning"): KriptoFX-style purple ground-strike arcs,
@@ -3186,17 +3633,20 @@ namespace ZoogiSkills
 		C->SetWorldLocationAndRotation((P0 + P1) * 0.5f, FRotationMatrix::MakeFromZ(D / L).Rotator());
 		C->SetWorldScale3D(FVector(Th / 100.f, Th / 100.f, L / 100.f));
 	}
-	static void StrikeStems(UWorld* W, FStem& St, const AZoogiBall* B, int32 N, float Tm)
+	static void StrikeStemsAt(UWorld* W, FStem& St, const FVector& Ctr, float Rad, int32 N, float Tm, float K);
+	static void StrikeStems(UWorld* W, FStem& St, const AZoogiBall* B, int32 N, float Tm) { StrikeStemsAt(W, St, B->BallLocation(), ZoogiConst::ZoogiRadius, N, Tm, 1.f); }
+	// b398: the same three thin arcs round any centre (a STATIC SHOCK charged orb uses them, K = size)
+	static void StrikeStemsAt(UWorld* W, FStem& St, const FVector& Ctr, float Rad, int32 N, float Tm, float K)
 	{
-		const FVector Top = B->BallLocation() + FVector(0.f, 0.f, ZoogiConst::ZoogiRadius * 0.55f);
-		const float FloorZ = B->BallLocation().Z - ZoogiConst::ZoogiRadius + 2.f;
+		const FVector Top = Ctr + FVector(0.f, 0.f, Rad * 0.55f);
+		const float FloorZ = Ctr.Z - Rad + 2.f;
 		for (int32 k = 0; k < StemMax; ++k)
 		{
 			const bool bOn = k < N;
 			const float Ang = FMath::DegreesToRadians(Tm * 40.f + k * 120.f + FMath::FRandRange(-12.f, 12.f));
-			const float Reach = FMath::FRandRange(150.f, 210.f);
-			const FVector End(B->BallLocation().X + FMath::Cos(Ang) * Reach, B->BallLocation().Y + FMath::Sin(Ang) * Reach, FloorZ);
-			const FVector Mid = (Top + End) * 0.5f + FVector(0.f, 0.f, FMath::FRandRange(70.f, 120.f));
+			const float Reach = FMath::FRandRange(150.f, 210.f) * K;
+			const FVector End(Ctr.X + FMath::Cos(Ang) * Reach, Ctr.Y + FMath::Sin(Ang) * Reach, FloorZ);
+			const FVector Mid = (Top + End) * 0.5f + FVector(0.f, 0.f, FMath::FRandRange(70.f, 120.f) * K);
 			FVector Prev = Top;
 			for (int32 i = 1; i <= StemSegs; ++i)
 			{
@@ -3241,11 +3691,151 @@ namespace ZoogiSkills
 		}
 		UE_LOG(LogZoogi, Log, TEXT("VOLCANO meteor strike at (%.0f, %.0f)"), At.X, At.Y);
 	}
+	bool FieldPickup(AZoogiGameMode* G, AZoogiBall* B, FName Id)
+	{
+		if (!G || !B || B->bOut) return false;
+		if (Id == FName(TEXT("rune_seal")))
+		{
+			if (!B->bCPU) { ZoogiItems::Give(G, B->PlayerIndex, Id, 1); G->PublicPopup(TEXT("RUNE SEAL -> ITEM"), B->BallLocation() + FVector(0, 0, 170.f), FLinearColor(0.75f, 0.45f, 1.f)); return true; }
+			AZoogiBall* Best = nullptr; float Bd = 1e9f;
+			for (AZoogiBall* O : G->Balls) if (O && O != B && !O->bOut && !G->IsAlly(B, O)) { const float D = FVector::Dist2D(O->BallLocation(), B->BallLocation()); if (D < Bd) { Bd = D; Best = O; } }
+			if (!Best) return true;
+			GSealUntil.Add(Best->PlayerIndex, G->TurnCounter + FMath::Max(2, G->Balls.Num()));
+			G->PublicPopup(TEXT("SEALED - NO SKILLS OR REACTION NEXT TURN"), Best->BallLocation() + FVector(0, 0, 150.f), FLinearColor(0.75f, 0.45f, 1.f));
+			AZoogiFX::Spawn(G->GetWorld(), Best->BallLocation(), FLinearColor(0.7f, 0.4f, 1.f), 160.f, 2.f, true, 8.f, Best);
+			UE_LOG(LogZoogi, Log, TEXT("PICKUP rune seal: CPU P%d seals P%d"), B->PlayerIndex + 1, Best->PlayerIndex + 1);
+			return true;
+		}
+		if (Id != FName(TEXT("ricochet")) && Id != FName(TEXT("star_magnet"))) return false;
+		if (Picking()) return false;
+		GAwakenNext = true;
+		Execute(G, B, Id);
+		return true;
+	}
+	bool BossCast(AZoogiGameMode* G, FName Id, AZoogiBall* T)
+	{
+		if (!G || !G->GetWorld() || !T || T->bOut) return false;
+		UWorld* W = G->GetWorld();
+		const int32 NPl = FMath::Max(1, G->Balls.Num());
+		const FVector Tp = T->BallLocation(), Fl = Tp - FVector(0, 0, ZoogiConst::ZoogiRadius - 3.f);
+		const FVector C0 = G->Arena ? G->Arena->GetActorLocation() : FVector::ZeroVector;
+		FVector Out = Tp - C0; Out.Z = 0.f; Out = Out.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		UZoogiFunSys* Fc = UZoogiFunSys::Get(G);
+		if (Id == FName(TEXT("tide_shift")))
+		{	// the arena tilts toward the edge behind the target for a round
+			FNewFx F; F.Kind = NK_Tide; F.Dir = Out; F.Owner = -1; F.Until = G->TurnCounter + NPl; NewFx.Add(F);
+			if (Fc) Fc->PublicCallout(TEXT("BOSS: TIDE SHIFT!"), TEXT("THE ARENA TILTS - EVERYTHING DRIFTS TO THE EDGE"), FLinearColor(0.3f, 0.75f, 1.f), 1.8f, 1.f);
+			ZoogiUtil::PlaySfx(G, TEXT("Rumble"), 0.8f, 1.f);
+		}
+		else if (Id == FName(TEXT("hex")))
+		{
+			FNewFx F; F.Kind = NK_Hex; F.B = T; F.Owner = -1; F.Until = G->TurnCounter + NPl; NewFx.Add(F);
+			AZoogiFX::Spawn(W, Tp, FLinearColor(0.75f, 0.25f, 1.f), 170.f, 0.7f, true, 12.f);
+			AZoogiFX::Niagara(W, TEXT("NS_Burst_Purple"), Tp);
+			G->PublicPopup(TEXT("HEXED: NO AIM LINE, 70% POWER"), Tp + FVector(0, 0, 190.f), FLinearColor(0.8f, 0.4f, 1.f));
+			if (Fc) Fc->PublicCallout(TEXT("BOSS: HEX!"), FString::Printf(TEXT("P%d IS HEXED FOR A ROUND"), T->PlayerIndex + 1), FLinearColor(0.8f, 0.4f, 1.f), 1.6f, 1.f);
+		}
+		else if (Id == FName(TEXT("pillar_field")))
+		{	// stone pillars burst up around the target and shove everything back; they stay a round as pinball posts
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const FVector Sp = Fl + FRotator(0.f, 120.f * k + FMath::FRand() * 40.f, 0.f).Vector() * 220.f;
+				FNewFx F; F.Kind = NK_Pad; F.P = Sp; F.Owner = -1; F.Until = G->TurnCounter + NPl; F.NextFx = 1e18; F.Sp2 = 185.f; NewFx.Add(F);
+				AZoogiFabFX::Play(W, TEXT("/Game/EarthbenderV1/Particles/NiagaraSystems/NS_Earthbender_V44.NS_Earthbender_V44"), Sp, 1.f, 2.5f);
+				Blast(G, Sp, 220.f, 900.f, 300.f, nullptr, -1);
+			}
+			ZoogiUtil::PlaySfx(G, TEXT("RockCrack"), 1.f, 0.8f);
+			if (Fc) Fc->PublicCallout(TEXT("BOSS: PILLAR FIELD!"), TEXT("STONE PILLARS SHOVE YOU BACK"), FLinearColor(0.75f, 0.6f, 0.35f), 1.6f, 1.f);
+		}
+		else if (Id == FName(TEXT("fault_line")))
+		{	// a crack opens across the target - its outer side tips to the edge
+			const FVector N = Out, Dl(-N.Y, N.X, 0.f);
+			FNewFx F; F.Kind = NK_Fault; F.P = Fl - N * 120.f; F.Dir = N; F.Owner = -1; F.Until = G->TurnCounter + NPl; F.NextFx = FPlatformTime::Seconds() + 2.5; NewFx.Add(F);
+			for (int32 k = -2; k <= 2; ++k)
+			{
+				const FVector Sp = Fl - N * 120.f + Dl * 180.f * k;
+				AZoogiFabFX::Play(W, TEXT("/Game/EarthbenderV1/Particles/NiagaraSystems/NS_Earthbender_V45.NS_Earthbender_V45"), Sp, 0.9f, 2.5f);
+				Blast(G, Sp + N * 60.f, 170.f, 800.f, 200.f, nullptr, -1);
+			}
+			AZoogiCrackFX::OnImpact(W, Fl, 26000.f, EZoogiArtifact::None);
+			ZoogiUtil::PlaySfx(G, TEXT("RockCrack"), 1.f, 0.7f);
+			if (Fc) Fc->PublicCallout(TEXT("BOSS: FAULT LINE!"), TEXT("THE GROUND CRACKS AND TIPS TO THE EDGE"), FLinearColor(0.75f, 0.6f, 0.35f), 1.6f, 1.f);
+		}
+		else return false;
+		UE_LOG(LogZoogi, Log, TEXT("BOSS attack %s at P%d"), *Id.ToString(), T->PlayerIndex + 1);
+		return true;
+	}
+	void WorldGlacierLance(AZoogiGameMode* G, const FVector& At, float R)
+	{	// b338: an ice lance bursts out of the floor - every Zoogi / orb in the circle flies up and out of the arena (the last hitter keeps the KO credit)
+		if (!G || !G->GetWorld()) return;
+		UWorld* W = G->GetWorld();
+		AZoogiFabFX::Play(W, TEXT("/Game/IceAttack/IceAttack/Particles/NiagaraSystems/NS_IceAttackV08.NS_IceAttackV08"), At, 0.8f, 2.5f);
+		AZoogiFX::Spawn(W, At + FVector(0, 0, 6.f), FLinearColor(0.7f, 0.92f, 1.f), R + 40.f, 0.6f, true, 14.f);
+		AZoogiFX::Niagara(W, TEXT("NS_Burst_Blue"), At + FVector(0, 0, 40.f));
+		AZoogiFX::BigBlastShake(W, 0.8f);
+		ZoogiUtil::PlaySfx(G, TEXT("RockShatter"), 1.f, 0.9f);
+		const FVector C0 = G->Arena ? G->Arena->GetActorLocation() : FVector::ZeroVector;
+		int32 N = 0;
+		auto Fling = [&](UPrimitiveComponent* Body, const FVector& P)
+		{
+			if (!Body || !Body->IsSimulatingPhysics() || FVector::Dist2D(P, At) > R) return false;
+			FVector Out = P - C0; Out.Z = 0.f; Out = Out.GetSafeNormal(UE_SMALL_NUMBER, FRotator(0.f, FMath::FRand() * 360.f, 0.f).Vector());
+			Body->WakeAllRigidBodies();
+			Body->SetPhysicsLinearVelocity(Out * 2600.f + FVector(0, 0, 1250.f));
+			return true;
+		};
+		for (AZoogiBall* B : G->Balls) if (B && !B->bOut && Fling(B->Sphere, B->BallLocation())) { ++N; G->PublicPopup(TEXT("LAUNCHED!"), B->BallLocation() + FVector(0, 0, 140.f), FLinearColor(0.6f, 0.9f, 1.f)); }
+		for (AZoogiOrb* O : G->Orbs) if (O && !O->bOut && Fling(O->Sphere, O->OrbLocation())) ++N;
+		UE_LOG(LogZoogi, Log, TEXT("FROZEN glacier lance at (%.0f, %.0f): %d launched"), At.X, At.Y, N);
+	}
+	bool BeginFreeCast(AZoogiGameMode* G, AZoogiBall* B, FName Id, int32 Cost)
+	{	// b334: the same pick a COMBO cast opens (the world waits), paid on FIRE
+		const FDef* Dc = Find(Id);
+		if (!G || !B || !Dc || Picking()) return false;
+		Reset();
+		S.Slot = -1; S.Id = Id; S.Aim = Dc->Aim; S.R = Dc->R; S.Count = Dc->Count; S.Caster = B; S.bComboCast = true; S.bFreeCast = true; S.FreeCost = Cost;
+		S.Origin = B->BallLocation(); S.FloorZ = B->BallLocation().Z - ZoogiConst::ZoogiRadius;
+		S.Range = FMath::Max(400.f, G->ArcRange()) * RangeMul(Id);
+		S.bOn = true; S.OpenedAt = FPlatformTime::Seconds();
+		FVector AimAt = S.Origin + FRotator(0.f, B->AimYaw, 0.f).Vector() * S.Range * 0.5f;
+		float BestD = 1e9f;
+		for (AZoogiBall* O : G->Balls) if (O && O != B && !O->bOut && !G->IsAlly(B, O)) { const float Dd = FVector::Dist2D(O->BallLocation(), S.Origin); if (Dd < BestD) { BestD = Dd; AimAt = O->BallLocation(); } }
+		S.Ctr = ClampRange(AimAt, 0.f); S.A = S.B = S.Ctr;
+		ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 0.7f, 1.3f);
+		UE_LOG(LogZoogi, Log, TEXT("GUARD pick open %s P%d (%d SP on FIRE)"), *Id.ToString(), B->PlayerIndex + 1, Cost);
+		return true;
+	}
+	bool TetherAwayDir(AZoogiGameMode* G, int32 Pi, FVector& OutDir)
+	{	// b368 test helper: the direction away from the middle of this player's two banded rivals
+		AZoogiBall* Ow = nullptr; if (G) for (AZoogiBall* Bo : G->Balls) if (Bo && Bo->PlayerIndex == Pi) Ow = Bo;
+		if (!Ow) return false;
+		for (const FNewFx& F : NewFx) if (F.Kind == NK_Tether && F.bArmed && F.Owner == Pi && F.B.IsValid() && F.B2.IsValid())
+		{
+			const FVector Mid = (F.B->BallLocation() + F.B2->BallLocation()) * 0.5f;
+			OutDir = (Ow->BallLocation() - Mid).GetSafeNormal2D();
+			return !OutDir.IsNearlyZero();
+		}
+		return false;
+	}
+	bool BeginRollGuard(AZoogiGameMode* G, AZoogiBall* B, FName Id, int32 Cost)
+	{	// b366 (Evan: "Guard should be visible and selectable during rolls"): the GUARD pick opened from the roll GUARD pad
+		if (!BeginFreeCast(G, B, Id, Cost)) return false;
+		S.bRollGuard = true;
+		return true;
+	}
+	bool BeginPowerPick(AZoogiGameMode* G, AZoogiBall* B, FName Id)
+	{
+		if (!BeginFreeCast(G, B, Id, 0)) return false;
+		S.bPowerPick = true;
+		if (UZoogiFunSys* F = UZoogiFunSys::Get(G)) F->PublicCallout(TEXT("SUPERPOWER!"), TEXT("PICK THE TARGET - THEN FIRE"), FLinearColor(1.f, 0.15f, 0.2f), 2.f, 1.1f);
+		UE_LOG(LogZoogi, Log, TEXT("POWER pick open %s P%d"), *Id.ToString(), B->PlayerIndex + 1);
+		return true;
+	}
 	bool BeginWeapon(AZoogiGameMode* G, AZoogiBall* B, FName W)
 	{
 		if (!G || !B || Picking() || ZoogiItems::UsedThisTurn(G, B->PlayerIndex) || ZoogiItems::Count(G, B->PlayerIndex, W) <= 0) return false;
 		if (W == FName(TEXT("grenade"))) return BeginGrenade(G, B);
-		const FName Sk = W == FName(TEXT("apple")) ? FName(TEXT("golden_apple")) : W == FName(TEXT("sword")) ? FName(TEXT("sword_slash")) : W == FName(TEXT("staff")) ? FName(TEXT("water_cannon")) : W == FName(TEXT("gatling")) ? FName(TEXT("gattling_turret")) : FName(TEXT("halo_disc"));
+		const FName Sk = (W == FName(TEXT("bounce_pad")) || W == FName(TEXT("decoy")) || W == FName(TEXT("rune_seal"))) ? W /* b338 */ : W == FName(TEXT("apple")) ? FName(TEXT("golden_apple")) : W == FName(TEXT("sword")) ? FName(TEXT("sword_slash")) : W == FName(TEXT("staff")) ? FName(TEXT("water_cannon")) : W == FName(TEXT("gatling")) ? FName(TEXT("gattling_turret")) : FName(TEXT("halo_disc"));
 		const FDef* D = Find(Sk);
 		if (!D) return false;
 		Reset();
@@ -3292,6 +3882,7 @@ namespace ZoogiSkills
 		const FName Sw(TEXT("energy_shockwave"));
 		const FDef* Dg = Find(Sw);
 		if (!G || !B || !Dg) return;
+		ZoogiDrill::OnGrenade(G, At, Dg->R); // b385 frost mites
 		const FPick Saved = S; // a pick the player opened meanwhile survives the blast
 		Reset();
 		S.Slot = -1; S.Id = Sw; S.Aim = EAim::Area; S.R = Dg->R; S.Count = 1; S.Caster = B;
@@ -3387,7 +3978,11 @@ namespace ZoogiSkills
 		if (!BoltReady(G)) return false;
 		AZoogiBall* B = G->GetActiveBall();
 		if (int32* N = GBolts.Find(B->PlayerIndex)) { if (--(*N) <= 0) GBolts.Remove(B->PlayerIndex); }
-		return BoltFireAt(G, B, B->BallLocation(), nullptr);
+		GNextBoltShock = GShockHeld.Contains(B->PlayerIndex); // b394: a held STATIC SHOCK bolt
+		const bool bFired = BoltFireAt(G, B, B->BallLocation(), nullptr);
+		GNextBoltShock = false;
+		if (BoltCount(G, B->PlayerIndex) <= 0) GShockHeld.Remove(B->PlayerIndex);
+		return bFired;
 	}
 	// b195 (Evan: "Gattling burst / rapid should look and work like Bolt Balls"): one Bolt Balls shot from From (the Zoogi, or a
 	// turret), at Prefer (or the closest thing in reach) - the same purple bolt, the same blast where it hits
@@ -3416,7 +4011,7 @@ namespace ZoogiSkills
 		if (AimPt) Best = nullptr; // b200: straight at the tapped circle
 		FVector Dir = AimPt ? (*AimPt - From).GetSafeNormal2D() : (Best ? (Best->GetActorLocation() - From).GetSafeNormal2D() : B->GetBallVelocity().GetSafeNormal2D());
 		if (Dir.IsNearlyZero()) Dir = FRotator(0.f, B->AimYaw, 0.f).Vector();
-		FBoltShot Bs; Bs.P = bOldAim ? From + Dir * (ZoogiConst::ZoogiRadius + 20.f) : From; Bs.D = Dir; Bs.Owner = B->PlayerIndex; // b128: from the Zoogi's centre (the path check covers the first metre)
+		FBoltShot Bs; Bs.P = bOldAim ? From + Dir * (ZoogiConst::ZoogiRadius + 20.f) : From; Bs.D = Dir; Bs.Owner = B->PlayerIndex; Bs.bShock = GNextBoltShock; Bs.Skip = GNextBoltSkip; Bs.Gen = GNextBoltGen; // b128: from the Zoogi's centre (the path check covers the first metre)
 		static const bool bFlat = FParse::Param(FCommandLine::Get(), TEXT("ZoogiFlatBolts"));
 		if (!bFlat && !bOldAim)
 		{	// b152a (Evan): always at ground level - from the air the bolt flies down to its target on the floor
@@ -3447,7 +4042,7 @@ namespace ZoogiSkills
 			M->SetStaticMesh(ZoogiUtil::BasicShape(TEXT("Sphere")));
 			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			M->SetCastShadow(false);
-			M->SetMaterial(0, ZoogiUtil::FxMID(A, GBoltPurple, 16.f)); // b81: purple
+			M->SetMaterial(0, ZoogiUtil::FxMID(A, Bs.bShock ? FLinearColor(1.f, 0.9f, 0.25f) : GBoltPurple, 16.f)); // b81: purple; b392: static shock = yellow
 			A->SetActorScale3D(FVector(0.55f, 0.55f, 0.55f));
 			Bs.Vis = A;
 		}
@@ -3458,6 +4053,63 @@ namespace ZoogiSkills
 		GBoltShots.Add(Bs);
 		UE_LOG(LogZoogi, Log, TEXT("BOLT BALLS: P%d fires (%d left) at %s"), B->PlayerIndex + 1, BoltCount(G, B->PlayerIndex), Best ? *Best->GetName() : TEXT("ahead"));
 		return true;
+	}
+	// ---- b392 STATIC SHOCK bolts
+	struct FShockOrb { TWeakObjectPtr<AZoogiOrb> O; int32 Owner = -1, Until = -1; float Spark = 0.f; int32 Gen = 1; float ArmAt = 0.f; bool bCalm = false; float Crack = 0.f; /* b395 */ FStem Stem; float StemT = 0.f; /* b398 */ TArray<TWeakObjectPtr<AZoogiBall>> Zapped; };
+	static TArray<FShockOrb> GShockOrbs;
+	static void ShockBall(AZoogiGameMode* G, AZoogiBall* Bz, const TCHAR* Line)
+	{
+		if (!G || !Bz) return;
+		if (Bz->Artifact) { Bz->Artifact->Status = EZoogiStatus::Shocked; Bz->Artifact->StatusTurns = 1; }
+		G->PublicPopup(Line, Bz->BallLocation() + FVector(0, 0, 160.f), FLinearColor(1.f, 0.9f, 0.3f));
+		AZoogiFX::Spawn(G->GetWorld(), Bz->BallLocation(), FLinearColor(1.f, 0.9f, 0.3f), 140.f, 1.2f, false, 8.f, Bz);
+		AZoogiFX::Stylized(G->GetWorld(), TEXT("ElectricShock"), Bz->BallLocation(), 0.8f);
+		ZoogiUtil::PlaySfx(G, TEXT("Zap"), 0.9f, 1.1f);
+	}
+	static void ShockStrike(AZoogiGameMode* G, AZoogiBall* Hit, AZoogiOrb* HitOrb, int32 Owner, const FVector& At, int32 Gen = 0)
+	{
+		if (Hit && Hit->PlayerIndex != Owner) { ShockBall(G, Hit, TEXT("SHOCKED - NEXT SHOT MAX 70%")); UE_LOG(LogZoogi, Log, TEXT("SKILL static shock bolt: P%d shocked"), Hit->PlayerIndex + 1); }
+		if (HitOrb && !HitOrb->bOut)
+		{
+			if (Gen >= 2) return; // b395: a chain stops after two orbs (no endless orb-to-orb lightning)
+			for (FShockOrb& So : GShockOrbs) if (So.O.Get() == HitOrb) { So.Until = G->TurnCounter + FMath::Max(2, G->Balls.Num()); return; }
+			FShockOrb So; So.O = HitOrb; So.Owner = Owner; So.Until = G->TurnCounter + FMath::Max(2, G->Balls.Num()); So.Gen = Gen + 1; So.ArmAt = G->GetWorld()->GetTimeSeconds() + 0.5f; GShockOrbs.Add(So);
+			G->PublicPopup(TEXT("CHARGED ORB!"), HitOrb->OrbLocation() + FVector(0, 0, 140.f), FLinearColor(1.f, 0.9f, 0.3f));
+			UE_LOG(LogZoogi, Log, TEXT("SKILL static shock bolt: an orb is charged"));
+		}
+	}
+	static void StaticShockFire(AZoogiGameMode* G, AZoogiBall* Caster)
+	{	// b392 (Evan: "static shock - the three lightning streaks as if I activated Bolt Balls, and every orb or player touched gets that effect")
+		if (!G || !Caster) return;
+		TArray<AActor*> Tg;
+		const FVector Me = Caster->BallLocation(); const float Reach = FMath::Max(900.f, G->ArcRange()) * 1.4f;
+		TArray<TPair<float, AActor*>> Cands;
+		for (AZoogiBall* O : G->Balls) if (O && O != Caster && !O->bOut && !G->IsAlly(Caster, O)) { const float D = FVector::Dist2D(O->BallLocation(), Me); if (D < Reach) Cands.Add({ D * 0.6f, O }); } // rivals first
+		for (AZoogiOrb* O : G->Orbs) if (O && !O->bOut) { const float D = FVector::Dist2D(O->OrbLocation(), Me); if (D < Reach) Cands.Add({ D, O }); }
+		Cands.Sort([](const TPair<float, AActor*>& A, const TPair<float, AActor*>& B) { return A.Key < B.Key; });
+		for (const TPair<float, AActor*>& Cn : Cands) { if (Tg.Num() >= 3) break; Tg.Add(Cn.Value); }
+		TWeakObjectPtr<AZoogiGameMode> WG = G; TWeakObjectPtr<AZoogiBall> WC = Caster;
+		// b394 (Evan: "see the actual electricity effect that Bolt Balls shows surrounding the marble when it has all three, prior to shooting them"):
+		// the three bolts are held first - the same Bolt Balls lightning round the marble - then they fly one by one
+		ArmBolts(G, Caster->PlayerIndex, 3);
+		GShockHeld.Add(Caster->PlayerIndex);
+		AZoogiFX::Stylized(G->GetWorld(), TEXT("ElectricShock"), Me, 0.8f);
+		ZoogiUtil::PlaySfx(G, TEXT("Zap"), 0.8f, 0.8f);
+		const int32 Pi = Caster->PlayerIndex;
+		for (int32 k = 0; k < 3; ++k)
+		{
+			TWeakObjectPtr<AActor> WT = Tg.IsValidIndex(k) ? Tg[k] : nullptr;
+			Later(G, 1.8f + 0.25f * k, [WG, WC, WT, Pi]()
+			{
+				AZoogiGameMode* Gm = WG.Get(); AZoogiBall* Cb = WC.Get(); if (!Gm || !Cb || Cb->bOut) return;
+				if (!GShockHeld.Contains(Pi) || BoltCount(Gm, Pi) <= 0) return; // already fired with SUPERPOWER taps / cleared
+				if (int32* N = GBolts.Find(Pi)) { if (--(*N) <= 0) GBolts.Remove(Pi); }
+				GNextBoltShock = true; BoltFireAt(Gm, Cb, Cb->BallLocation(), WT.Get()); GNextBoltShock = false;
+				if (BoltCount(Gm, Pi) <= 0) GShockHeld.Remove(Pi);
+			});
+		}
+		G->PublicPopup(TEXT("STATIC SHOCK!"), Me + FVector(0, 0, 200.f), FLinearColor(1.f, 0.9f, 0.3f));
+		UE_LOG(LogZoogi, Log, TEXT("SKILL static shock: 3 lightning bolts (%d targets)"), Tg.Num());
 	}
 	static void BoltBlast(AZoogiGameMode* G, const FVector& At, int32 Owner, AZoogiBall* Struck)
 	{
@@ -3494,7 +4146,9 @@ namespace ZoogiSkills
 		if (GBolts.Num() || GBoltShots.Num() || GStems.Num()) UE_LOG(LogZoogi, Log, TEXT("BOLT BALLS cleared (%s)"), Why);
 		for (auto& Kv : GStems) if (AActor* A = Kv.Value.A.Get()) A->Destroy();
 		for (FBoltShot& Bs : GBoltShots) if (AActor* V = Bs.Vis.Get()) V->Destroy();
-		GStems.Reset(); GBoltShots.Reset(); GBolts.Reset();
+		GStems.Reset(); GBoltShots.Reset(); GBolts.Reset(); GShockHeld.Reset();
+		for (FShockOrb& So : GShockOrbs) if (AActor* Sa = So.Stem.A.Get()) Sa->Destroy(); // b398
+		GShockOrbs.Reset();
 	}
 	void ClearField(AZoogiGameMode* G)
 	{
@@ -3517,6 +4171,10 @@ namespace ZoogiSkills
 	}
 	static void BoltTick(AZoogiGameMode* G)
 	{
+		if (G) {	// b392 test (-ZoogiShockTest): P1 casts STATIC SHOCK once, on its 2nd aim
+			static const bool bSt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiShockTest")); static int32 StDone = 0;
+			if (bSt && StDone == 0 && G->TurnCounter >= 2 && G->Phase == EZoogiPhase::Aiming && G->ActivePlayer == 0 && G->PhaseTime > 0.6f && G->Balls.Num() && G->Balls[0]) { StDone = 1; StaticShockFire(G, G->Balls[0]); }
+		}
 		// b86 (Evan: "the yellow electric keeps flashing after exiting and returning to the game"): a new match / the menu / game over
 		// wipes every bolt, stem and shot; the wolf button state goes with it
 		{
@@ -3602,17 +4260,79 @@ namespace ZoogiSkills
 			// b128: swept - anything the bolt passed this frame counts (an orb touching the Zoogi was skipped by the start offset / a long frame)
 			auto Near = [&](const FVector& Q, float Rr) { if (Bs.b3D) return FMath::PointDistToSegment(Q, Prev, Bs.P) < Rr; const FVector2D A(Prev), Bp(Bs.P), Qq(Q); return FMath::PointDistToSegment(FVector(Qq, 0.f), FVector(A, 0.f), FVector(Bp, 0.f)) < Rr; }; // b152a: a downward bolt tests its real path
 			if (Bs.Spark > 0.05f) { Bs.Spark = 0.f; AZoogiFX::Spawn(W, Bs.P, GBoltPurple, 70.f, 0.25f, false, 10.f); }
-			AZoogiBall* Hit = nullptr; bool bBoom = false;
+			AZoogiBall* Hit = nullptr; AZoogiOrb* HitOrb = nullptr; bool bBoom = false;
 			for (AZoogiBall* O : G->Balls) if (O && O->PlayerIndex != Bs.Owner && !O->bOut && Near(O->BallLocation(), ZoogiConst::ZoogiRadius + 40.f)) { Hit = O; bBoom = true; Bs.P = O->BallLocation() - Bs.D * ZoogiConst::ZoogiRadius; break; }
-			if (!bBoom) for (AZoogiOrb* O : G->Orbs) if (O && !O->bOut && Near(O->OrbLocation(), ZoogiConst::OrbRadius + 45.f)) { bBoom = true; Bs.P = FVector(O->OrbLocation().X, O->OrbLocation().Y, Bs.P.Z) - Bs.D * ZoogiConst::OrbRadius; break; } // just in front: the blast throws it along the bolt
+			if (!bBoom) for (AZoogiOrb* O : G->Orbs) if (O && !O->bOut && O != Bs.Skip.Get() && Near(O->OrbLocation(), ZoogiConst::OrbRadius + 45.f)) { bBoom = true; HitOrb = O; Bs.P = FVector(O->OrbLocation().X, O->OrbLocation().Y, Bs.P.Z) - Bs.D * ZoogiConst::OrbRadius; break; } // just in front: the blast throws it along the bolt
 			if (!bBoom && Bs.b3D && Bs.P.Z <= Bs.GroundZ + 15.f) { Bs.P.Z = Bs.GroundZ + 15.f; bBoom = true; } // b152a: it reached the floor - blast there
 			if (!bBoom && Bs.bStop && FVector::DotProduct(Bs.Stop - Bs.P, Bs.D) <= 0.f) { Bs.P = FVector(Bs.Stop.X, Bs.Stop.Y, FMath::Max(Bs.P.Z, Bs.Stop.Z + 15.f)); bBoom = true; } // b200: the tapped circle
 			if (!bBoom && (Bs.Age > 1.4f || FVector::Dist2D(Bs.P, Ctr) > KR + 150.f)) bBoom = true;
 			if (bBoom)
 			{
 				BoltBlast(G, Bs.P, Bs.Owner, Hit);
+				if (Bs.bShock) ShockStrike(G, Hit, HitOrb, Bs.Owner, Bs.P, Bs.Gen);
 				if (AActor* V = Bs.Vis.Get()) V->Destroy();
 				GBoltShots.RemoveAt(i);
+			}
+		}
+		// b392: charged orbs (hit by a STATIC SHOCK bolt) spark, and shock any rival marble that touches them until they wear off
+		for (int32 i = GShockOrbs.Num() - 1; i >= 0; --i)
+		{
+			FShockOrb& So = GShockOrbs[i];
+			AZoogiOrb* O = So.O.Get();
+			if (!O || O->bOut || G->TurnCounter > So.Until) { if (AActor* Sa = So.Stem.A.Get()) Sa->Destroy(); GShockOrbs.RemoveAt(i); continue; }
+			// b395 (Evan: "when touched the other orbs get the effects marked but can't shoot anything"): a charged orb crackles like Bolt Balls,
+			// and the moment anything touches it (a marble, or it gets knocked) it shoots its own yellow lightning bolt at the nearest rival
+			// (else the nearest uncharged orb) - then it is spent
+			// b398 (Evan: "the wrong lighting around the other orbs ... I wanted the three thin blue electric effects"): the Bolt Balls arcs, not sparks / flashes
+			if (!So.Stem.A.IsValid()) So.Stem = MakeStem(W, O->OrbLocation());
+			So.StemT += Dt; if (So.StemT >= 0.05f) { So.StemT = 0.f; StrikeStemsAt(W, So.Stem, O->OrbLocation(), ZoogiConst::OrbRadius, StemMax, W->GetTimeSeconds() + i * 1.7f, 0.65f); }
+			{
+				const float Spd = (O->Sphere && O->Sphere->IsSimulatingPhysics()) ? (float)O->Sphere->GetPhysicsLinearVelocity().Size2D() : 0.f;
+				const float Tn = W->GetTimeSeconds();
+				if (Tn >= So.ArmAt && Spd < 150.f) So.bCalm = true;
+				{	// b395 test (-ZoogiShockTest): the first charged orb gets a knock 1.5 s after it settles, like a marble touching it
+					static const bool bKt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiShockTest")); static int32 KtN = 0;
+					if (bKt && KtN < 1 && So.bCalm && Tn > So.ArmAt + 1.5f && O->Sphere && O->Sphere->IsSimulatingPhysics()) { ++KtN; O->Sphere->SetPhysicsLinearVelocity(FVector(500.f, 0.f, 0.f)); UE_LOG(LogZoogi, Log, TEXT("SHOCK TEST: knock a charged orb")); G->TakeShotDelayed(TEXT("orb_fires"), 0.25f); }
+				}
+				bool bTouch = false;
+				if (Tn >= So.ArmAt)
+				{
+					for (AZoogiBall* Bt : G->Balls) if (Bt && !Bt->bOut && FVector::Dist(Bt->BallLocation(), O->OrbLocation()) < ZoogiConst::ZoogiRadius + ZoogiConst::OrbRadius + 12.f)
+					{
+						bTouch = true;
+						if (Bt->PlayerIndex != So.Owner && !So.Zapped.Contains(Bt)) { So.Zapped.Add(Bt); ShockBall(G, Bt, TEXT("ZAPPED BY A CHARGED ORB!")); }
+					}
+					if (So.bCalm && Spd > 320.f) bTouch = true;
+				}
+				AZoogiBall* Ob = nullptr; for (AZoogiBall* Bq : G->Balls) if (Bq && Bq->PlayerIndex == So.Owner) Ob = Bq;
+				if (bTouch && Ob)
+				{
+					AActor* Tgt = nullptr; float Bd = 1e12f; const FVector Ol = O->OrbLocation(); const float Reach = FMath::Max(900.f, G->ArcRange()) * 1.4f;
+					for (AZoogiBall* Rv : G->Balls) if (Rv && Rv != Ob && !Rv->bOut && !G->IsAlly(Ob, Rv)) { const float D = FVector::Dist2D(Rv->BallLocation(), Ol) * 0.6f; if (D < Reach && D < Bd) { Bd = D; Tgt = Rv; } }
+					if (!Tgt) for (AZoogiOrb* Oo : G->Orbs)
+					{
+						if (!Oo || Oo == O || Oo->bOut) continue;
+						bool bCh = false; for (const FShockOrb& Sx : GShockOrbs) if (Sx.O.Get() == Oo) bCh = true;
+						const float D = FVector::Dist2D(Oo->OrbLocation(), Ol); if (!bCh && D < Reach && D < Bd) { Bd = D; Tgt = Oo; }
+					}
+					if (Tgt)
+					{
+						GNextBoltShock = true; GNextBoltSkip = O; GNextBoltGen = So.Gen;
+						BoltFireAt(G, Ob, Ol + FVector(0, 0, ZoogiConst::ZoogiRadius - ZoogiConst::OrbRadius), Tgt);
+						GNextBoltShock = false; GNextBoltSkip.Reset(); GNextBoltGen = 0;
+						G->PublicPopup(TEXT("CHARGED ORB FIRES!"), Ol + FVector(0, 0, 140.f), FLinearColor(1.f, 0.9f, 0.3f));
+						UE_LOG(LogZoogi, Log, TEXT("SKILL static shock: a charged orb (gen %d) fires a bolt at %s"), So.Gen, *Tgt->GetName());
+					}
+					if (AActor* Sa = So.Stem.A.Get()) Sa->Destroy();
+					GShockOrbs.RemoveAt(i); continue;
+				}
+			}
+			for (AZoogiBall* Bz : G->Balls)
+			{
+				if (!Bz || Bz->bOut || Bz->PlayerIndex == So.Owner || So.Zapped.Contains(Bz)) continue;
+				if (FVector::Dist(Bz->BallLocation(), O->OrbLocation()) > ZoogiConst::ZoogiRadius + ZoogiConst::OrbRadius + 10.f) continue;
+				So.Zapped.Add(Bz); ShockBall(G, Bz, TEXT("ZAPPED BY A CHARGED ORB!"));
+				UE_LOG(LogZoogi, Log, TEXT("SKILL static shock: a charged orb zaps P%d"), Bz->PlayerIndex + 1);
 			}
 		}
 	}
@@ -3628,6 +4348,7 @@ namespace ZoogiSkills
 	static float GuardR() { return 2.f * (ZoogiConst::ZoogiRadius + 36.f); } // b84: twice the b83 dome, about an ice wall tall
 	static bool GuardOn() { static const bool b = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldGuard")); return b; }
 	static void GuardReset(const AZoogiGameMode* G) { if (GGuardG.Get() != G) { for (auto& Kv : GGuards) if (AActor* A = Kv.Value.A.Get()) A->Destroy(); GGuards.Reset(); GGuardG = G; } }
+	bool IsShielded(const AZoogiBall* B) { for (const FShield& Sh : Shields) if (B && Sh.B.Get() == B) return true; return false; } // b373 drill
 	bool GuardBusy(const AZoogiGameMode* G, int32 Player) { if (!GuardOn()) return false; GuardReset(G); return GGuards.Contains(Player); }
 	void GuardArm(AZoogiGameMode* G, int32 Player)
 	{
@@ -3922,7 +4643,25 @@ namespace ZoogiSkills
 			return;
 		}
 		GAwakenNext = true;
+		const FDef* Da = Find(Id);
+		if (!B->bCPU && Da && Da->Aim != EAim::Self && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiAwakenAuto")) && BeginFreeCast(G, B, Id, 0))
+		{	// b336 (Evan): choose where your Awaken lands - the world waits for the pick, FIRE casts it at full strength
+			S.bAwakenPick = true;
+			if (UZoogiFunSys* F = UZoogiFunSys::Get(G)) F->PublicCallout(TEXT("AWAKEN!"), TEXT("PICK WHERE IT LANDS - THEN FIRE"), FLinearColor(1.f, 0.6f, 0.2f), 2.f, 1.1f);
+			return;
+		}
 		if (!AutoCast(G, Id)) GAwakenNext = false;
+	}
+	void AwakenCastAt(AZoogiGameMode* G, AZoogiBall* B, FName Id, const FVector& At)
+	{
+		if (!G || !B) return;
+		if (Id == FName(TEXT("wolf_pack"))) Id = FName(TEXT("energy_shockwave")); // b355 (Evan): the Wolf Pack is its own skill - never part of an Awaken
+		const FDef* D = Find(Id);
+		UE_LOG(LogZoogi, Log, TEXT("AWAKEN power P%d: %s at the landing point (%.0f, %.0f), full strength"), B->PlayerIndex + 1, *Id.ToString(), At.X, At.Y);
+		if (!D) return;
+		GAwakenNext = true;
+		if (D->Aim == EAim::Self) { if (!AutoCast(G, Id)) GAwakenNext = false; return; }
+		GCastAtNow = true; GCastAtP = At; CpuCast(G, Id); GCastAtNow = false;
 	}
 	void LabCast(AZoogiGameMode* G, AZoogiBall* B, FName Id)
 	{

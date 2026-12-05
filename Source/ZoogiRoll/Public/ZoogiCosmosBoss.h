@@ -19,13 +19,23 @@ namespace ZoogiCosmosBoss
 	ZOOGIROLL_API bool Present(const AZoogiGameMode* G);
 	/** b148a: this map's boss ("FROST TITAN" ...) and its colour */
 	ZOOGIROLL_API FString Name();
+	/** b323: a story raid names its titan after the stop (empty = the arena's own titan name) */
+	ZOOGIROLL_API void SetStoryName(const FString& N);
 	/** b151 RAID */
 	ZOOGIROLL_API float Angle();
+	/** b423: how far it has ducked below the rim (0 up .. 1+ down) */
+	ZOOGIROLL_API float DipNow();
 	/** b216: the Tripo titan's middle + half height (Meadow golem / Dark Realm brute), false when there is none */
 	ZOOGIROLL_API bool TitanFocus(FVector& OutCenter, float& OutHalfH);
+	/** b409: the boss head this frame (puppet titan / golem / dragon) - the BOSS HUNT target when no Tripo titan rides the puppet */
+	ZOOGIROLL_API bool HeadPoint(FVector& Out);
 	/** b217: the boss cam is showing the titan - the HUD banners stay off so nothing covers it */
 	ZOOGIROLL_API bool BossCamOn();
 	ZOOGIROLL_API void HoldAt(bool bOn, float AngDeg);
+	/** b428 (Evan: "Dont make the arena boss be in front of the camera view so its not in the shots"): the boss never peeks within HalfDeg of AngDeg (the landmark's side) */
+	ZOOGIROLL_API void Avoid(bool bOn, float AngDeg, float HalfDeg);
+	/** b428: a cinematic shot looks toward AngDeg - a boss within HalfDeg of it jumps round to the far side at once (the cut hides it). Not while a raid / sweep holds it. */
+	ZOOGIROLL_API void ClearView(float AngDeg, float HalfDeg);
 	ZOOGIROLL_API void Flinch();
 	ZOOGIROLL_API void Defeat();
 	ZOOGIROLL_API FLinearColor Tint();

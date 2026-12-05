@@ -47,8 +47,50 @@ extern double GZoogiAttackJoltAt; // b193: ZoogiActionFun.cpp (global)
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
+#include "ZoogiUnlocks.h" // b288
+#include "ZoogiStory.h" // b292
+#include "ZoogiRoyale.h" // b311 BRAWL
+#include "ZoogiSignature.h" // b327
+#include "ZoogiFrontProfile.h" // b338 GUARD slot
+#include "ZoogiBrawlClassic.h" // b366 roll GUARD
+#include "Components/SphereComponent.h" // b342 tether test
+#include "ZoogiFlourish.h" // b408
 
 bool ZoogiFallGuardAirborne(const AZoogiBall* B); // b285: ZoogiGameMode.cpp
+// b380 (Evan: "Guard in the anime is a hex shield - both can be selected"): the GUARD slot skill, and how it is cast
+namespace ZoogiP5Guard
+{
+	FName SkillFor(AZoogiGameMode* G)
+	{
+		if (ZoogiStory::MissionStage() >= 0) return FName(TEXT("hex_shield")); // the anime's guard
+		const UZoogiFrontProfileSubsystem* Gp = UZoogiFrontProfileSubsystem::Get(G);
+		const FName Gs = Gp ? Gp->Data().GuardSkill : NAME_None;
+		// b400 (Evan): ICE WALL is its own button (the Wall category) - GUARD is only the selected guard skill
+		// b409 (Evan: "remove sapphire wall from guard and replace it with wooden shield"): HEX SHIELD or WOODEN SHIELD (an old sapphire pick = wooden)
+		return (Gs == FName(TEXT("wood_shield")) || Gs == FName(TEXT("sapphire_wall"))) ? FName(TEXT("wood_shield")) : FName(TEXT("hex_shield"));
+	}
+	// b409 (Evan: "move wall skills to wall category"): the WALL slot - ICE WALL or SAPPHIRE WALL
+	FName WallFor(AZoogiGameMode* G)
+	{
+		if (ZoogiStory::MissionStage() >= 0) return FName(TEXT("ice_wall"));
+		const UZoogiFrontProfileSubsystem* Gp = UZoogiFrontProfileSubsystem::Get(G);
+		return Gp && Gp->Data().WallSkill == FName(TEXT("sapphire_wall")) ? FName(TEXT("sapphire_wall")) : FName(TEXT("ice_wall"));
+	}
+	const TCHAR* WallLabel(AZoogiGameMode* G) { return WallFor(G) == FName(TEXT("sapphire_wall")) ? TEXT("SAPPHIRE WALL") : TEXT("ICE WALL"); }
+	bool Cast(AZoogiGameMode* G, AZoogiBall* B, FName Id, bool bRoll)
+	{
+		if (!G || !B) return false;
+		if (Id == FName(TEXT("hex_shield")) || Id == FName(TEXT("wood_shield"))) // b409: + WOODEN SHIELD
+		{	// a self cast - no pick: 2 SP and it is up
+			UZoogiCardSubsystem* CS = UZoogiCardSubsystem::Get(G);
+			if (CS && G->CardsOn() && !CS->SpendEnergy(B->PlayerIndex, 2)) return false;
+			ZoogiSkills::Execute(G, B, Id);
+			UE_LOG(LogZoogi, Log, TEXT("GUARD %s P%d%s"), *Id.ToString(), B->PlayerIndex + 1, bRoll ? TEXT(" (mid-roll)") : TEXT(""));
+			return true;
+		}
+		return bRoll ? ZoogiSkills::BeginRollGuard(G, B, Id, 2) : ZoogiSkills::BeginFreeCast(G, B, Id, 2);
+	}
+}
 namespace ZoogiP5Cmd
 {
 	bool On()
@@ -118,7 +160,22 @@ namespace ZoogiP5Cmd
 		for (int32 k = 0; k < N; ++k) CQuad(Out, G, L + 1, S(C, 1.f), S(P[k], 1.f), S(P[(k + 1) % N], 1.f), S(P[(k + 1) % N], 1.f), FLinearColor::White);
 	}
 
-	enum ECmd : int32 { Attack, Skill, Guard, Item, Power, Showtime, Gat, NumCmds }; // b194: Gat = the leader's SHOWTIME (Showtime = AWAKEN)
+	enum ECmd : int32 { Attack, Skill, Guard, Item, Power, Showtime, Gat, Wall, NumCmds }; // b400: + ICE WALL (the Wall category)
+	// b338 (Evan: "tether is something the game tells you is an option while aiming if the setup is there and rivals happen to be in range"):
+	// two rivals in your reach and close to each other = a free TETHER on the SKILL plate, once a turn
+	static int32 GTetherTurn = -1;
+	static bool TetherReady(AZoogiGameMode* G, AZoogiBall* B)
+	{
+		if (!G || !B || B->bCPU || G->Phase != EZoogiPhase::Aiming || GTetherTurn == G->TurnCounter || ZoogiSkills::Picking() || ZoogiSkills::Sealed(G, B->PlayerIndex)) return false;
+		static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoTetherPrompt")); if (bOff) return false;
+		if (ZoogiStory::MissionStage() >= 0) return false; // b378: no TETHER in story battles
+		{ const UZoogiCardSubsystem* Cs = UZoogiCardSubsystem::Get(G); const FZoogiCardPlayerState* Ps = (Cs && G->CardsOn()) ? Cs->Rules().Player(B->PlayerIndex) : nullptr; if (Ps && Ps->Energy < 2) return false; } // b368: TETHER costs 2 SP
+		const float R = FMath::Max(400.f, G->ArcRange()) * 1.2f;
+		TArray<AZoogiBall*> In;
+		for (AZoogiBall* O : G->Balls) if (O && O != B && !O->bOut && !G->IsAlly(B, O) && FVector::Dist2D(O->BallLocation(), B->BallLocation()) < R) In.Add(O);
+		for (int32 i = 0; i < In.Num(); ++i) for (int32 j = i + 1; j < In.Num(); ++j) if (FVector::Dist2D(In[i]->BallLocation(), In[j]->BallLocation()) < 1100.f) return true;
+		return false;
+	} // b194: Gat = the leader's SHOWTIME (Showtime = AWAKEN)
 	struct FEntry { FString Label, Sub; bool bOn = true; FVector2D Off; float Ang = 0.f; float W = 300.f; };
 	struct FSkillRow { FString Name, Rule; int32 Cost = 0, Slot = -1; bool bOn = false; };
 	struct FParty { FString Name; int32 Score = 0, SP = -1; FLinearColor Col = FLinearColor::White; TWeakObjectPtr<UTexture2D> Face; bool bActive = false; };
@@ -132,9 +189,13 @@ namespace ZoogiP5Cmd
 		void Construct(const FArguments&) { SetCanTick(false); }
 		// state written by the ticker
 		bool bMenu = false;
+		bool bBrawl = false;             // b311: real-time BRAWL - plates only, taps elsewhere go to the game (the DASH stick)
 		bool bPuppet = false;            // b67: the CPU is driving the menu (taps ignored)
 		bool bMini = false;              // b73: aiming - only the SKILL plate stays up (skills until the launch)
 		TFunction<void()> OnMini;        // b73: the SKILL plate tapped
+		bool bRollGuard = false;         // b366: a roll is on - only the GUARD plate, in its menu spot
+		TFunction<void()> OnRollGuard;   // b366: the GUARD plate tapped during a roll
+		TFunction<void()> OnRollWall;    // b400: the ICE WALL plate tapped during a roll
 		int32 Mode = 0;                  // 0 commands, 1 skills, 2 items
 		bool bCombo = false; TArray<int32> ComboPicks; // b120: COMBO multi-pick (rows ticked, in pick order)
 		float T = 0.f, ModeT = 0.f, ShowtimeT = -1.f;
@@ -157,6 +218,7 @@ namespace ZoogiP5Cmd
 		// hit rects (local space, rotated plates approximated by their own frame)
 		struct FHit { FVector2D C; FVector2D Half; float Ang; int32 Kind; int32 Index; };
 		// b276 (Evan): during a REACTION pause the queued COMBO skills show as P5 plates around SUPERPOWER - tap one to cast it
+		bool bComboOk = true; // b288: COMBO unlocked
 		bool bReact = false; TArray<FString> ReactRows; TFunction<void(int32)> OnReact;
 		mutable TArray<FHit> Hits;
 
@@ -178,12 +240,21 @@ namespace ZoogiP5Cmd
 		FReply Press(const FGeometry& Geo, const FVector2D& Screen)
 		{
 			if (ZoogiArenaHUD::PressMenuAt(Screen)) return Took(); // b81: MENU works even under the command menu
+			{ int32 Kp = -1; HitTest(Geo, Screen, Kp); if (Kp < 0 && ZoogiClassicPad::PressAt(Screen)) return Took(); } // b370: SUPERPOWER / REACTION under the menu still get their taps
 			if (bReact) { int32 Kr = -1; const int32 Ir = HitTest(Geo, Screen, Kr); if (Kr == 7) { PrKind = Kr; PrIdx = Ir; PrT = T; if (OnReact) OnReact(Ir); return Took(); } return FReply::Unhandled(); } // b276
 			if (!bMenu || bPuppet) return FReply::Unhandled();
 			int32 Kind = -1;
 			const int32 Idx = HitTest(Geo, Screen, Kind);
 			if (Kind >= 0) { PrKind = Kind; PrIdx = Idx; PrT = T; if (UWorld* Wd = GWorld) ZoogiHaptics::Kick(0.25f, Wd, TEXT("ui_tap")); } // b156: squash + haptic
+			if (bRollGuard) { if (Kind == 0 && Idx == Guard && OnRollGuard) { OnRollGuard(); return Took(); } if (Kind == 0 && Idx == Wall && OnRollWall) { OnRollWall(); return Took(); } if (ZoogiClassicPad::PressAt(Screen)) return Took(); return FReply::Unhandled(); } // b366: taps elsewhere go to the game
 			if (bMini) { if (Kind == 0 && OnMini) { OnMini(); return Took(); } return FReply::Unhandled(); } // b73: anything else is the aim drag
+			if (bBrawl)
+			{	// b311: plates act, anything else (move stick, DASH stick) goes on to the game; outside a list = back to the commands
+				if (Kind == 0) { if (OnCmd) OnCmd(Idx); return Took(); }
+				if (Kind == 1) { if (OnSkill) OnSkill(Idx); return Took(); }
+				if (Mode != 0 && OnSkill) OnSkill(-1);
+				return FReply::Unhandled();
+			}
 			if (Kind == 0) { if (OnCmd) OnCmd(Idx); return Took(); }
 			if (Kind == 1) { if (OnSkill) OnSkill(Idx); return Took(); }
 			if (Mode != 0) { if (OnSkill) OnSkill(-1); return Took(); } // tap outside a sub list = back
@@ -192,7 +263,7 @@ namespace ZoogiP5Cmd
 		}
 		// b77: the menu keeps the whole touch (move / release never fall through to the aim drag or the target pick)
 		FReply Took() { GP5TookAt = FPlatformTime::Seconds(); GP5Held = true; return FReply::Handled().CaptureMouse(SharedThis(this)); }
-		FReply Let() { if (!GP5Held) return FReply::Unhandled(); GP5Held = false; GP5TookAt = FPlatformTime::Seconds(); return FReply::Handled().ReleaseMouseCapture(); }
+		FReply Let() { ZoogiClassicPad::ReleaseFwd(); if (!GP5Held) return FReply::Unhandled(); GP5Held = false; GP5TookAt = FPlatformTime::Seconds(); return FReply::Handled().ReleaseMouseCapture(); }
 		virtual FReply OnTouchMoved(const FGeometry&, const FPointerEvent&) override { return GP5Held ? FReply::Handled() : FReply::Unhandled(); }
 		virtual FReply OnTouchEnded(const FGeometry&, const FPointerEvent&) override { return Let(); }
 		virtual FReply OnMouseButtonUp(const FGeometry&, const FPointerEvent&) override { return Let(); }
@@ -315,7 +386,7 @@ namespace ZoogiP5Cmd
 				Plate(Out, Geo, L, C + FVector2D(7.f, 8.f) * S, W * Pulse, H, Ang, 14.f * S, Blk);
 				Plate(Out, Geo, L + 1, C, (W + 8.f * S) * Pulse, H + 8.f * S, Ang, 14.f * S, Wht);
 				Plate(Out, Geo, L + 2, C, W * Pulse, H, Ang, 14.f * S, Red);
-				CText(Out, Geo, L + 3, TEXT("SKILL"), ZoogiP5::Font(0, 42.f * S), C + Rot(FVector2D(-20.f * S, -6.f * S), Ang), Ang, Wht);
+				CText(Out, Geo, L + 3, En.Label.IsEmpty() ? FString(TEXT("SKILL")) : En.Label, ZoogiP5::Font(0, 42.f * S), C + Rot(FVector2D(-20.f * S, -6.f * S), Ang), Ang, Wht); // b327: POWER
 				CText(Out, Geo, L + 3, SP >= 0 ? FString::Printf(TEXT("SP %d"), SP) : FString(), ZoogiP5::Font(1, 16.f * S), C + Rot(FVector2D(70.f * S, 20.f * S), Ang), Ang, FLinearColor(1.f, 0.85f, 0.88f));
 				(void)En;
 				Hits.Add({ C, FVector2D(W * 0.5f + 8.f * S, H * 0.5f + 6.f * S), Ang, 0, Skill });
@@ -334,15 +405,24 @@ namespace ZoogiP5Cmd
 			}
 			if (Mode == 0)
 			{
+				// b342 (Evan: "most bottom left corner"): slide the fan so its leftmost plate sits at the left edge
+				float ShiftX = 0.f;
+				static const bool bLeftFan = FParse::Param(FCommandLine::Get(), TEXT("ZoogiMenuBottomLeft"));
+				if (bLeftFan && Sz.X >= Sz.Y)
+				{
+					float MinL = 1e9f; for (int32 i = 0; i < NumCmds; ++i) if (!E[i].Label.IsEmpty()) MinL = FMath::Min(MinL, A.X + E[i].Off.X * S - E[i].W * S * 0.5f - 20.f * S);
+					if (MinL < 1e8f) ShiftX = 24.f * S - MinL;
+				}
 				for (int32 i = 0; i < NumCmds; ++i)
 				{
 					const FEntry& En = E[i];
 					if (En.Label.IsEmpty()) continue;
-					const float Ai = EaseOutBack((T - 0.04f * i) / 0.2f);
+					if (bRollGuard && i != Guard && i != Wall) continue; // b400: + ICE WALL // b366: during a roll only GUARD, same plate, same spot
+					const float Ai = bRollGuard ? 1.f : EaseOutBack((T - 0.04f * i) / 0.2f);
 					if (Ai <= 0.f) continue;
 					const bool bHov = Hover == i;
 					const float J = bHov ? 3.f * FMath::Sin(T * 31.f) : 0.f;
-					const FVector2D C = A + En.Off * S * Ai + FVector2D(J, 0.f);
+					const FVector2D C = A + En.Off * S * Ai + FVector2D(J + ShiftX, 0.f);
 					const float W = En.W * S * PressK(0, i), H = 74.f * S * PressK(0, i);
 					const FLinearColor GoldF(1.f, 0.78f, 0.18f); // b194: the SHOWTIME plate is gold
 					const FLinearColor Face = !En.bOn ? FLinearColor(0.08f, 0.08f, 0.08f, 0.85f) : (i == Gat ? GoldF : (bHov || i == Attack ? Red : Blk));
@@ -352,10 +432,11 @@ namespace ZoogiP5Cmd
 					// key tab
 					const FVector2D Tab = C + Rot(FVector2D(-W * 0.5f + 26.f * S, 0.f), En.Ang);
 					CBox(Out, Geo, L + 3, Tab, FVector2D(34.f, 34.f) * S, En.Ang + 45.f, En.bOn ? Wht : FLinearColor(0.4f, 0.4f, 0.4f));
-					CText(Out, Geo, L + 4, FString::FromInt(i + 1), ZoogiP5::Font(1, 18.f * S), Tab, En.Ang, Blk);
+					CText(Out, Geo, L + 4, FString::FromInt(i == Wall ? 2 : i + 1), ZoogiP5::Font(1, 18.f * S), Tab, En.Ang, Blk); // b400: ICE WALL = key 2
 					// label: first letter big (ransom accent), rest Anton
-					const FSlateFontInfo Big = ZoogiP5::Font(0, 46.f * S), Small = ZoogiP5::Font(1, 15.f * S);
-					const FVector2D LabSz = CMeasure(En.Label, Big);
+					FSlateFontInfo Big = ZoogiP5::Font(0, 46.f * S); const FSlateFontInfo Small = ZoogiP5::Font(1, 15.f * S);
+					FVector2D LabSz = CMeasure(En.Label, Big);
+					if (LabSz.X > W - 76.f * S && LabSz.X > 1.f) { Big = ZoogiP5::Font(0, 46.f * S * (W - 76.f * S) / LabSz.X); LabSz = CMeasure(En.Label, Big); } // b409: SAPPHIRE WALL fits
 					const FVector2D LabC = C + Rot(FVector2D(18.f * S, -8.f * S), En.Ang);
 					CText(Out, Geo, L + 4, En.Label, Big, LabC, En.Ang, En.bOn ? (i == Gat ? Blk : Wht) : FLinearColor(0.55f, 0.55f, 0.55f));
 					CText(Out, Geo, L + 4, En.Sub, Small, LabC + Rot(FVector2D(LabSz.X * 0.15f, 30.f * S), En.Ang), En.Ang, En.bOn ? (i == Attack || bHov ? Wht : FLinearColor(1.f, 0.82f, 0.86f)) : FLinearColor(0.45f, 0.45f, 0.45f));
@@ -373,7 +454,7 @@ namespace ZoogiP5Cmd
 				const float Ai = EaseOutBack(ModeT / 0.2f);
 				CQuad(Out, Geo, L, P0 + FVector2D(-20.f * S, -46.f * S), P0 + FVector2D(PW * Ai + 30.f * S, -64.f * S), P0 + FVector2D(PW * Ai + 10.f * S, RowH * Rows + 30.f * S), P0 + FVector2D(-34.f * S, RowH * Rows + 46.f * S), Blk);
 				int32 ComboCost = 0; for (int32 Ci : ComboPicks) if (Skills.IsValidIndex(Ci)) ComboCost += Skills[Ci].Cost;
-				const FString Hdr = Mode != 1 ? FString(TEXT("ITEM")) : bCombo ? FString::Printf(TEXT("COMBO   SP %d / %d"), ComboCost, FMath::Max(SP, 0)) : FString::Printf(TEXT("SKILL   SP %d"), FMath::Max(SP, 0));
+				const FString Hdr = bBrawl ? FString(TEXT("SKILL")) : Mode != 1 ? FString(TEXT("ITEM")) : bCombo ? FString::Printf(TEXT("COMBO   SP %d / %d"), ComboCost, FMath::Max(SP, 0)) : FString::Printf(TEXT("SKILL   SP %d"), FMath::Max(SP, 0));
 				CText(Out, Geo, L + 1, Hdr, ZoogiP5::Font(0, 34.f * S), P0 + FVector2D((bCombo ? 190.f : 150.f) * S, -28.f * S), -3.f, Red);
 				for (int32 r = 0; r < Skills.Num(); ++r)
 				{
@@ -401,7 +482,7 @@ namespace ZoogiP5Cmd
 				CText(Out, Geo, L + 2, TEXT("BACK"), ZoogiP5::Font(0, 28.f * S), Bc, -2.f, Hover == 99 ? Wht : Blk);
 				Hits.Add({ Bc, FVector2D(75.f * S, (RowH - 14.f * S) * 0.5f), -2.f, 1, -1 });
 				static const bool bNoCombo = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoCombo"));
-				if (Mode == 1 && !bNoCombo)
+				if (Mode == 1 && !bNoCombo && bComboOk)
 				{	// b120 (Evan: "CPUs use multiple skills at once - how can a player do the same"): COMBO toggle + CAST
 					const FVector2D Cc = P0 + FVector2D(105.f * S, RowH * (Skills.Num() + 0.6f));
 					Plate(Out, Geo, L + 1, Cc, 180.f * S, RowH - 14.f * S, -2.f, 10.f * S, bCombo ? Red : FLinearColor(0.12f, 0.12f, 0.12f));
@@ -419,7 +500,7 @@ namespace ZoogiP5Cmd
 				L += 4;
 			}
 			// ---- speech bubble from a portrait (top right)
-			if (!BubbleLine.IsEmpty() && T < 4.f)
+			if (!BubbleLine.IsEmpty() && T < 4.f && !bRollGuard)
 			{
 				const float By = Sz.Y * 0.25f + 78.f * S; // b78 (Evan): never over the profile avatars - below their band
 				const FVector2D Face(Sz.X - 340.f * S, By); // b275 (Evan: nothing covered): left of the MENU button / timer column (it sat on them)
@@ -473,6 +554,8 @@ namespace ZoogiP5Cmd
 		double OpenAt = 0.0, ModeAt = 0.0, ShowAt = -100.0;
 		int32 LineIdx = 0;
 		bool bOpenSkills = false; // b67: next open lands on the skill list
+		bool bOpenItems = false;  // b401: next open lands on the item list (the ITEM button)
+		bool bPickDismiss = false; // b387: the menu stepped aside for an item's aim - it comes back when that's done
 		int32 SkillsTurn = -1;    // b76: the skill list was in use this turn - every re-show lands on it until BACK
 		// b67: the CPU goes through the menu like a person
 		int32 CpuTurn = -1, CpuPlayer = -1, CpuStep = 0; double CpuAt = 0.0; bool bCpuMenu = false;
@@ -493,6 +576,14 @@ namespace ZoogiP5Cmd
 	static float P5Snap() { static const float K = FParse::Param(FCommandLine::Get(), TEXT("ZoogiSlowFx")) ? 1.f : 1.8f; return K; } // b190: menu animations ~1.8x faster
 	static bool GShowing = false;
 	bool Showing() { return GShowing; }
+	void KeepRoll(AZoogiGameMode* G, AZoogiBall* B)
+	{	// b318
+		if (!G || !B || B->bOut || G->Phase != EZoogiPhase::Rolling) return;
+		const FVector V = B->GetBallVelocity();
+		if (V.Size2D() < 120.f) return;
+		GKeepBall = B; GKeepSpd = V.Size2D(); GKeepDir = FVector(V.X, V.Y, 0.f).GetSafeNormal(); GKeepAt = FPlatformTime::Seconds();
+		UE_LOG(LogZoogi, Log, TEXT("P5CMD keep roll P%d at %.0f cm/s (mid-roll action)"), B->PlayerIndex + 1, GKeepSpd);
+	}
 	bool InputBlocked() { return (GP5Held && FPlatformTime::Seconds() - GP5TookAt < 1.5) || FPlatformTime::Seconds() - GP5TookAt < 0.3; } // b125: a lost touch-end never blocks taps for good
 	void Reopen() { GS.DismissTurn = -1; GS.DismissPlayer = -1; GS.OpenTurn = -1; GS.OpenPlayer = -1; UE_LOG(LogZoogi, Log, TEXT("P5CMD reopen (target tapped again)")); }
 	// b119b (Evan 16:42: "I need skills to always open this menu, not straight to the list"): every re-show lands on the main
@@ -508,6 +599,9 @@ namespace ZoogiP5Cmd
 		UE_LOG(LogZoogi, Log, TEXT("P5CMD back to the %s"), ListDirect() ? TEXT("skill list") : TEXT("command menu"));
 	}
 
+	static AZoogiBall* RollGuardHumanBall(AZoogiGameMode* G); // b366
+	static bool RollWallPress(AZoogiGameMode* G); // b400
+	static void RollGuardKeepTick(AZoogiGameMode* G);      // b366
 	static AZoogiBall* Human(AZoogiGameMode* G)
 	{
 		AZoogiBall* B = G ? G->GetActiveBall() : nullptr;
@@ -544,9 +638,79 @@ namespace ZoogiP5Cmd
 				if (const FZoogiCardDef* D = CS->Def(PS->Hand[k].CardId)) if (D->Cost <= PS->Energy) return k;
 		return -1;
 	}
+	// b311 BRAWL: the command plates drive the real-time brawl actions
+	static bool BrawlStrike(AZoogiGameMode* G, int32 Hi)
+	{	// ATTACK = a full-power DASH at the nearest rival
+		if (!G->Balls.IsValidIndex(Hi) || !G->Balls[Hi]) return false;
+		const FVector L = G->Balls[Hi]->BallLocation();
+		int32 Tg = -1; float Best = 1e9f;
+		for (int32 j = 0; j < G->Balls.Num() && j < G->Royale.P.Num(); ++j)
+		{
+			const AZoogiBall* O = G->Balls[j];
+			if (j == Hi || !O || O->bOut || !G->Royale.P[j].IsIn() || G->Royale.P[j].RespawnIn >= 0.f) continue;
+			const float D = FVector::Dist2D(L, O->BallLocation()) * (G->Royale.P[j].FrozenLeft > 0.f ? 0.4f : 1.f); // b312: a frozen rival first
+			if (D < Best) { Best = D; Tg = j; }
+		}
+		if (Tg < 0) return false;
+		const FVector Tl = G->Balls[Tg]->BallLocation();
+		return G->RoyaleBrawlDash(Hi, FVector2D(Tl.X - L.X, Tl.Y - L.Y), 1.f, TEXT("attack"));
+	}
+	static void BrawlCmd(AZoogiGameMode* G, SP5Cmd& W, int32 I)
+	{
+		const int32 Hi = G->Royale.HumanIndex;
+		bool bOk = false;
+		switch (I)
+		{
+		case Attack:
+			if (G->Royale.P.IsValidIndex(Hi) && G->Royale.P[Hi].GuardLeft > 0.f) { G->Royale.P[Hi].GuardLeft = 0.f; G->Royale.P[Hi].DashCD = 0.f; /* b315: the slingshot is ready at once */ bOk = true; UE_LOG(LogZoogi, Log, TEXT("BRAWL shield down - slingshot")); } // b312: back to the slingshot
+			else bOk = BrawlStrike(G, Hi);
+			break;
+		case Skill: W.Mode = 1; GS.ModeAt = FPlatformTime::Seconds(); bOk = true; break;
+		case Guard: bOk = G->RoyaleBrawlGuard(Hi, TEXT("human")); break;
+		case Item: bOk = G->RoyaleBrawlImpulse(Hi, TEXT("human")); break;
+		default: break;
+		}
+		ZoogiUtil::PlaySfx(G, bOk ? TEXT("UiConfirm") : TEXT("UiCancel"), 0.7f, 1.f + 0.05f * I);
+	}
+	static void BrawlTick(AZoogiGameMode* G, SP5Cmd& W, UGameViewportClient* VC, double Now)
+	{
+		static double OpenAt = 0.0;
+		const int32 Hi = G->Royale.HumanIndex;
+		const bool bShow = G->Phase != EZoogiPhase::GameOver && G->Royale.Step == EZoogiRoyaleStep::Fight && G->Royale.P.IsValidIndex(Hi) && G->Balls.IsValidIndex(Hi)
+			&& G->Balls[Hi] && !G->Balls[Hi]->bOut && G->Royale.P[Hi].IsIn() && G->Royale.P[Hi].RespawnIn < 0.f;
+		if (!bShow) { W.bMenu = false; W.bBrawl = false; W.Mode = 0; W.SetVisibility(EVisibility::Collapsed); GShowing = false; OpenAt = 0.0; return; }
+		if (OpenAt <= 0.0) { OpenAt = Now; W.Mode = 0; GS.ModeAt = Now; }
+		const FZoogiRoyalePlayer& Me = G->Royale.P[Hi];
+		W.bBrawl = true; W.bMenu = true; W.bMini = false; W.bReact = false; W.bPuppet = false; W.bCombo = false; W.bComboOk = false;
+		W.SetVisibility(EVisibility::Visible); GShowing = true;
+		W.T = (float)(Now - OpenAt) * P5Snap(); W.ModeT = (float)(Now - GS.ModeAt) * P5Snap();
+		W.BubbleLine.Reset(); W.TargetName.Reset(); W.Party.Reset(); W.DescT = -1.f; W.SP = -1;
+		FVector2D VS(1, 1); if (VC) VC->GetViewportSize(VS);
+		W.ViewportPx = VS; W.AnchorPx = ZoogiBrawl::MenuAnchorPx(VS);
+		auto Cd = [](float S, const TCHAR* Ready) { return S > 0.f ? FString::Printf(TEXT("Ready in %.1f"), S) : FString(Ready); };
+		auto Set = [&](int32 Ix, const FString& Lab, const FString& Sub, bool bOn, float X, float Y, float Ang, float Wd) { FEntry& En = W.E[Ix]; En.Label = Lab; En.Sub = Sub; En.bOn = bOn; En.Off = FVector2D(X, Y); En.Ang = Ang; En.W = Wd; };
+		bool bAnySk = false; for (int32 k = 0; k < ZoogiBrawl::NumSkills; ++k) if (Me.SkillCD[k] <= 0.f) bAnySk = true;
+		bool bFrozenRival = false; for (int32 j = 0; j < G->Royale.P.Num(); ++j) if (j != Hi && G->Royale.P[j].FrozenLeft > 0.f) bFrozenRival = true;
+		const bool bShieldUp = Me.GuardLeft > 0.f;
+		Set(Attack, TEXT("ATTACK"), bShieldUp ? FString(bFrozenRival ? TEXT("STRIKE NOW!") : TEXT("Back to slingshot")) : bFrozenRival && Me.DashCD <= 0.f ? FString(TEXT("STRIKE NOW!")) : Cd(Me.DashCD, TEXT("Roll & strike")), bShieldUp || Me.DashCD <= 0.f, 250.f, 95.f, 14.f, 330.f);
+		Set(Guard, TEXT("GUARD"), bShieldUp ? FString(TEXT("Drag the stick to aim")) : Cd(Me.GuardCD, TEXT("Defend yourself")), Me.GuardCD <= 0.f && !bShieldUp, 330.f, 5.f, 5.f, 280.f);
+		Set(Skill, TEXT("SKILL"), TEXT("Use a skill"), bAnySk, 290.f, -90.f, -9.f, 300.f);
+		Set(Item, TEXT("ITEM"), Cd(Me.ImpulseCD, TEXT("Impulse blast")), Me.ImpulseCD <= 0.f, 175.f, -170.f, -15.f, 240.f);
+		Set(Power, TEXT(""), TEXT(""), false, 0.f, 0.f, 0.f, 0.f); Set(Showtime, TEXT(""), TEXT(""), false, 0.f, 0.f, 0.f, 0.f); Set(Gat, TEXT(""), TEXT(""), false, 0.f, 0.f, 0.f, 0.f);
+		W.Skills.Reset();
+		for (int32 k = 0; k < ZoogiBrawl::NumSkills; ++k)
+		{
+			FSkillRow Rw; Rw.Slot = k; Rw.Cost = 0; Rw.bOn = Me.SkillCD[k] <= 0.f;
+			Rw.Name = Rw.bOn ? FString(ZoogiBrawl::SkillName(k)) : FString::Printf(TEXT("%s  %.0f"), ZoogiBrawl::SkillName(k), FMath::CeilToFloat(Me.SkillCD[k]));
+			W.Skills.Add(Rw);
+		}
+		if (W.Mode == 2) W.Mode = 0;
+	}
+
 	static void DoCmd(int32 I)
 	{
 		AZoogiGameMode* G = GS.G.Get();
+		if (G && GS.W.IsValid() && GS.W->bBrawl) { BrawlCmd(G, *GS.W, I); return; } // b311
 		AZoogiBall* B = Human(G);
 		if (!G || !B || !GS.W.IsValid()) return;
 		SP5Cmd& W = *GS.W;
@@ -575,10 +739,16 @@ namespace ZoogiP5Cmd
 			}
 			break;
 		}
-		case Skill: W.Mode = 1; GS.SkillsTurn = G->TurnCounter; GS.ModeAt = FPlatformTime::Seconds(); break;
+		case Skill: if (ZoogiSignature::On() && TetherReady(G, B)) { Dismiss(G); GTetherTurn = G->TurnCounter; if (!ZoogiSkills::BeginFreeCast(G, B, FName(TEXT("tether")), 2)) /* b368: 2 SP on FIRE */ { GTetherTurn = -1; ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); } else UE_LOG(LogZoogi, Log, TEXT("P5CMD TETHER prompt taken P%d"), B->PlayerIndex + 1); break; }
+			if (ZoogiSignature::On() && Ch9Superpower(G)) break; // b400
+			if (ZoogiSignature::On()) { AZoogiBall* Hb = Human(G); const bool bOk = Hb && ZoogiSignature::Use(G, Hb, TEXT("human")); ZoogiUtil::PlaySfx(G, bOk ? TEXT("UiConfirm") : TEXT("UiCancel"), 0.8f, 1.15f); if (bOk) Dismiss(G); break; } // b330: the power does its own moves (no ATTACK launch) // b327 POWER = the Zoogi's superpower
+			if (ZoogiStory::MissionSkill() != NAME_None) { ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.5f); break; } W.Mode = 1; GS.SkillsTurn = G->TurnCounter; GS.ModeAt = FPlatformTime::Seconds(); break;
 		case Item: W.Mode = 2; GS.ModeAt = FPlatformTime::Seconds(); break;
-		case Guard: { const int32 Gs = GuardSlot(G, B); if (Gs >= 0 && !ZoogiSkills::GuardBusy(G, B->PlayerIndex)) { G->MenuAction(TEXT("CardPlay"), Gs); ZoogiSkills::GuardArm(G, B->PlayerIndex); } Dismiss(G); break; } // b83: once, then the barrier
+		case Guard: { const int32 Gs = GuardSlot(G, B); if (Gs >= 0 && !ZoogiSkills::GuardBusy(G, B->PlayerIndex)) { G->MenuAction(TEXT("CardPlay"), Gs); ZoogiSkills::GuardArm(G, B->PlayerIndex); }
+			else if (ZoogiSignature::On()) { Dismiss(G); const FName GSk = ZoogiP5Guard::SkillFor(G); /* b338 GUARD slot, b380 hex shield */ if (!ZoogiP5Guard::Cast(G, B, GSk, false)) ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); break; } // b334 (Evan): GUARD = ICE WALL - the game waits while you draw the line; 2 SP on FIRE
+			Dismiss(G); break; } // b83: once, then the barrier
 		case Power: G->MenuAction(TEXT("ClassicPower"), 0); Dismiss(G); break;
+		case Wall: Dismiss(G); if (!ZoogiP5Guard::Cast(G, B, ZoogiP5Guard::WallFor(G), false)) ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); else UE_LOG(LogZoogi, Log, TEXT("P5CMD ICE WALL pick P%d"), B->PlayerIndex + 1); break; // b400 (Evan): ICE WALL = the Wall category
 		case Gat: Dismiss(G); if (!ZoogiGattling::StartFromMenu(G)) ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); break; // b194
 		case Showtime: G->MenuAction(TEXT("AwakenUse"), 0); ZoogiShowtime::Begin(G, B); // b122: rumble, rune seals, lights dim, energy buff, then the target pick
 			 GS.ShowAt = FPlatformTime::Seconds(); ZoogiUtil::PlaySfx(G, TEXT("CritBoom"), 0.6f, 1.1f); Dismiss(G); break;
@@ -590,6 +760,12 @@ namespace ZoogiP5Cmd
 		AZoogiGameMode* G = GS.G.Get();
 		if (!G || !GS.W.IsValid()) return;
 		SP5Cmd& W = *GS.W;
+		if (W.bBrawl)
+		{	// b311: a brawl skill row fires at once, then back to the commands
+			if (R >= 0) { const bool bOk = G->RoyaleBrawlSkill(G->Royale.HumanIndex, R, TEXT("human")); ZoogiUtil::PlaySfx(G, bOk ? TEXT("UiConfirm") : TEXT("UiCancel"), 0.8f, 1.2f); }
+			W.Mode = 0; GS.ModeAt = FPlatformTime::Seconds();
+			return;
+		}
 		if (R >= 0 && W.Skills.IsValidIndex(R)) ShowDesc(W.Skills[R].Name, W.Skills[R].Rule); // b280: how to use what was tapped
 		if (W.Mode == 2 && R >= 0)
 		{	// b130: ITEM list - the grenade opens its throw pick
@@ -598,7 +774,7 @@ namespace ZoogiP5Cmd
 				const int32 Wi = -100 - W.Skills[R].Slot;
 				if (AZoogiBall* Hb = Human(G)) if (ZoogiItems::WeaponIds().IsValidIndex(Wi) && ZoogiSkills::BeginWeapon(G, Hb, ZoogiItems::WeaponIds()[Wi]))
 				{
-					if (ZoogiSkills::Picking()) Dismiss(G); else ToSkillButton();
+					if (ZoogiSkills::Picking()) { Dismiss(G); GS.bPickDismiss = true; } else ToSkillButton();
 					return;
 				}
 			}
@@ -688,14 +864,15 @@ namespace ZoogiP5Cmd
 		W.Skills.Reset();
 		W.bCombo = GS.bCombo; W.ComboPicks = GS.ComboSel; // b120
 		if (W.Mode == 1 && PS)
-			for (int32 k = 0; k < PS->Hand.Num(); ++k)
+			for (int32 k = 0; k < PS->Hand.Num() && (ZoogiStory::MissionStage() >= 0 || k < ZoogiUnlocks::SkillLimit()); ++k) // b288: 3 skills while they are new
 			{
+				if (!ZoogiStory::SkillOffered(PS->Hand[k].CardId)) continue; // b292/b293: a skill stop lists only its own skill
 				const FZoogiCardDef* D = CS->Def(PS->Hand[k].CardId);
 				FSkillRow R; R.Slot = k; R.Name = D ? D->Name.ToUpper() : PS->Hand[k].CardId.ToString().ToUpper(); R.Cost = D ? D->Cost : 0; R.Rule = D ? D->Rule : FString();
 				R.bOn = G->CardsSlotPlayableNow(k) && (!D || D->Cost <= PS->Energy);
 				{	// b136 (Evan): cards with no way to be played in classic are greyed and locked
 					const FName Ck = PS->Hand[k].CardId;
-					if (Ck == FName(TEXT("bank_strike")) || Ck == FName(TEXT("orb_relay")) || Ck == FName(TEXT("recovery_roll")) || Ck == FName(TEXT("fire_meteors"))) { R.bOn = false; R.Name += TEXT("  - LOCKED"); }
+					(void)Ck; // b322: no skill is locked in Classic any more
 				}
 				W.Skills.Add(R);
 			}
@@ -708,8 +885,9 @@ namespace ZoogiP5Cmd
 		{	// b130: PRISM GRENADE (from the orb generator)
 			// b137 (Evan): the selected weapons from the collection (+ grenades picked up), one item per turn
 			TArray<FName> Rows = ZoogiItems::Selected(G);
-			if (ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("grenade"))) > 0) Rows.AddUnique(FName(TEXT("grenade")));
-			if (ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("apple"))) > 0) Rows.AddUnique(FName(TEXT("apple"))); // b188: the Golden Apple is always in ITEM
+			const bool bAnyItem = FParse::Param(FCommandLine::Get(), TEXT("ZoogiAnyHand")) || ZoogiStory::MissionSkill() == FName(TEXT("item")); // b321 (Evan): only the loadout item; b323: a story stop that teaches ITEM keeps its grenade
+			if (bAnyItem && ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("grenade"))) > 0) Rows.AddUnique(FName(TEXT("grenade")));
+			if (bAnyItem && ZoogiStory::MissionSkill() != FName(TEXT("item")) && ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("apple"))) > 0) Rows.AddUnique(FName(TEXT("apple"))); // b388: not at the grenade stop // b188: the Golden Apple is always in ITEM
 			const bool bUsed = ZoogiItems::UsedThisTurn(G, B->PlayerIndex);
 			for (const FName& Wn : Rows)
 			{
@@ -721,26 +899,42 @@ namespace ZoogiP5Cmd
 			if (Rows.Num() == 0) { FSkillRow R; R.Name = TEXT("NO ITEMS YET"); R.Rule = TEXT("Pick items in INVENTORY - ITEM. From round 2 the orb generator drops a PRISM GRENADE."); R.bOn = false; W.Skills.Add(R); }
 		}
 		bool bAnySkill = false;
-		if (PS) for (int32 k = 0; k < PS->Hand.Num(); ++k) if (G->CardsSlotPlayableNow(k)) if (const FZoogiCardDef* D = CS->Def(PS->Hand[k].CardId)) if (D->Cost <= PS->Energy) bAnySkill = true;
+		if (PS) for (int32 k = 0; k < PS->Hand.Num(); ++k) if (G->CardsSlotPlayableNow(k) && ZoogiStory::SkillOffered(PS->Hand[k].CardId)) if (const FZoogiCardDef* D = CS->Def(PS->Hand[k].CardId)) if (D->Cost <= PS->Energy) bAnySkill = true;
 		// placement around the Zoogi (P5: a loose fan to the right, the big ATTACK low right)
 		auto Set = [&](int32 I, const TCHAR* Lab, const TCHAR* Sub, bool bOn, float X, float Y, float Ang, float Wd) { FEntry& En = W.E[I]; En.Label = Lab; En.Sub = Sub; En.bOn = bOn; En.Off = FVector2D(X, Y); En.Ang = Ang; En.W = Wd; };
-		Set(Attack, TEXT("ATTACK"), TEXT("Roll & strike"), true, 250.f, 95.f, 14.f, 330.f);
-		Set(Guard, TEXT("GUARD"), ZoogiSkills::GuardBusy(G, B->PlayerIndex) ? TEXT("Barrier set") : TEXT("Defend yourself"), GuardSlot(G, B) >= 0 && !ZoogiSkills::GuardBusy(G, B->PlayerIndex), 330.f, 5.f, 5.f, 280.f); // b83: one GUARD at a time
-		Set(Skill, TEXT("SKILL"), PS ? *FString::Printf(TEXT("Use a skill  SP %d"), PS->Energy) : TEXT("Use a skill"), bAnySkill, 290.f, -90.f, -9.f, 300.f);
+		static const bool bAttackPlate = FParse::Param(FCommandLine::Get(), TEXT("ZoogiAttackPlate")); // b402 (Evan: "remove the attack button"): no plate - drag back to launch; the entry stays on for the CPU / tests
+		Set(Attack, bAttackPlate ? TEXT("ATTACK") : TEXT(""), TEXT("Roll & strike"), true, 250.f, 95.f, 14.f, 330.f);
+		const bool bU = ZoogiUnlocks::Skills(); const bool bSk = bU && !ZoogiUnlocks::ClassicNoSkills(G) && !ZoogiSkills::Sealed(G, B->PlayerIndex); // b322 RUNE SEAL
+		const bool bGd = bU && ZoogiStory::SkillOffered(FName(TEXT("guard"))), bIt = bU && ZoogiStory::SkillOffered(FName(TEXT("item"))); /* b378: only at the stops that use them */ // b293: story reveals GUARD / ITEM at their own stops
+		W.bComboOk = ZoogiUnlocks::Combo() && bSk; // b288: match 1 = aim and roll only; b289: no skills in Classic
+		static const bool bGuardOwn = FParse::Param(FCommandLine::Get(), TEXT("ZoogiGuardOwnTurn"));
+		const bool bGdOwn = bGd && (bGuardOwn || (ZoogiStory::MissionStage() >= 0 && !ZoogiStory::InChapter9())); // b401 (Evan: "Guard appears on opponents turn"): your own turn has ICE WALL; story guard stops keep it
+		Set(Guard, bGdOwn ? TEXT("GUARD") : TEXT(""), ZoogiSkills::GuardBusy(G, B->PlayerIndex) ? TEXT("Barrier set") : TEXT("Defend yourself"), bGd && (GuardSlot(G, B) >= 0 || (ZoogiSignature::On() && (!PS || PS->Energy >= 2) && !ZoogiSkills::Picking() && G->Phase == EZoogiPhase::Aiming)) && !ZoogiSkills::GuardBusy(G, B->PlayerIndex), 330.f, 5.f, 5.f, 280.f); // b334: GUARD = ICE WALL (2 SP) // b83: one GUARD at a time
+		{	// b400 (Evan: "above guard on the right add the same button style named Ice Wall"): the Wall category's ICE WALL, 2 SP on FIRE
+			const bool bWl = bGd && ZoogiSignature::On() && !B->bCPU;
+			Set(Wall, bWl ? ZoogiP5Guard::WallLabel(G) : TEXT(""), TEXT("Draw a wall"), bWl && (!PS || PS->Energy >= 2) && !ZoogiSkills::Picking() && G->Phase == EZoogiPhase::Aiming, 335.f, -84.f, -2.f, 280.f);
+		}
+		const FName StSk = ZoogiStory::MissionSkill(); FString StName; // b295: story skill stop - a label, not a button
+		if (StSk != NAME_None) { const FZoogiCardDef* Dd = CS ? CS->Def(StSk) : nullptr; StName = Dd ? Dd->Name.ToUpper() : StSk.ToString().Replace(TEXT("_"), TEXT(" ")).ToUpper(); W.bComboOk = false; }
+		static FString SigSub; // b327 (Evan): SKILL -> POWER, the Zoogi's one skill = its superpower
+		if (ZoogiSignature::On()) { W.bComboOk = false; if (TetherReady(G, B)) Set(Skill, TEXT("TETHER"), TEXT("Band 2 rivals - 2 SP"), true, 470.f, -176.f, -9.f, 340.f); /* b400: above ICE WALL */ else Set(Skill, TEXT(""), TEXT(""), false, 290.f, -90.f, -9.f, 340.f); } else // b332 (Evan): no POWER plate - the SUPERPOWER button fires the power
+		if (StSk != NAME_None) Set(Skill, *StName, TEXT("TAP SUPERPOWER"), true, 290.f, -90.f, -9.f, 340.f); else
+		Set(Skill, bSk ? TEXT("SKILL") : TEXT(""), PS ? *FString::Printf(TEXT("Use a skill  SP %d"), PS->Energy) : TEXT("Use a skill"), bSk && bAnySkill, 290.f, -90.f, -9.f, 300.f);
 		bool bAnyItem = false; // b143a (Evan): ITEM is open when an equipped item is left (one a turn)
 		if (!ZoogiItems::UsedThisTurn(G, B->PlayerIndex))
 		{
 			for (const FName& Wn : ZoogiItems::Selected(G)) if (ZoogiItems::Count(G, B->PlayerIndex, Wn) > 0) bAnyItem = true;
-			if (ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("grenade"))) > 0 || ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("apple"))) > 0) bAnyItem = true;
+			if ((FParse::Param(FCommandLine::Get(), TEXT("ZoogiAnyHand")) || ZoogiStory::MissionSkill() == FName(TEXT("item"))) && (ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("grenade"))) > 0 || (ZoogiStory::MissionSkill() != FName(TEXT("item")) && ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("apple"))) > 0))) bAnyItem = true; // b321
 		}
-		Set(Item, TEXT("ITEM"), TEXT("Use an item"), bAnyItem, 175.f, -170.f, -15.f, 240.f);
+		static const bool bItemFan = FParse::Param(FCommandLine::Get(), TEXT("ZoogiItemInFan")); // b401 (Evan): ITEM is a rectangular button beside MENU now
+		Set(Item, bIt && bItemFan ? TEXT("ITEM") : TEXT(""), TEXT("Use an item"), bIt && bAnyItem, 175.f, -170.f, -15.f, 240.f);
 		const bool bPow = G->ClassicSuperpowerReady();
 		static const bool bPowerCmd = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPowerCmd")); // b143a (Evan): the star SUPERPOWER button does it
 		Set(Power, bPow && bPowerCmd ? TEXT("POWER") : TEXT(""), TEXT("Superpower"), bPow && bPowerCmd, -230.f, -40.f, -8.f, 260.f);
-		const bool bShow = G->CardsAwakenReady(B->PlayerIndex);
+		const bool bShow = G->CardsAwakenReady(B->PlayerIndex) && ZoogiUnlocks::Awaken(); // b288
 		Set(Showtime, bShow ? TEXT("AWAKEN") : TEXT(""), TEXT("Awaken!"), /* b186: was SHOWTIME - that name is the leader event now */ bShow, -200.f, -150.f, -16.f, 320.f);
 		{	// b194 (Evan: "a P5-style SHOWTIME button like before, under AWAKEN if both are available"): only when it's this player's show
-			const bool bGat = ZoogiGattling::Ready(G);
+			const bool bGat = ZoogiGattling::Ready(G) && ZoogiUnlocks::Showtime(); // b288
 			static FString GatSub; GatSub = FString::Printf(TEXT("P%d %s's show!"), B->PlayerIndex + 1, *B->Def.Name.ToUpper());
 			Set(Gat, bGat ? TEXT("SHOWTIME") : TEXT(""), *GatSub, bGat, -200.f, bShow ? -55.f : -150.f, bShow ? -6.f : -16.f, 340.f);
 		}
@@ -782,6 +976,8 @@ namespace ZoogiP5Cmd
 				const float MaxX0 = VS0.X - 16.f - 495.f * Sc0, MinX0 = 16.f + 390.f * Sc0;
 				Pc.X = MaxX0 >= MinX0 ? FMath::Clamp(Pc.X, MinX0, MaxX0) : MaxX0;
 				Pc.Y = FMath::Clamp(Pc.Y, 215.f * Sc0, VS0.Y - 140.f * Sc0);
+				static const bool bLeft = FParse::Param(FCommandLine::Get(), TEXT("ZoogiMenuBottomLeft")); // b345: back by SUPERPOWER (Evan meant the settings MENU button)
+				if (bLeft) { Pc.X = MinX0; Pc.Y = VS0.Y - 250.f * Sc0; } // b342 (Evan: "put gameplay menu buttons most bottom left corner")
 				W.AnchorPx = Pc;
 				return;
 			}
@@ -801,7 +997,7 @@ namespace ZoogiP5Cmd
 	{
 		GS.CpuTurn = G->TurnCounter; GS.CpuPlayer = G->ActivePlayer; GS.CpuStep = 0;
 		GS.CpuRows.Reset(); GS.CpuCasts.Reset(); GS.CpuSteps.Reset(); GS.CpuRollCasts.Reset();
-		const UZoogiCardSubsystem* CS = UZoogiCardSubsystem::Get(G);
+		const UZoogiCardSubsystem* CS = ZoogiSkills::Sealed(G, B->PlayerIndex) ? nullptr : UZoogiCardSubsystem::Get(G); // b322 RUNE SEAL: a sealed CPU casts nothing
 		if (const FZoogiCardPlayerState* PS = (CS && G->CardsOn()) ? CS->Rules().Player(B->PlayerIndex) : nullptr)
 			for (const FZoogiCardCommitted& Cm : PS->Committed)
 			{
@@ -809,8 +1005,16 @@ namespace ZoogiP5Cmd
 				FSkillRow R; R.Name = D ? D->Name.ToUpper() : Cm.Card.CardId.ToString().ToUpper(); R.Cost = D ? D->Cost : 0; R.Rule = D ? D->Rule : FString(); R.bOn = true;
 				GS.CpuRows.Add(R);
 				// b124: aiming skills wait for the roll (cast from where the Zoogi is then, like the player's COMBO); buffs before launch
-				if (ZoogiSkills::IsSkill(Cm.Card.CardId)) (ZoogiCPUSmart::On() && ZoogiCPUSmart::CastMidRoll(Cm.Card.CardId) ? GS.CpuRollCasts : GS.CpuCasts).Add(Cm.Card.CardId);
+				if (ZoogiSkills::IsSkill(Cm.Card.CardId) && !ZoogiSignature::On()) (ZoogiCPUSmart::On() && ZoogiCPUSmart::CastMidRoll(Cm.Card.CardId) ? GS.CpuRollCasts : GS.CpuCasts).Add(Cm.Card.CardId);
 			}
+		ZoogiSignature::CpuTurnStart(G, B); // b327: armed superpowers before the launch
+		static const bool bShowCpu = FParse::Param(FCommandLine::Get(), TEXT("ZoogiCpuMenu"));
+		if (!bShowCpu)
+		{	// b320 (Evan): the CPU plays its turn without the menu - only its skill list is kept (cast at once by CpuHold)
+			GS.bCpuMenu = false;
+			UE_LOG(LogZoogi, Log, TEXT("P5CMD cpu P%d plays without the menu (%d cards committed, %d skills to cast)"), B->PlayerIndex + 1, GS.CpuRows.Num(), GS.CpuCasts.Num());
+			return;
+		}
 		// the script: a person's cursor - a look around, then the choice (small random hesitations)
 		auto J = []() { return FMath::FRandRange(-0.08f, 0.15f); };
 		float T = 0.55f + J();
@@ -823,8 +1027,13 @@ namespace ZoogiP5Cmd
 			GS.CpuSteps.Add({ T, -1, 3 }); T += 0.35f + J();
 		}
 		else
-		{
-			GS.CpuSteps.Add({ T, FMath::RandBool() ? Skill : Guard, 0 }); T += 0.4f + J();
+		{	// b318 (Evan: "AI turns don't show skill selection like watching another human"): it still opens SKILL and looks through
+			// its skills (a row or two), then backs out to ATTACK
+			GS.CpuSteps.Add({ T, Skill, 0 }); T += 0.45f + J();
+			GS.CpuSteps.Add({ T, -1, 1 }); T += 0.5f + J();
+			const int32 NLook = FMath::RandRange(1, 3);
+			for (int32 r = 0; r < NLook; ++r) { GS.CpuSteps.Add({ T, 100 + r, 0 }); T += 0.4f + J() * 0.5f; }
+			GS.CpuSteps.Add({ T, -1, 3 }); T += 0.35f + J();
 		}
 		GS.CpuSteps.Add({ T, Attack, 0 }); T += 0.45f + J();
 		GS.CpuSteps.Add({ T, Attack, 4 });
@@ -850,7 +1059,7 @@ namespace ZoogiP5Cmd
 		if (GS.CpuTurn != G->TurnCounter || GS.CpuPlayer != G->ActivePlayer) CpuStart(G, B);
 		if (GS.bCpuMenu) return true;
 		if (ZoogiSkills::Picking()) return true;
-		if (GS.CpuCasts.Num()) { const FName Id = GS.CpuCasts[0]; GS.CpuCasts.RemoveAt(0); ZoogiSkills::CpuCast(G, Id); return ZoogiSkills::Picking(); }
+		while (GS.CpuCasts.Num()) { const FName Id = GS.CpuCasts[0]; GS.CpuCasts.RemoveAt(0); ZoogiSkills::CpuCast(G, Id); if (ZoogiSkills::Picking()) return true; } // b320: hidden picks fire at once
 		return false;
 	}
 
@@ -861,8 +1070,8 @@ namespace ZoogiP5Cmd
 		W.T = (float)(Now - GS.OpenAt) * P5Snap(); W.ModeT = (float)(Now - GS.ModeAt) * P5Snap(); // b190 FAST FX
 		PlaceAnchor(World, VC, B, W);
 		Refresh(G, B, W);
-		W.E[Attack].bOn = true; W.E[Skill].bOn = GS.CpuRows.Num() > 0; W.E[Guard].bOn = false;
-		if (W.Mode == 1) W.Skills = GS.CpuRows;
+		W.E[Attack].bOn = true; W.E[Skill].bOn = true; W.E[Guard].bOn = false; // b318: SKILL always opens
+		if (W.Mode == 1 && GS.CpuRows.Num() > 0) W.Skills = GS.CpuRows; // b318: no picks this turn = it browses its own hand
 		const float T = (float)(Now - GS.CpuAt);
 		while (GS.CpuStep < GS.CpuSteps.Num() && T >= GS.CpuSteps[GS.CpuStep].At)
 		{
@@ -888,6 +1097,7 @@ namespace ZoogiP5Cmd
 		UGameViewportClient* VC = GEngine ? GEngine->GameViewport : nullptr;
 		UWorld* World = VC ? VC->GetWorld() : nullptr;
 		AZoogiGameMode* G = World ? World->GetAuthGameMode<AZoogiGameMode>() : nullptr;
+		ZoogiSignature::Tick(G); // b327: CPU instant superpowers mid-roll
 		if (!G || !On()) { GShowing = false; if (GS.W.IsValid() && GS.VC.IsValid()) { GS.VC->RemoveViewportWidgetContent(GS.W.ToSharedRef()); GS.W.Reset(); } return true; }
 		if (!GS.W.IsValid() || GS.VC.Get() != VC)
 		{
@@ -896,7 +1106,9 @@ namespace ZoogiP5Cmd
 			GS.W->OnCmd = [](int32 I) { DoCmd(I); };
 			GS.W->OnSkill = [](int32 R) { DoSkill(R); };
 			GS.W->OnOutside = []() { if (AZoogiGameMode* Gm = GS.G.Get()) Dismiss(Gm); };
-			GS.W->OnMini = []() { ZoogiUtil::PlaySfx(GS.G.Get(), TEXT("UiConfirm"), 0.8f, 1.1f); BackToSkills(); if (GS.W.IsValid()) { GS.W->Mode = ListDirect() ? 1 : 0; GS.W->bMini = false; GS.ModeAt = FPlatformTime::Seconds(); } }; // b76: straight to the skill list; b119b: the command menu
+			GS.W->OnRollGuard = []() { AZoogiGameMode* Gm = GS.G.Get(); if (Gm && !RollGuardPress(Gm)) ZoogiUtil::PlaySfx(Gm, TEXT("UiCancel"), 0.6f); }; // b366
+			GS.W->OnRollWall = []() { AZoogiGameMode* Gm = GS.G.Get(); if (Gm && !RollWallPress(Gm)) ZoogiUtil::PlaySfx(Gm, TEXT("UiCancel"), 0.6f); }; // b400
+			GS.W->OnMini = []() { if (ZoogiSignature::On() && GS.G.IsValid() && Ch9Superpower(GS.G.Get())) return; /* b400 */ if (ZoogiSignature::On()) { AZoogiGameMode* Gm = GS.G.Get(); AZoogiBall* Hb = Gm ? Human(Gm) : nullptr; const bool bOk = Hb && ZoogiSignature::Use(Gm, Hb, TEXT("human mini")); ZoogiUtil::PlaySfx(Gm, bOk ? TEXT("UiConfirm") : TEXT("UiCancel"), 0.8f, 1.15f); return; } ZoogiUtil::PlaySfx(GS.G.Get(), TEXT("UiConfirm"), 0.8f, 1.1f); BackToSkills(); if (GS.W.IsValid()) { GS.W->Mode = ListDirect() ? 1 : 0; GS.W->bMini = false; GS.ModeAt = FPlatformTime::Seconds(); } }; // b76: straight to the skill list; b119b: the command menu
 			GS.VC = VC;
 			VC->AddViewportWidgetContent(GS.W.ToSharedRef(), 60);
 			FParse::Value(FCommandLine::Get(), TEXT("ZoogiShots="), GS.ShotDir);
@@ -904,8 +1116,33 @@ namespace ZoogiP5Cmd
 		}
 		GS.G = G;
 		SP5Cmd& W = *GS.W;
+		{	// b370 test: a real Slate tap on SUPERPOWER while you aim
+			static const bool bPt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPadThroughTest"));
+			static int32 AimTaps = 0; static double AimTapAt = 0.0; static int32 AimTurn = -1; int32 MaxTaps = 1; FParse::Value(FCommandLine::Get(), TEXT("ZoogiPadTaps="), MaxTaps);
+			if (AimTurn != G->TurnCounter) { AimTurn = G->TurnCounter; if (MaxTaps > 1) AimTaps = 0; }
+			const bool bAimDone = AimTaps >= MaxTaps || FPlatformTime::Seconds() - AimTapAt < 2.5;
+			AZoogiBall* Ab = G->GetActiveBall();
+			static const bool bRollOnly = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPadThroughRollOnly"));
+			if (bPt && !bRollOnly && !bAimDone && Ab && !Ab->bCPU && G->Phase == EZoogiPhase::Aiming && G->PhaseTime > 1.5f && FSlateApplication::IsInitialized())
+			{
+				const FVector2D C = ZoogiClassicPad::PowerScreenCenter();
+				if (C.X >= 0.f)
+				{
+					++AimTaps; AimTapAt = FPlatformTime::Seconds();
+					UE_LOG(LogZoogi, Log, TEXT("PAD THROUGH TEST: tap SUPERPOWER at (%.0f, %.0f) while P%d aims (menu %d)"), C.X, C.Y, Ab->PlayerIndex + 1, W.GetVisibility() == EVisibility::Visible ? 1 : 0);
+					FSlateApplication& Sa = FSlateApplication::Get();
+					TSharedPtr<FGenericWindow> Gw = Sa.GetActiveTopLevelWindow().IsValid() ? Sa.GetActiveTopLevelWindow()->GetNativeWindow() : nullptr;
+					const TSet<FKey> NoKeys;
+					Sa.ProcessMouseButtonDownEvent(Gw, FPointerEvent(0, C, C, NoKeys, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+					Sa.ProcessMouseButtonUpEvent(FPointerEvent(0, C, C, NoKeys, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+				}
+			}
+		}
 		if (UGameplayStatics::IsGamePaused(World) || ZoogiSkillLab::Open() || ZoogiGattling::Active() || ZoogiBossAttack::DuelActive()) { W.SetVisibility(EVisibility::Collapsed); GShowing = false; return true; } // b182: + SHOWTIME // b79: nothing over the pause menu; b108: or the lab
 		const double Now = FPlatformTime::Seconds();
+		if (G->bRoyaleMode && ZoogiFlourish::On()) { W.SetVisibility(EVisibility::Collapsed); GShowing = false; return true; } // b408: no command plates in a flourish stop
+		if (G->bRoyaleMode && ZoogiBrawl::On()) { BrawlTick(G, W, VC, Now); return true; } // b311: the real-time BRAWL round
+		if (W.bBrawl) { W.bBrawl = false; W.bMenu = false; W.Mode = 0; W.SetVisibility(EVisibility::Collapsed); GShowing = false; }
 		if (GS.CpuRollCasts.Num())
 		{	// b124 (Evan: "CPUs should play like a person"): the CPU casts its aiming skills mid-roll when a target is in reach
 			AZoogiBall* Rb = G->GetActiveBall();
@@ -924,6 +1161,7 @@ namespace ZoogiP5Cmd
 					GS.CpuRollCasts.RemoveAt(0);
 					GS.CpuRollNextAt = Now + 0.9 + FMath::FRandRange(0.f, 0.4f);
 					UE_LOG(LogZoogi, Log, TEXT("P5CMD cpu P%d casts %s mid-roll (%s, %.0f cm/s)"), Rb->PlayerIndex + 1, *Id.ToString(), bLast ? TEXT("last chance") : TEXT("target in reach"), Rb->GetBallVelocity().Size2D());
+					KeepRoll(G, Rb); // b318: the CPU keeps its roll after a mid-roll skill
 					ZoogiSkills::CpuCast(G, Id);
 				}
 			}
@@ -953,6 +1191,7 @@ namespace ZoogiP5Cmd
 			W.bMenu = false; W.Mode = 0; W.Hover = -1; GShowing = false; // b95c: don't leave the CPU's menu drawn over a turn that moved on
 		}
 		AZoogiBall* B = Human(G);
+		if (AZoogiBall* Ua = G->GetActiveBall(); Ua && !Ua->bCPU && G->Phase == EZoogiPhase::Aiming) ZoogiUnlocks::Announce(G); // b288: NEW POWER callouts
 		{	// b276 (Evan): a REACTION pause with combo skills queued = tap the skill you want; otherwise only the REACTION button
 			static const bool bNoReactList = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoReactCombo"));
 			AZoogiBall* Ab = G->GetActiveBall();
@@ -1057,18 +1296,22 @@ namespace ZoogiP5Cmd
 			}
 		}
 		const bool bTurn = B && !G->bRoyaleMode && G->Phase == EZoogiPhase::Aiming && (G->Stage == EZoogiStage::Awaken || G->IsAimStep());
+		if (GS.bPickDismiss && !ZoogiSkills::Picking()) { GS.bPickDismiss = false; if (GS.DismissTurn == G->TurnCounter) Reopen(); } // b387 (Evan: "the item menu didn't reappear")
 		const bool bDismissed = GS.DismissTurn == G->TurnCounter && GS.DismissPlayer == G->ActivePlayer;
 		// b76 (Evan: "hide when it makes sense - while the effect is happening; not for the banners sliding in from the top"): anime clips,
 		// a skill's effect, a clash / duel, a redirect pick, the edge hang
 		// b119b (Evan 16:40: "forget what I said about the skills menu"): hidden again for a skill's effect / anime clip (-ZoogiMenuStays = off)
 		static const bool bOldHides = !FParse::Param(FCommandLine::Get(), TEXT("ZoogiMenuStays"));
-		bool bBusyHide = (bOldHides && ZoogiSkills::EffectBusy()) || ZoogiRedirect::Picking() || ZoogiEdgeHang::Active();
+		const bool bRedirPick = ZoogiRedirect::Picking();
+		bool bBusyHide = (bOldHides && ZoogiSkills::EffectBusy()) || ZoogiEdgeHang::Active();
 		if (bOldHides) if (UZoogiAnimeSubsystem* AnH = World->GetSubsystem<UZoogiAnimeSubsystem>()) bBusyHide = bBusyHide || AnH->IsBusy();
 		if (UZoogiFunSys* FnH = UZoogiFunSys::Get(G)) bBusyHide = bBusyHide || FnH->ClashOn();
+		const bool bBusyRoll = bBusyHide; // b401: the roll plates stay through a REACTION pause
+		bBusyHide = bBusyHide || bRedirPick;
 		const bool bWant = bTurn && !ZoogiFallGuardAirborne(B) && !bDismissed && !bBusyHide && !ZoogiGuide::HideMenus() && !ZoogiP5::ResultsOn() && !ZoogiP5::CutInBusy() && !ZoogiP5::WipeBusy() && !ZoogiSkills::Picking(); // b63: never over a skill pick (b73: shown on the guided turn too - no exceptions)
 		if (bWant && !(GS.OpenTurn == G->TurnCounter && GS.OpenPlayer == G->ActivePlayer))
 		{
-			GS.OpenTurn = G->TurnCounter; GS.OpenPlayer = G->ActivePlayer; GS.OpenAt = Now; W.Mode = GS.bOpenSkills ? 1 : 0; W.Hover = -1; if (GS.bOpenSkills) GS.ModeAt = Now; GS.bOpenSkills = false;
+			GS.OpenTurn = G->TurnCounter; GS.OpenPlayer = G->ActivePlayer; GS.OpenAt = Now; W.Mode = GS.bOpenItems ? 2 : GS.bOpenSkills ? 1 : 0; W.Hover = -1; if (GS.bOpenSkills || GS.bOpenItems) GS.ModeAt = Now; GS.bOpenSkills = false; GS.bOpenItems = false;
 			static const TCHAR* Lines[] = { TEXT("Now's our chance to strike! Go!"), TEXT("They're wide open - hit 'em!"), TEXT("Line it up. Knock them off!"),
 				TEXT("Those orbs are ripe for the taking!"), TEXT("Show them what a Zoogi can do!"), TEXT("Don't hold back - roll!") };
 			W.BubbleLine = Lines[GS.LineIdx++ % (int32)UE_ARRAY_COUNT(Lines)];
@@ -1080,6 +1323,74 @@ namespace ZoogiP5Cmd
 			UE_LOG(LogZoogi, Log, TEXT("P5CMD open P%d turn %d"), B->PlayerIndex + 1, G->TurnCounter);
 		}
 		W.bMini = false;
+		W.bRollGuard = false;
+		RollGuardKeepTick(G); // b366: nobody loses momentum to a GUARD pick
+		if (!bWant && !bBusyRoll && !ZoogiP5::ResultsOn() && !ZoogiP5::CutInBusy() && !ZoogiP5::WipeBusy() && !ZoogiGuide::HideMenus())
+		{
+			// b401 (Evan): your own roll shows only REACTION; your REACTION pause brings SUPERPOWER + ICE WALL; GUARD is for the
+			// rival's turn (their roll and their REACTION pause), 2 SP. -ZoogiOldRollPlates = b400 (both plates on every roll)
+			static const bool bOldRoll = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldRollPlates"));
+			AZoogiBall* RgH = RollGuardHumanBall(G);
+			const bool bOwnRoll = RgH && G->GetActiveBall() == RgH;
+			const bool bShowGuard = bOldRoll || !bOwnRoll;
+			const bool bShowWall = bOldRoll || (bOwnRoll && bRedirPick);	// b366 (Evan: "Guard ... visible and selectable during rolls ... look the same and stay in its place, just doesn't disappear"):
+			// while any Zoogi rolls, the menu's own GUARD plate stays in its spot by SUPERPOWER (taps anywhere else go to the game)
+			const int32 Rg = RollGuardState(G);
+			if (Rg > 0 && (bShowGuard || bShowWall))
+			{
+				AZoogiBall* Hb = RollGuardHumanBall(G);
+				W.T = 1.f;
+				PlaceAnchor(World, VC, Hb, W);
+				FEntry& Eg = W.E[Guard];
+				Eg.Label = bShowGuard ? TEXT("GUARD") : TEXT(""); Eg.Sub = ZoogiSkills::GuardBusy(G, Hb ? Hb->PlayerIndex : 0) ? TEXT("Barrier set") : (Rg == 2 ? TEXT("Defend yourself") : TEXT("Need 2 SP"));
+				Eg.bOn = Rg == 2; Eg.Off = FVector2D(330.f, 5.f); Eg.Ang = 5.f; Eg.W = 280.f;
+				{	// b400: ICE WALL stays above GUARD during rolls too
+					FEntry& Ew = W.E[Wall];
+					const bool bWl = ZoogiSignature::On() && ZoogiStory::SkillOffered(FName(TEXT("guard")));
+					Ew.Label = bWl && bShowWall ? ZoogiP5Guard::WallLabel(G) : TEXT(""); Ew.Sub = Rg == 2 ? TEXT("Draw a wall") : TEXT("Need 2 SP"); Ew.bOn = bWl && Rg == 2; Ew.Off = FVector2D(335.f, -84.f); Ew.Ang = -2.f; Ew.W = 280.f;
+				}
+				W.Mode = 0; W.bMenu = true; W.bRollGuard = true; GShowing = false;
+				W.SetVisibility(EVisibility::Visible);
+				{	// b401 test captures
+					static const bool bS401 = FParse::Param(FCommandLine::Get(), TEXT("ZoogiB401Shots")); static bool bPa = false, bRv = false;
+					static int32 PaN = 0;
+					if (bS401 && bShowWall && bOwnRoll && bPa && PaN < 40) { ++PaN; if (PaN == 5) Shot(TEXT("b401_own_reaction_pause")); if (PaN == 14) { const bool bWp = RollWallPress(G); UE_LOG(LogZoogi, Log, TEXT("B401 TEST: ICE WALL pressed in the REACTION pause -> %d (skill pick %d)"), bWp ? 1 : 0, ZoogiSkills::Picking() ? 1 : 0); } }
+					if (bS401 && PaN >= 14 && PaN < 40 && ZoogiSkills::Picking()) { if (++PaN == 30) Shot(TEXT("b401_pause_wall_pick")); }
+					if (bS401 && bShowWall && bOwnRoll && !bPa) { bPa = true; UE_LOG(LogZoogi, Log, TEXT("B401 TEST own REACTION pause: WALL '%s' on %d, GUARD '%s'"), *W.E[Wall].Label, W.E[Wall].bOn ? 1 : 0, *Eg.Label); }
+					if (bS401 && bShowGuard && !bOwnRoll && !bRv && G->PhaseTime > 0.3f) { bRv = true; Shot(TEXT("b401_rival_roll")); UE_LOG(LogZoogi, Log, TEXT("B401 TEST rival roll: GUARD '%s' on %d, WALL '%s', rival pause %d"), *Eg.Label, Eg.bOn ? 1 : 0, *W.E[Wall].Label, bRedirPick ? 1 : 0); }
+				}
+				{	// b370 test: a real Slate tap on SUPERPOWER while your own marble rolls (the menu used to swallow it)
+					static const bool bPt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPadThroughTest"));
+					static int32 PtN = 0;
+					AZoogiBall* Ab = G->GetActiveBall();
+					if (bPt && PtN < 1 && Ab && !Ab->bCPU && G->PhaseTime > 0.5f && FSlateApplication::IsInitialized())
+					{
+						const FVector2D C = ZoogiClassicPad::PowerScreenCenter();
+						if (C.X >= 0.f)
+						{
+							++PtN;
+							UE_LOG(LogZoogi, Log, TEXT("PAD THROUGH TEST: tap SUPERPOWER at (%.0f, %.0f) during P%d roll"), C.X, C.Y, Ab->PlayerIndex + 1);
+							FSlateApplication& Sa = FSlateApplication::Get();
+							TSharedPtr<FGenericWindow> Gw = Sa.GetActiveTopLevelWindow().IsValid() ? Sa.GetActiveTopLevelWindow()->GetNativeWindow() : nullptr;
+							const TSet<FKey> NoKeys;
+							Sa.ProcessMouseButtonDownEvent(Gw, FPointerEvent(0, C, C, NoKeys, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+							Sa.ProcessMouseButtonUpEvent(FPointerEvent(0, C, C, NoKeys, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+							Shot(TEXT("pad_through"));
+						}
+					}
+				}
+				static const bool bRgTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRollGuardTest"));
+				static bool bRgDone = false;
+				if (bRgTest && !bRgDone && Rg == 2 && G->GetActiveBall() && G->GetActiveBall()->bCPU && G->PhaseTime > 0.4f)
+				{
+					bRgDone = true;
+					Shot(TEXT("roll_guard_plate"));
+					const bool bOk = RollGuardPress(G);
+					UE_LOG(LogZoogi, Log, TEXT("ROLL GUARD TEST press during P%d roll -> %d"), G->ActivePlayer + 1, bOk ? 1 : 0);
+				}
+				return true;
+			}
+		}
 		if (!bWant)
 		{	// b73: aiming after ATTACK / an outside tap - the SKILL plate stays until the launch while a skill is still playable
 			const bool bMiniWant = bTurn && bDismissed && !bBusyHide && G->Phase == EZoogiPhase::Aiming && !ZoogiP5::ResultsOn() && !ZoogiP5::CutInBusy() && !ZoogiP5::WipeBusy() && !ZoogiSkills::Picking() && G->CardsOn();
@@ -1096,7 +1407,7 @@ namespace ZoogiP5Cmd
 				}
 			}
 		}
-		if (bWant && ListDirect() && GS.SkillsTurn == G->TurnCounter && W.Mode == 0) { W.Mode = 1; GS.ModeAt = Now; } // b76 (Evan: "skill button opens the main command menu"): back on the skill list
+		if (bWant && ListDirect() && ZoogiStory::MissionSkill() == NAME_None && GS.SkillsTurn == G->TurnCounter && W.Mode == 0) { W.Mode = 1; GS.ModeAt = Now; } // b76 (Evan: "skill button opens the main command menu"): back on the skill list
 		W.bMenu = bWant;
 		GShowing = bWant;
 		W.SetVisibility(bWant ? EVisibility::Visible : EVisibility::HitTestInvisible);
@@ -1105,11 +1416,20 @@ namespace ZoogiP5Cmd
 		W.ModeT = (float)(Now - GS.ModeAt) * P5Snap(); // b190 FAST FX
 		PlaceAnchor(World, VC, B, W);
 		Refresh(G, B, W);
+		{	// b401 test capture: the aim menu (ITEM beside MENU, ICE WALL, no GUARD on your own turn)
+			static const bool bS401 = FParse::Param(FCommandLine::Get(), TEXT("ZoogiB401Shots")); static int32 AimN = 0; static int32 AimTurn = -1;
+			if (bS401 && AimN < 2 && !B->bCPU && W.Mode == 0 && W.T >= 1.2f && AimTurn != G->TurnCounter)
+			{
+				AimTurn = G->TurnCounter; ++AimN; Shot(FString::Printf(TEXT("b401_aim%d"), AimN));
+				UE_LOG(LogZoogi, Log, TEXT("B401 TEST aim menu: GUARD '%s', WALL '%s', ITEM plate '%s', item button %d"), *W.E[Guard].Label, *W.E[Wall].Label, *W.E[Item].Label, ItemButtonState(G));
+				if (AimN == 2 && ItemButtonState(G) == 2) { OpenItems(G); G->TakeShotDelayed(TEXT("b401_item_list"), 0.6f); }
+			}
+		}
 		// keys
 		if (APlayerController* PC = World->GetFirstPlayerController())
 		{
 			static const FKey Keys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
-			for (int32 k = 0; k < 6; ++k) if (PC->WasInputKeyJustPressed(Keys[k])) { if (W.Mode == 0) DoCmd(k); else DoSkill(k); }
+			for (int32 k = 0; k < 6; ++k) if (PC->WasInputKeyJustPressed(Keys[k])) { if (W.Mode == 0) DoCmd(k == Skill && W.E[Skill].Label.IsEmpty() && !W.E[Wall].Label.IsEmpty() ? (int32)Wall : k); else DoSkill(k); } // b400: key 2 = ICE WALL when SKILL is hidden
 			if (PC->WasInputKeyJustPressed(EKeys::Escape) && W.Mode != 0) DoSkill(-1);
 		}
 		// -ZoogiP5CmdTest: captures of each state on the human's first turns (turn 1: open -> SKILL list -> first skill; turn 2: open -> ATTACK)
@@ -1129,20 +1449,227 @@ namespace ZoogiP5Cmd
 			else if (Tn == 1) Step(1, 1.2f, [&]() { DoCmd(Attack); GS.TestTurns++; GS.TestStep = 0; });
 			else Step(1, 1.2f, [&]() { if (W.E[Showtime].bOn) DoCmd(Showtime); else DoCmd(Attack); GS.TestTurns++; GS.TestStep = 0; });
 		}
+		{	// b400 tests: -ZoogiCh9Test (menu -> SUPERPOWER -> list -> first skill), -ZoogiWallTest (menu -> ICE WALL pick)
+			static const bool bC9 = FParse::Param(FCommandLine::Get(), TEXT("ZoogiCh9Test")), bWt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiWallTest"));
+			static int32 C9Step = 0; static double C9At = 0.0;
+			const double N9 = FPlatformTime::Seconds();
+			if ((bC9 || bWt) && C9Step < 4 && !B->bCPU)
+			{
+				if (C9Step == 0 && W.Mode == 0 && W.T >= 1.0f) { Shot(bC9 ? TEXT("ch9_menu") : TEXT("wall_menu")); UE_LOG(LogZoogi, Log, TEXT("B400 TEST menu: WALL '%s' on %d, GUARD '%s' on %d, ch9 skills %d"), *W.E[Wall].Label, W.E[Wall].bOn ? 1 : 0, *W.E[Guard].Label, W.E[Guard].bOn ? 1 : 0, Ch9HasSkills(G) ? 1 : 0); C9At = N9; ++C9Step; }
+				else if (C9Step == 1 && N9 - C9At > 0.6)
+				{
+					if (bC9) { const bool bOk = G->ClassicSuperpower(); UE_LOG(LogZoogi, Log, TEXT("B400 TEST: SUPERPOWER -> %d (menu mode %d)"), bOk ? 1 : 0, W.Mode); }
+					else { DoCmd(Wall); G->TakeShotDelayed(TEXT("wall_pick"), 0.8f); C9Step = 3; }
+					C9At = N9; ++C9Step;
+				}
+				else if (C9Step == 2 && N9 - C9At > 1.0) { Shot(TEXT("ch9_list")); FString Rs; for (const FSkillRow& Sr : W.Skills) Rs += Sr.Name + (Sr.bOn ? TEXT("+ ") : TEXT("- ")); UE_LOG(LogZoogi, Log, TEXT("B400 TEST list mode %d rows: %s"), W.Mode, *Rs); C9At = N9; ++C9Step; }
+				else if (C9Step == 3 && N9 - C9At > 0.6) { int32 Pk = -1; for (int32 r = 0; r < W.Skills.Num(); ++r) if (W.Skills[r].bOn) { Pk = r; break; } if (W.Mode == 1 && Pk >= 0) DoSkill(Pk); G->TakeShotDelayed(TEXT("ch9_cast"), 1.0f); UE_LOG(LogZoogi, Log, TEXT("B400 TEST: picked row %d"), Pk); ++C9Step; }
+			}
+		}
+		{	// b342 test: -ZoogiTetherTest - two rivals beside the human, the menu offers TETHER, then it is taken
+			static const bool bTt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiTetherTest"));
+			static int32 TtStep = 0;
+			if (bTt && TtStep < 3 && W.Mode == 0)
+			{
+				if (TtStep == 0 && W.T >= 0.3f)
+				{
+					int32 n = 0; const FVector Hp = B->BallLocation();
+					for (AZoogiBall* O : G->Balls) if (O && O != B && !O->bOut && n < 2 && O->Sphere) { const FVector To = Hp + FRotator(0.f, B->AimYaw + (n == 0 ? 20.f : -20.f), 0.f).Vector() * 420.f; O->SetActorLocation(FVector(To.X, To.Y, O->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); O->Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector); ++n; }
+					UE_LOG(LogZoogi, Log, TEXT("TETHER TEST: %d rivals moved beside P%d"), n, B->PlayerIndex + 1); ++TtStep;
+				}
+				else if (TtStep == 1 && W.T >= 1.2f) { UE_LOG(LogZoogi, Log, TEXT("TETHER TEST: plate ready %d, label '%s'"), TetherReady(G, B) ? 1 : 0, *W.E[Skill].Label); Shot(TEXT("tether_plate")); ++TtStep; }
+				else if (TtStep == 2 && W.T >= 1.8f) { DoCmd(Skill); G->TakeShotDelayed(TEXT("tether_pick"), 1.f); ++TtStep; }
+			}
+		}
 		// b144b: -ZoogiItemTest - ITEM -> the PRISM GRENADE row (ZoogiSkills::Tick then presses FIRE on the throw pick)
 		static const bool bItemTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiItemTest"));
 		static int32 ItemStep = 0;
 		if (bItemTest && ItemStep < 2)
 		{
-			if (ItemStep == 0 && W.Mode == 0 && W.T >= 1.0f) { UE_LOG(LogZoogi, Log, TEXT("ITEM TEST: opens ITEM")); DoCmd(Item); ++ItemStep; }
+			static int32 ItemRound = [](){ int32 R = 0; FParse::Value(FCommandLine::Get(), TEXT("ZoogiItemRound="), R); return R; }(); // b342 test
+			if (ItemStep == 0 && W.Mode == 0 && W.T >= 1.0f && G->RoundNumber >= ItemRound) { UE_LOG(LogZoogi, Log, TEXT("ITEM TEST: opens ITEM")); DoCmd(Item); ++ItemStep; }
 			else if (ItemStep == 1 && W.Mode == 2 && W.ModeT >= 0.7f)
 			{
 				Shot(TEXT("item_list")); ++ItemStep;
-				int32 Pick = -1; for (int32 r = 0; r < W.Skills.Num(); ++r) if (W.Skills[r].bOn && W.Skills[r].Name.Contains(TEXT("GRENADE"))) { Pick = r; break; }
+				static FString GItemPick = [](){ FString F; return FParse::Value(FCommandLine::Get(), TEXT("ZoogiItemPick="), F) ? F.Replace(TEXT("_"), TEXT(" ")) : FString(TEXT("GRENADE")); }(); // b342 test
+				int32 Pick = -1; for (int32 r = 0; r < W.Skills.Num(); ++r) if (W.Skills[r].bOn && W.Skills[r].Name.Contains(GItemPick)) { Pick = r; break; }
+				FString Rws; for (const FSkillRow& Rw : W.Skills) Rws += Rw.Name + (Rw.bOn ? TEXT("(on) ") : TEXT(" "));
+				UE_LOG(LogZoogi, Log, TEXT("ITEM TEST: rows %s- picking '%s' -> %d"), *Rws, *GItemPick, Pick);
 				UE_LOG(LogZoogi, Log, TEXT("ITEM TEST: grenade row %d of %d"), Pick, W.Skills.Num());
 				if (Pick >= 0) DoSkill(Pick);
 			}
 		}
+		return true;
+	}
+
+	// b366 (Evan: "Guard should be visible and selectable during rolls")
+	// b366 (Evan: "player never lose momentum"): every Zoogi's roll before a GUARD pick, put back when the pick closes
+	static TArray<TPair<TWeakObjectPtr<AZoogiBall>, FVector>> GRgKeep;
+	static bool GRgArmed = false;
+	static bool GRgWall = false; static double GWallShowUntil = 0.0; // b409
+	static TArray<TPair<TWeakObjectPtr<AZoogiBall>, FVector>> GWallHold;
+	static bool WallShowTick(AZoogiGameMode* G)
+	{	// b409: the wall rises while the marbles wait where they are
+		static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoWallShow"));
+		if (bOff || !G) return false;
+		if (GRgWall && GRgArmed && !ZoogiSkills::Picking() && GWallShowUntil <= 0.0)
+		{
+			GRgWall = false; GWallShowUntil = FPlatformTime::Seconds() + 1.3; GWallHold.Reset();
+			for (AZoogiBall* Bk : G->Balls) if (Bk && !Bk->bOut) GWallHold.Add({ Bk, Bk->GetActorLocation() });
+			UE_LOG(LogZoogi, Log, TEXT("WALL SHOW: the wall rises in the REACTION pause (%d marbles held)"), GWallHold.Num());
+			if (FParse::Param(FCommandLine::Get(), TEXT("ZoogiB401Shots"))) { G->TakeShotDelayed(TEXT("b409_wall_rising_a"), 0.25f); G->TakeShotDelayed(TEXT("b409_wall_rising_b"), 0.9f); }
+		}
+		if (GWallShowUntil <= 0.0) return false;
+		if (FPlatformTime::Seconds() >= GWallShowUntil) { GWallShowUntil = 0.0; GWallHold.Reset(); return false; }
+		for (const TPair<TWeakObjectPtr<AZoogiBall>, FVector>& K : GWallHold)
+		{
+			AZoogiBall* B = K.Key.Get();
+			if (!B || B->bOut || !B->Sphere) continue;
+			B->SetActorLocation(K.Value, false, nullptr, ETeleportType::TeleportPhysics);
+			B->Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector); B->Sphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+		}
+		return true;
+	}
+	static void RollGuardKeepTick(AZoogiGameMode* G)
+	{
+		if (!GRgArmed || ZoogiSkills::Picking()) return;
+		if (WallShowTick(G)) return; // b409: momentum comes back after the wall has risen
+		GRgArmed = false;
+		for (const TPair<TWeakObjectPtr<AZoogiBall>, FVector>& K : GRgKeep)
+		{
+			AZoogiBall* B = K.Key.Get();
+			if (!B || B->bOut || !B->Sphere) continue;
+			const FVector Now = B->GetBallVelocity();
+			if (Now.Size2D() < K.Value.Size2D() * 0.95f)
+			{
+				B->Sphere->SetPhysicsLinearVelocity(FVector(K.Value.X, K.Value.Y, Now.Z));
+				UE_LOG(LogZoogi, Log, TEXT("ROLL GUARD keep P%d %.0f -> %.0f cm/s"), B->PlayerIndex + 1, Now.Size2D(), K.Value.Size2D());
+			}
+		}
+		GRgKeep.Reset();
+	}
+	static AZoogiBall* RollGuardHuman(AZoogiGameMode* G);
+	static AZoogiBall* RollGuardHumanBall(AZoogiGameMode* G) { return RollGuardHuman(G); }
+	static AZoogiBall* RollGuardHuman(AZoogiGameMode* G)
+	{
+		if (!G) return nullptr;
+		AZoogiBall* A = G->GetActiveBall();
+		if (A && !A->bCPU && !A->bOut) return A;
+		for (AZoogiBall* B : G->Balls) if (B && !B->bCPU && !B->bOut) return B;
+		return nullptr;
+	}
+	bool WallShowOn(AZoogiGameMode* G) { return WallShowTick(G); } // b409
+	int32 RollGuardState(AZoogiGameMode* G)
+	{
+		static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoRollGuard"));
+		if (bOff || !G || G->bRoyaleMode || ZoogiBrawlC::On(G)) return 0;
+		if (G->Phase != EZoogiPhase::Rolling && G->Phase != EZoogiPhase::Resolving) return 0;
+		AZoogiBall* B = RollGuardHuman(G);
+		if (!B || !ZoogiUnlocks::Skills() || !ZoogiStory::SkillOffered(FName(TEXT("guard")))) return 0; // b378
+		if (ZoogiSkills::GuardBusy(G, B->PlayerIndex) || ZoogiSkills::Picking()) return 1;
+		const UZoogiCardSubsystem* CS = UZoogiCardSubsystem::Get(G);
+		const FZoogiCardPlayerState* PS = (CS && G->CardsOn()) ? CS->Rules().Player(B->PlayerIndex) : nullptr;
+		const bool bCard = B == G->GetActiveBall() && GuardSlot(G, B) >= 0;
+		return (bCard || (ZoogiSignature::On() && (!PS || PS->Energy >= 2))) ? 2 : 1;
+	}
+	bool RollGuardPress(AZoogiGameMode* G)
+	{
+		if (RollGuardState(G) != 2) return false;
+		AZoogiBall* B = RollGuardHuman(G);
+		if (!B) return false;
+		if (B == G->GetActiveBall())
+		{
+			const int32 Gs = GuardSlot(G, B);
+			if (Gs >= 0) { G->MenuAction(TEXT("CardPlay"), Gs); ZoogiSkills::GuardArm(G, B->PlayerIndex); UE_LOG(LogZoogi, Log, TEXT("ROLL GUARD card P%d"), B->PlayerIndex + 1); return true; }
+		}
+		const FName GSk = ZoogiP5Guard::SkillFor(G); // b380
+		GRgKeep.Reset();
+		for (AZoogiBall* Bk : G->Balls) if (Bk && !Bk->bOut && Bk->GetBallVelocity().Size2D() > 60.f) GRgKeep.Add({ Bk, Bk->GetBallVelocity() });
+		const bool bOk = ZoogiP5Guard::Cast(G, B, GSk, true);
+		GRgArmed = bOk && GRgKeep.Num() > 0;
+		UE_LOG(LogZoogi, Log, TEXT("ROLL GUARD %s P%d -> %s"), *GSk.ToString(), B->PlayerIndex + 1, bOk ? TEXT("pick open") : TEXT("refused"));
+		return bOk;
+	}
+
+	static bool RollWallPress(AZoogiGameMode* G)
+	{	// b400: ICE WALL mid-roll - same rules as the roll GUARD (keep everyone's momentum, 2 SP on FIRE)
+		if (RollGuardState(G) != 2) return false;
+		AZoogiBall* B = RollGuardHuman(G);
+		if (!B) return false;
+		GRgKeep.Reset();
+		for (AZoogiBall* Bk : G->Balls) if (Bk && !Bk->bOut && Bk->GetBallVelocity().Size2D() > 60.f) GRgKeep.Add({ Bk, Bk->GetBallVelocity() });
+		const bool bOk = ZoogiP5Guard::Cast(G, B, ZoogiP5Guard::WallFor(G), true); // b409: the WALL slot
+		GRgArmed = bOk && GRgKeep.Num() > 0; GRgWall = GRgArmed && ZoogiRedirect::Picking(); // b409: shown rising in the REACTION pause
+		UE_LOG(LogZoogi, Log, TEXT("ROLL ICE WALL P%d -> %s"), B->PlayerIndex + 1, bOk ? TEXT("pick open") : TEXT("refused"));
+		return bOk;
+	}
+	static int32 Ch9Hand(AZoogiGameMode* G, AZoogiBall* B, int32& OneSlot)
+	{
+		OneSlot = -1;
+		if (!G || !B || B->bCPU || !ZoogiStory::SkillListOn()) return 0; // b403
+		const UZoogiCardSubsystem* CS = UZoogiCardSubsystem::Get(G);
+		const FZoogiCardPlayerState* PS = (CS && G->CardsOn()) ? CS->Rules().Player(B->PlayerIndex) : nullptr;
+		if (!PS) return 0;
+		int32 N = 0;
+		for (int32 k = 0; k < PS->Hand.Num(); ++k) if (ZoogiSignature::PowerSkillOk(PS->Hand[k].CardId)) { ++N; if (OneSlot < 0) OneSlot = k; }
+		return N;
+	}
+	static bool ItemAvail(AZoogiGameMode* G, AZoogiBall* B, bool& bAny)
+	{
+		bAny = false;
+		if (!G || !B || !ZoogiUnlocks::Skills() || !ZoogiStory::SkillOffered(FName(TEXT("item")))) return false;
+		if (!ZoogiItems::UsedThisTurn(G, B->PlayerIndex))
+		{
+			for (const FName& Wn : ZoogiItems::Selected(G)) if (ZoogiItems::Count(G, B->PlayerIndex, Wn) > 0) bAny = true;
+			if ((FParse::Param(FCommandLine::Get(), TEXT("ZoogiAnyHand")) || ZoogiStory::MissionSkill() == FName(TEXT("item"))) && (ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("grenade"))) > 0 || (ZoogiStory::MissionSkill() != FName(TEXT("item")) && ZoogiItems::Count(G, B->PlayerIndex, FName(TEXT("apple"))) > 0))) bAny = true;
+		}
+		return true;
+	}
+	int32 ItemButtonState(AZoogiGameMode* G)
+	{
+		static const bool bFan = FParse::Param(FCommandLine::Get(), TEXT("ZoogiItemInFan"));
+		AZoogiBall* B = Human(G);
+		if (bFan || !B || !On() || G->bRoyaleMode || G->Phase != EZoogiPhase::Aiming || !(G->Stage == EZoogiStage::Awaken || G->IsAimStep()) || ZoogiSkills::Picking() || ZoogiGuide::HideMenus()) return 0;
+		bool bAny = false;
+		if (!ItemAvail(G, B, bAny)) return 0;
+		return bAny ? 2 : 1;
+	}
+	bool OpenItems(AZoogiGameMode* G)
+	{
+		if (ItemButtonState(G) != 2) { if (G) ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); return false; }
+		static double LastAt = 0.0; const double Nw = FPlatformTime::Seconds();
+		if (Nw - LastAt < 0.25) return true; // the HUD button and the pass-through press can both land
+		LastAt = Nw;
+		if (GS.W.IsValid() && GS.W->bMenu && !GS.W->bMini && !GS.W->bRollGuard) { GS.W->Mode = 2; GS.ModeAt = Nw; GS.W->ModeT = 0.f; }
+		else { Reopen(); GS.bOpenItems = true; }
+		ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 0.8f, 1.1f);
+		UE_LOG(LogZoogi, Log, TEXT("P5CMD ITEM button -> item list"));
+		return true;
+	}
+	bool Ch9HasSkills(AZoogiGameMode* G) { int32 S; return Ch9Hand(G, Human(G), S) > 0; }
+	bool Ch9Superpower(AZoogiGameMode* G)
+	{
+		AZoogiBall* B = Human(G);
+		int32 Slot = -1;
+		const int32 N = Ch9Hand(G, B, Slot);
+		if (N <= 0 || G->Phase != EZoogiPhase::Aiming) return false;
+		if (N == 1)
+		{	// one skill selected: SUPERPOWER fires it straight away
+			const UZoogiCardSubsystem* CS = UZoogiCardSubsystem::Get(G);
+			const FZoogiCardPlayerState* PS = CS ? CS->Rules().Player(B->PlayerIndex) : nullptr;
+			const FZoogiCardDef* D = (CS && PS && PS->Hand.IsValidIndex(Slot)) ? CS->Def(PS->Hand[Slot].CardId) : nullptr;
+			if (!G->CardsSlotPlayableNow(Slot) || (D && PS && D->Cost > PS->Energy)) { ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); UE_LOG(LogZoogi, Log, TEXT("CH9 SUPERPOWER: the one skill is not playable now")); return true; }
+			UE_LOG(LogZoogi, Log, TEXT("CH9 SUPERPOWER: one skill -> %s"), PS ? *PS->Hand[Slot].CardId.ToString() : TEXT("?"));
+			G->MenuAction(TEXT("CardPlay"), Slot);
+			ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 0.9f, 1.2f);
+			Dismiss(G);
+			return true;
+		}
+		// several: the SKILL list (tap one to cast it)
+		Reopen(); GS.bOpenSkills = true; GS.SkillsTurn = G->TurnCounter;
+		if (GS.W.IsValid() && GS.W->bMenu && !GS.W->bMini) { GS.W->Mode = 1; GS.ModeAt = FPlatformTime::Seconds(); GS.W->ModeT = 0.f; }
+		ZoogiUtil::PlaySfx(G, TEXT("UiConfirm"), 0.8f, 1.1f);
+		UE_LOG(LogZoogi, Log, TEXT("CH9 SUPERPOWER: skill list (%d skills)"), N);
 		return true;
 	}
 

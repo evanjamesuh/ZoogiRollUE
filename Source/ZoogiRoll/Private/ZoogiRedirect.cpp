@@ -1,5 +1,8 @@
 // Nov 2 b66: see ZoogiRedirect.h
 #include "ZoogiRedirect.h"
+#include "ZoogiDrill.h" // b377
+#include "ZoogiCoach.h" // b349
+#include "ZoogiUnlocks.h" // b288
 #include "ZoogiPauseOrbit.h"
 #include "ZoogiRoll.h"
 #include "ZoogiGameMode.h"
@@ -26,7 +29,12 @@
 #include "Misc/CommandLine.h"
 #include "ZoogiCosmosBoss.h"
 #include "ZoogiSkillLab.h"
+#include "ZoogiClassicPad.h" // b393
 #include "Misc/Parse.h"
+#include "ZoogiStory.h" // b292
+#include "ZoogiCrackFX.h" // b338
+#include "ZoogiReactChain.h" // b436
+#include "ZoogiStormCombo.h" // b436
 
 void ZoogiFunCanvasText(UCanvas* C, const FString& S, float X, float Y, float Px, const FLinearColor& Col, int32 Align, int32 Which);
 void ZoogiFunCanvasQuad(UCanvas* C, const FVector2D& Ctr, float Len, float Hgt, float AngDeg, float Skew, const FLinearColor& Col);
@@ -52,8 +60,20 @@ namespace ZoogiRedirect
 		// b67 (Evan: the CPU plays as a person): the CPU pauses the roll too, its cursor glides to the target it picked, then taps it
 		bool bCpuPick = false; TWeakObjectPtr<AActor> CpuGoal; double CpuTapAt = 0.0;
 		TWeakObjectPtr<AActor> HitWatch; double HitWatchUntil = 0.0; // b70: the redirect's impact (feel)
+		TWeakObjectPtr<AActor> CpuWaitTgt; TWeakObjectPtr<AZoogiBall> CpuWaitBall; double CpuWaitUntil = 0.0, CpuHitAt = 0.0; // b318: CPU waits to reach its target
 
+		TWeakObjectPtr<AZoogiBall> DiveBall; double DiveT0 = 0.0; // b338: an airborne REACTION dive - smash on landing
 		double Now() { return FPlatformTime::Seconds(); }
+		// b338 (Evan: "the target indicator should reach the floor"): the court under a point (balls / orbs ignored)
+		float FloorZ(AZoogiGameMode* G, const FVector& P)
+		{
+			FHitResult H; FCollisionObjectQueryParams Q; Q.AddObjectTypesToQuery(ECC_WorldStatic);
+			FCollisionQueryParams Qp(SCENE_QUERY_STAT(ZoogiReactFloor), false);
+			for (AZoogiBall* B : G->Balls) if (B) Qp.AddIgnoredActor(B);
+			for (AZoogiOrb* O : G->Orbs) if (O) Qp.AddIgnoredActor(O);
+			if (G->GetWorld()->LineTraceSingleByObjectType(H, P, P - FVector(0, 0, 4000.f), Q, Qp)) return H.ImpactPoint.Z;
+			return P.Z - ZoogiConst::ZoogiRadius;
+		}
 		bool Off() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiNoRedirect")); return b; }
 		bool TestOn() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRedirectTest")); return b; }
 		FVector Loc(AActor* A)
@@ -119,6 +139,7 @@ namespace ZoogiRedirect
 		void Fire(AZoogiGameMode* G, AZoogiBall* B, AActor* T)
 		{
 			if (!G || !B || !T) return;
+			if (B->bCPU) { CpuWaitTgt = T; CpuWaitBall = B; CpuWaitUntil = Now() + 8.0; CpuHitAt = 0.0; } // b318; b432: no 3 s give-up - it waits until it connects
 			const int32 Pi = B->PlayerIndex;
 			const bool bFree = Pi >= 0 && Pi < 4 && Free[Pi] > 0;
 			if (bFree) --Free[Pi];
@@ -141,9 +162,10 @@ namespace ZoogiRedirect
 				const FVector D3 = (Tl - From).GetSafeNormal();
 				B->SetPlanarVelocity(FVector(D3.X, D3.Y, 0.f) * Spd, FMath::Min(-300.f, D3.Z * Spd));
 				UE_LOG(LogZoogi, Log, TEXT("REDIRECT P%d airborne (%.0f cm above the target): dives down at it"), Pi + 1, From.Z - Tl.Z);
+				DiveBall = B; DiveT0 = Now(); // b338: smash + shake when it hits the floor
 			}
 			else B->SetPlanarVelocity(Dir * Spd);
-			Homing = T; HomingUntil = Now() + (FParse::Param(FCommandLine::Get(), TEXT("ZoogiRedirectSoft")) ? 0.9 : 1.2);
+			Homing = T; HomingUntil = Now() + (B->bCPU ? 4.0 : (FParse::Param(FCommandLine::Get(), TEXT("ZoogiRedirectSoft")) ? 0.9 : 1.2)); // b432: a CPU homes until it connects
 			HitWatch = T; HitWatchUntil = Now() + 1.8;
 			LastFireAt = Now();
 			++ComboN;
@@ -159,14 +181,30 @@ namespace ZoogiRedirect
 				F->PublicCallout(FString::Printf(TEXT("COMBO x%d"), ComboN), Rb ? FString::Printf(TEXT("SMASH INTO %s!"), *Rb->Def.Name.ToUpper()) : FString::Printf(TEXT("REDIRECT  -  %d CRYSTAL%s LEFT"), Crystals(G, Pi), Crystals(G, Pi) == 1 ? TEXT("") : TEXT("S")),
 					Col, 1.1f, 0.8f);
 			UE_LOG(LogZoogi, Log, TEXT("REDIRECT P%d -> %s (combo %d, %s, %.0f cm/s, crystals left %d)"), Pi + 1, *T->GetName(), ComboN, bFree ? TEXT("free pick") : TEXT("1 crystal"), Spd, Crystals(G, Pi));
+			ZoogiDrill::OnRedirect(G, Pi); // b377 REACTION drill
 			if (ComboN == 3) { const int32 Rv = ZoogiBanter::RandomRival(G, Pi); if (Rv >= 0) ZoogiBanter::Exchange(G, Pi, Rv, ZoogiBanter::EKind::Combo, ZoogiBanter::EKind::ComboReact); } // b67
 			if (G->ShotDir.Len()) G->TakeShot(FString::Printf(TEXT("redirect_%02d_fire"), ComboN));
 		}
 		void Close() { bPick = false; PickBall.Reset(); bCpuPick = false; CpuGoal.Reset(); }
+		// b436 (Evan: "a bar meter that appears to shrink, that's your time ... before you automatically lose momentum"): -ZoogiOldReactClock = 30 s, no penalty
+		bool OldClock() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldReactClock")); return b; }
+		double PickSecs() { if (OldClock()) return 30.0; static double S = 0.0; if (S <= 0.0) { S = 9.0; FParse::Value(FCommandLine::Get(), TEXT("ZoogiMomentumSecs="), S); } return S; }
+		void LoseMomentum(AZoogiGameMode* G)
+		{
+			AZoogiBall* Pb = PickBall.Get(); if (!G || !Pb) return;
+			const FVector V = Pb->GetBallVelocity();
+			Pb->SetPlanarVelocity(FVector(V.X, V.Y, 0.f) * 0.1f);
+			G->PublicPopup(TEXT("MOMENTUM LOST"), Pb->BallLocation() + FVector(0, 0, 170.f), FLinearColor(1.f, 0.4f, 0.3f));
+			ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.9f, 0.75f);
+			if (ZoogiStory::InMission() && ZoogiStory::MissionId().StartsWith(TEXT("c7_"))) ZoogiBanter::Script(TEXT("Blue"), TEXT("Aww... I lost my roll."), FLinearColor(0.25f, 0.78f, 1.f), 0.f, 2.6f);
+			UE_LOG(LogZoogi, Log, TEXT("REDIRECT momentum ran out: P%d slows %.0f -> %.0f cm/s"), Pb->PlayerIndex + 1, V.Size2D(), V.Size2D() * 0.1f);
+		}
 	}
 
 	float Range(AZoogiGameMode* G) { return G ? FMath::Max(800.f, G->ArcRange()) : 900.f; }
 	int32 Combo() { return ComboN; }
+	float MomentumFrac() { return bPick && !bCpuPick ? FMath::Clamp(1.f - (float)((Now() - PickT0) / PickSecs()), 0.f, 1.f) : 1.f; }
+	void Refill() { if (bPick) PickT0 = Now(); }
 	bool Picking() { return bPick; }
 	static bool bPend = false; static FVector2D PendAt = FVector2D::ZeroVector; static double PendT = 0.0; // b284: a press waiting to become a tap or a swipe
 	void CancelPick(const TCHAR* Why) { if (!bPick) return; UE_LOG(LogZoogi, Log, TEXT("REDIRECT pick closed by %s (nothing spent)"), Why); Close(); }
@@ -186,7 +224,10 @@ namespace ZoogiRedirect
 	{
 		if (Off() || bPick || !G || G->Phase != EZoogiPhase::Rolling || ZoogiSkills::Picking()) return false;
 		AZoogiBall* B = G->GetActiveBall();
-		if (!B || B->bCPU || B->bOut) return false;
+		if (!B || B->bCPU || B->bOut || ZoogiSkills::IsShielded(B)) return false; // b379: WOOD SHIELD ended the turn - no more reactions
+		if (!ZoogiUnlocks::Reaction()) return false; // b288: REACTION unlocks with match 3
+		if (ZoogiStory::BeforeReaction()) return false; // b377: no REACTION in Dawn Training (it is taught right after)
+		if (ZoogiSkills::Sealed(G, B->PlayerIndex)) return false; // b322 RUNE SEAL
 		UZoogiFunSys* F = Fun(G);
 		if (F && F->ClashOn()) return false;
 		if (UZoogiAnimeSubsystem* An = G->GetWorld()->GetSubsystem<UZoogiAnimeSubsystem>()) if (An->CrashOn()) return false;
@@ -197,6 +238,7 @@ namespace ZoogiRedirect
 	bool Begin(AZoogiGameMode* G)
 	{
 		if (!Available(G)) return false;
+		ZoogiCoach::OnReactBegin(G); // b349: too-slow coaching
 		bPick = true; bPend = false; PickT0 = Now(); PickBall = G->GetActiveBall();
 		// the pick needs the top view: end a cut-in (its close-up form camera) that is still playing
 		if (UZoogiAnimeSubsystem* An = G->GetWorld()->GetSubsystem<UZoogiAnimeSubsystem>()) if (An->bPlaying && !An->CrashOn()) An->Skip();
@@ -212,6 +254,7 @@ namespace ZoogiRedirect
 		// real spot - no lifted-finger position); a press away from every target can still drag the camera round. -ZoogiPickOnRelease = b120
 		static const bool bOnRelease = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPickOnRelease"));
 		if (!bPick || bCpuPick || !G || !PC) return;
+		if (ZoogiReactChain::Input(G, PC, Ptr, bPress, bRelease) || ZoogiStormCombo::Active()) { bPend = false; return; } // b436: the combination list / a blast playing
 		// b284 (Evan: "let me swipe to look around during the pauses"): the big tap window took every press as a pick, so a swipe never
 		// turned the camera. Now a press only marks the spot; a swipe (> 26 px) looks around and picks nothing, a tap (lifted, or held
 		// still 0.2 s) picks at the PRESS spot. -ZoogiPickOnPress = b125 (pick the instant the finger lands)
@@ -245,6 +288,28 @@ namespace ZoogiRedirect
 	void Tick(AZoogiGameMode* G, float RealDt)
 	{
 		if (!G || Off()) return;
+		if (AZoogiBall* Db = DiveBall.Get())
+		{	// b338 (Evan: "create a vibration and smash screen shake on contact"): the airborne REACTION dive lands
+			const FVector P = Db->BallLocation();
+			const float Fz = FloorZ(G, P + FVector(0, 0, 10.f));
+			if (Db->bOut || Now() - DiveT0 > 3.0) DiveBall.Reset();
+			else if (Now() - DiveT0 > 0.05 && P.Z - Fz < ZoogiConst::ZoogiRadius * 1.35f)
+			{
+				UWorld* W = G->GetWorld();
+				const FVector Fl(P.X, P.Y, Fz + 3.f);
+				AZoogiFX::BigBlastShake(W, 1.2f);
+				ZoogiHaptics::Rumble(0.35f, 1.f, W, TEXT("react_land"));
+				AZoogiFX::Spawn(W, Fl, FLinearColor(0.35f, 0.9f, 1.f), 340.f, 0.5f, true, 14.f);
+				AZoogiFX::Stylized(W, TEXT("Smoke_v2"), Fl, 0.55f);
+				AZoogiFX::Niagara(W, TEXT("NS_Dust"), Fl);
+				AZoogiCrackFX::OnImpact(W, Fl, 20000.f, EZoogiArtifact::None);
+				ZoogiUtil::PlaySfx(G, TEXT("RockCrack"), 0.9f, 1.1f);
+				if (UZoogiFunSys* F = Fun(G)) F->PublicCallout(TEXT("SMASH!"), TEXT(""), FLinearColor(0.35f, 0.9f, 1.f), 0.7f, 0.9f);
+				UE_LOG(LogZoogi, Log, TEXT("REDIRECT dive P%d smashed into the floor (shake + rumble)"), Db->PlayerIndex + 1);
+				if (G->ShotDir.Len()) G->TakeShotDelayed(TEXT("react_smash"), 0.05f);
+				DiveBall.Reset();
+			}
+		}
 		if (G->TurnCounter != LastTurn)
 		{
 			LastTurn = G->TurnCounter;
@@ -276,7 +341,24 @@ namespace ZoogiRedirect
 				if (AZoogiBall* Pb = PickBall.Get()) G->PublicPopup(TEXT("NO TARGET IN RANGE"), Pb->BallLocation() + FVector(0, 0, 170.f), FLinearColor(1.f, 0.6f, 0.4f));
 				Close(); UE_LOG(LogZoogi, Log, TEXT("REDIRECT pick closed: no target in range (nothing spent)"));
 			}
-			else if (Now() - PickT0 > 30.0) { Close(); UE_LOG(LogZoogi, Log, TEXT("REDIRECT pick timed out (nothing spent)")); } // b67: 30 s, the game stopped
+			else if (ZoogiSkills::Picking() || ZoogiReactChain::Holds()) PickT0 += RealDt; // b436: + the blast show / combination list // b393: a SUPERPOWER pick on top of the REACTION pause - the REACTION clock waits
+			else if (Now() - PickT0 > PickSecs()) { if (!OldClock()) LoseMomentum(G); Close(); UE_LOG(LogZoogi, Log, TEXT("REDIRECT pick timed out (nothing spent)")); } // b67: 30 s, the game stopped
+			if (bPick && !bCpuPick)
+			{	// b393 test: tap SUPERPOWER 1 s into a human REACTION pause
+				static const bool bPt = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPowerInPickTest"));
+				static int32 PtTurn = -1;
+				static double PtAt = 0.0;
+				if (bPt && PtAt > 0.0 && Now() > PtAt && ZoogiSkills::Picking()) { PtAt = 0.0; UE_LOG(LogZoogi, Log, TEXT("POWER IN PICK TEST: power pick -> best target, reaction pick still open %d"), bPick ? 1 : 0); ZoogiSkills::Cancel(TEXT("power in pick test")); G->TakeShotDelayed(TEXT("power_in_pick_cast"), 0.2f); }
+				if (bPt && PtTurn != G->TurnCounter && Now() - PickT0 > 0.4)
+				{
+					PtTurn = G->TurnCounter;
+					const FVector2D C = ZoogiClassicPad::PowerScreenCenter();
+					const bool bPressed = C.X >= 0.f && ZoogiClassicPad::PressAt(C);
+					UE_LOG(LogZoogi, Log, TEXT("POWER IN PICK TEST turn %d: SUPERPOWER tapped %d, skill pick %d, reaction pick %d, power used %d"), G->TurnCounter, bPressed ? 1 : 0, ZoogiSkills::Picking() ? 1 : 0, bPick ? 1 : 0, G->bPowerUsed ? 1 : 0);
+					G->TakeShotDelayed(TEXT("power_in_pick"), 0.3f);
+					PtAt = Now() + 1.5;
+				}
+			}
 		}
 		if (SpdCheckAt > 0.0 && Now() >= SpdCheckAt)
 		{
@@ -328,7 +410,7 @@ namespace ZoogiRedirect
 		// Bolt Balls: the launch itself zaps once the ball is moving
 		if (A && G->Phase == EZoogiPhase::Rolling && bBoltLaunch && A->PlayerIndex >= 0 && A->PlayerIndex < 4 && Bolt[A->PlayerIndex] && G->PhaseTime > 0.35f) { bBoltLaunch = false; Zap(G, A); }
 		// CPU: spends earned crystals mid-roll (a rival in range first, else the orb nearest the rim), at most 2 a turn
-		if (A && A->bCPU && G->Phase == EZoogiPhase::Rolling && !A->bOut && Now() >= CpuNextAt)
+		if (A && A->bCPU && !ZoogiDrill::IsProp(A) && G->Phase == EZoogiPhase::Rolling && !A->bOut && Now() >= CpuNextAt && /* b379: the boulder never reacts */ (ZoogiStory::MissionStage() < 0 || ZoogiUnlocks::Reaction())) // b292: story CPUs react only once REACTION is unlocked
 		{
 			UZoogiFunSys* F = Fun(G);
 			const bool bBusy = (F && F->ClashOn()) || ZoogiSkills::Picking() || bPick;
@@ -341,7 +423,21 @@ namespace ZoogiRedirect
 				const float Ed = G->Arena->DistanceToEdge(FVector2D(A->BallLocation()), Av / AvS);
 				bDanger = Ed >= 0.f && Stop > Ed - 60.f && Ed < 1100.f;
 			}
-			if (!bBusy && CpuUsed < 2 && Crystals(G, A->PlayerIndex) > 0 && G->PhaseTime > (bDanger ? 0.3f : 0.8f) && G->PhaseTime < 10.f && (bDanger || A->GetBallVelocity().Size2D() < 900.f) && A->GetBallVelocity().Size2D() > 120.f)
+			bool bWaitHit = false; // b318 (Evan): hit the target of the last REACTION before reacting again (a save from the edge still goes)
+			if (CpuWaitBall.Get() == A && CpuWaitUntil > Now())
+			{
+				AActor* Wt = CpuWaitTgt.Get();
+				const bool bGone = !Wt || (Cast<AZoogiBall>(Wt) && Cast<AZoogiBall>(Wt)->bOut);
+				if (!bGone && CpuHitAt <= 0.0 && FVector::Dist2D(Loc(Wt), A->BallLocation()) < ZoogiConst::ZoogiRadius * 2.f + 70.f) { CpuHitAt = Now(); UE_LOG(LogZoogi, Log, TEXT("REDIRECT cpu P%d reached its target"), A->PlayerIndex + 1); }
+				// b432 (Evan: "make CPU player connect with their selected reaction targets before choosing the next one"): it keeps waiting while
+				// it is still rolling; it only gives up if it has stopped (the target is out of reach) or the target is gone
+				const bool bStopped = A->GetBallVelocity().Size2D() < 120.f && Now() - LastFireAt > 0.5;
+				if (bStopped && CpuHitAt <= 0.0) UE_LOG(LogZoogi, Log, TEXT("REDIRECT cpu P%d stopped short of its target"), A->PlayerIndex + 1);
+				bWaitHit = !bGone && !bStopped && (CpuHitAt <= 0.0 || Now() - CpuHitAt < 0.4);
+				if (!bWaitHit) CpuWaitUntil = 0.0;
+			}
+			if (bWaitHit) {} // b432: no new pick until it connects - not even an edge save (its last pick already aimed it back into the court)
+			else if (!bBusy && CpuUsed < 2 && !ZoogiSkills::Sealed(G, A->PlayerIndex) && Crystals(G, A->PlayerIndex) > 0 && G->PhaseTime > (bDanger ? 0.3f : 0.8f) && G->PhaseTime < 10.f && (bDanger || A->GetBallVelocity().Size2D() < 900.f) && A->GetBallVelocity().Size2D() > 120.f)
 			{
 				CpuNextAt = Now() + 0.6;
 				TArray<AActor*> Ts = Candidates(G, A);
@@ -383,6 +479,7 @@ namespace ZoogiRedirect
 			if (!(F && F->ClashOn()))
 			{
 				if (!bPick) { if (Begin(G)) TestAt = Now() + 0.8; else TestAt = Now() + 0.3; }
+				else if (ZoogiSkills::Picking()) TestAt = Now() + 0.8; // b393: a SUPERPOWER pick on top - the REACTION waits
 				else
 				{
 					TArray<AActor*> Ts = Candidates(G, A);
@@ -413,6 +510,7 @@ namespace ZoogiRedirect
 	{
 		if (!G || !C || !PC || Off()) return;
 		const float Wd = C->ClipX, Ht = C->ClipY, U = FMath::Min(Wd, Ht) / 1080.f;
+		struct FChainDraw { AZoogiGameMode* G; UCanvas* C; APlayerController* PC; ~FChainDraw() { ZoogiReactChain::Draw(G, C, PC); } } ChainDraw{ G, C, PC }; // b436: drawn last, on top
 		const float Pulse = 0.5f + 0.5f * FMath::Sin((float)Now() * 7.f);
 		AZoogiBall* A = G->GetActiveBall();
 		// combo counter (this turn)
@@ -427,15 +525,24 @@ namespace ZoogiRedirect
 		}
 		if (!bPick && A && !A->bCPU && Available(G))
 		{	// b176h (Evan: "add the same trail the CPU have to player"): the dashed REACTION reach ring rides with your marble while REACT is up
-			const FVector Fh(A->BallLocation().X, A->BallLocation().Y, A->BallLocation().Z - ZoogiConst::ZoogiRadius + 3.f);
+			const FVector Fh(A->BallLocation().X, A->BallLocation().Y, FloorZ(G, A->BallLocation()) + 3.f); // b338: on the court even while airborne
 			Ring(C, PC, Fh, Range(G), 10.f * U, FLinearColor(0.f, 0.f, 0.f, 0.55f), 96, true);
 			Ring(C, PC, Fh, Range(G), 5.f * U, FLinearColor(0.35f, 0.9f, 1.f, 0.95f), 96, true);
 		}
-		if (!bPick) return;
+		if (!bPick || ZoogiSkills::Picking()) return; // b393: the SUPERPOWER pick draws on its own
 		AZoogiBall* B = PickBall.Get();
 		if (!B) return;
-		const FVector Fl(B->BallLocation().X, B->BallLocation().Y, B->BallLocation().Z - ZoogiConst::ZoogiRadius + 3.f);
+		const FVector Fl(B->BallLocation().X, B->BallLocation().Y, FloorZ(G, B->BallLocation()) + 3.f); // b338: the rings sit on the court
 		const float R = Range(G);
+		if (B->BallLocation().Z - Fl.Z > ZoogiConst::ZoogiRadius * 1.6f)
+		{	// airborne: a drop line from the marble to its spot on the floor
+			FVector2D Sa, Sb;
+			if (PC->ProjectWorldLocationToScreen(B->BallLocation(), Sa, true) && PC->ProjectWorldLocationToScreen(Fl, Sb, true))
+			{
+				FCanvasLineItem Dl(Sa, Sb); Dl.LineThickness = 5.f * U; Dl.SetColor(FLinearColor(0.35f, 0.9f, 1.f, 0.9f)); C->DrawItem(Dl);
+			}
+			Ring(C, PC, Fl, ZoogiConst::ZoogiRadius * (1.1f + 0.3f * Pulse), 5.f * U, FLinearColor(0.35f, 0.9f, 1.f, 1.f), 24, false);
+		}
 		Ring(C, PC, Fl, R, 10.f * U, FLinearColor(0.f, 0.f, 0.f, 0.55f), 96, true);
 		Ring(C, PC, Fl, R, 5.f * U, FLinearColor(0.35f, 0.9f, 1.f, 0.95f), 96, true);
 		for (AActor* T : Candidates(G, B))
@@ -472,7 +579,17 @@ namespace ZoogiRedirect
 			}
 			return;
 		}
-		ZoogiFunCanvasText(C, FString::Printf(TEXT("REDIRECT  -  TAP A GLOWING TARGET   %d"), FMath::Max(0, FMath::CeilToInt(30.0 - (Now() - PickT0)))), Wd * 0.5f, Ht * 0.085f - 16.f * U, 38.f * U, FLinearColor::White, 1, 0);
+		if (OldClock()) ZoogiFunCanvasText(C, FString::Printf(TEXT("REDIRECT  -  TAP A GLOWING TARGET   %d"), FMath::Max(0, FMath::CeilToInt(30.0 - (Now() - PickT0)))), Wd * 0.5f, Ht * 0.085f - 16.f * U, 38.f * U, FLinearColor::White, 1, 0);
+		else
+		{	// b436: MOMENTUM bar
+			if (ZoogiReactChain::ShowOn()) return;
+			ZoogiFunCanvasText(C, TEXT("REACTION  -  TAP A TARGET OR SUPERPOWER"), Wd * 0.5f, Ht * 0.085f - 16.f * U, 34.f * U, FLinearColor::White, 1, 0);
+			const float F = MomentumFrac(), Bw = 560.f * U, Bh = 16.f * U, Bx = Wd * 0.5f - Bw * 0.5f, By = Ht * 0.085f + 62.f * U;
+			FCanvasTileItem Bg(FVector2D(Bx - 4.f * U, By - 4.f * U), FVector2D(Bw + 8.f * U, Bh + 8.f * U), FLinearColor(0.f, 0.f, 0.f, 0.8f)); Bg.BlendMode = SE_BLEND_Translucent; C->DrawItem(Bg);
+			const FLinearColor Fc = F > 0.5f ? FLinearColor(0.3f, 1.f, 0.45f) : F > 0.25f ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(1.f, 0.25f + 0.25f * Pulse, 0.2f);
+			FCanvasTileItem Fl2(FVector2D(Bx + Bw * 0.5f * (1.f - F), By), FVector2D(Bw * F, Bh), Fc); C->DrawItem(Fl2); // shrinks toward the middle
+			ZoogiFunCanvasText(C, TEXT("MOMENTUM"), Wd * 0.5f, By + Bh + 16.f * U, 18.f * U, Fc, 1, 0);
+		}
 		ZoogiFunCanvasText(C, FString::Printf(TEXT("%d CRYSTAL%s  -  RIVALS (RED) START A DUEL"), Cr, Cr == 1 ? TEXT("") : TEXT("S")), Wd * 0.5f, Ht * 0.085f + 24.f * U, 24.f * U, FLinearColor(1.f, 0.82f, 0.25f), 1, 0);
 	}
 }

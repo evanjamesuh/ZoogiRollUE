@@ -73,7 +73,7 @@ namespace ZoogiSoundscape
 			case EZoogiArena::Volcanic: return TEXT("AmbVolcano_Loop");
 			case EZoogiArena::Cosmic: return TEXT("AmbCosmos_Loop");
 			case EZoogiArena::Arabian: return TEXT("AmbArabian_Loop");
-			case EZoogiArena::Tomb: return TEXT("AmbTomb_Loop");
+			case EZoogiArena::Tomb: { static const bool bChant = FParse::Param(FCommandLine::Get(), TEXT("ZoogiTombChant")); return bChant ? FName(TEXT("AmbTomb_Loop")) : NAME_None; } // b365 (Evan): the synthesized chant drone was a buzzy hum - removed
 			case EZoogiArena::Neon: return TEXT("AmbNeon_Loop");
 			case EZoogiArena::Training: return TEXT("AmbCourt_Loop");
 			case EZoogiArena::Ancient: return TEXT("AmbAncient_Loop");

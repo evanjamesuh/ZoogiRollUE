@@ -38,6 +38,13 @@
 #include "Rendering/RenderingCommon.h"
 #include "Styling/CoreStyle.h"
 #include "ZoogiWolfPack.h"
+#include "ZoogiUnlocks.h" // b292
+#include "ZoogiStory.h" // b295
+#include "ZoogiCardSubsystem.h" // b295
+#include "ZoogiCards.h" // b295
+#include "ZoogiBrawlClassic.h" // b300
+#include "ZoogiP5Command.h" // b366
+// b295 (Evan): at a story skill stop there is no SKILL list - SUPERPOWER goes red and casts the stop's skill
 namespace ZoogiModeSel { FSlateFontInfo FontInfo(float Size, float Outline); } // ZoogiModeSelect.cpp: Lilita One, dark outline
 
 namespace
@@ -63,6 +70,14 @@ namespace
 		if (Px.X > Px.Y && !FParse::Param(FCommandLine::Get(), TEXT("ZoogiOldPowerPad"))) return FVector2D(Px.X * 0.76f, Px.Y * 0.80f);
 		const ZoogiRoyaleUI::FPad L = ZoogiRoyaleUI::Layout(Px);
 		return FVector2D(L.JumpC.X, L.JumpC.Y + L.JumpR + L.MorphR + 76.f * L.U);
+	}
+	bool RollHidesPower(AZoogiGameMode* G)
+	{	// b401 (Evan: "while rolling only the reaction button appears, during the reaction pause you still see the superpower"): -ZoogiPowerWhileRolling = b393
+		static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("ZoogiPowerWhileRolling"));
+		if (bOld || !G || G->Phase != EZoogiPhase::Rolling) return false;
+		if (ZoogiRedirect::Picking() || ZoogiSkills::Picking()) return false;
+		if (UZoogiWolfPackSys* WP = UZoogiWolfPackSys::Get(G)) if (WP->HumanPackOut()) return false; // tap again = RECALL
+		return true;
 	}
 	bool ReactionNeeded() { return PadTapMode() > 0; } // Oct 30 (Evan): free hop gone - REACTION only for clash / timing-tap moments
 
@@ -149,6 +164,8 @@ namespace
 	bool BoltBanked(const AZoogiGameMode* G) { const AZoogiBall* B = G ? G->GetActiveBall() : nullptr; return B && !B->bCPU && ZoogiSkills::BoltCount(G, B->PlayerIndex) > 0; }
 	bool WolfBanked(const AZoogiGameMode* G) { const AZoogiBall* B = G ? G->GetActiveBall() : nullptr; return B && !B->bCPU && ZoogiSkills::WolfArmed(G, B->PlayerIndex); }
 	// one round button: plate + icon + label, fires on touch / click down anywhere inside its box
+	class SZoogiPadButton;
+	TArray<TWeakPtr<SZoogiPadButton>> GPadBtns; TWeakPtr<SZoogiPadButton> GPadFwd; // b370: presses the command menu passes on
 	class SZoogiPadButton : public SLeafWidget
 	{
 	public:
@@ -157,12 +174,14 @@ namespace
 		bool bPower = false;
 		mutable bool bHeld = false;
 		double FlashAt = -10.0;
-		void Construct(const FArguments&, bool bInPower) { bPower = bInPower; }
+		mutable double PaintedAt = -10.0; // b370
+		void Construct(const FArguments&, bool bInPower) { bPower = bInPower; GPadBtns.Add(StaticCastSharedRef<SZoogiPadButton>(AsShared())); }
 		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(64.f, 64.f); }
 		virtual bool ComputeVolatility() const override { return true; }
 		bool Ready() const
 		{
 			AZoogiGameMode* G = PadGM();
+			if (ZoogiBrawlC::On(G)) { const int32 Hm = ZoogiBrawlC::Human(G); return bPower ? ZoogiBrawlC::ImpulseReady(G, Hm) : ZoogiBrawlC::GuardReady(G, Hm); } // b300 BRAWL
 			return G && (bPower ? (G->ClassicSuperpowerReady() || ZoogiSkills::ComboReady(G) || ZoogiSkills::WolfReady(G) || ZoogiSkills::BoltReady(G)) : ReactionNeeded());
 		}
 		FReply Press()
@@ -174,10 +193,19 @@ namespace
 			{
 				// b122b (Evan: "REACTION is the reaction, SUPERPOWER is the superpower ability - interchangeable at my own will"):
 				// an open REDIRECT pick never swallows the other button - REACTION closes it, SUPERPOWER closes it and does its own job
-				if (ZoogiRedirect::Picking())
+				// b393 (Evan: "Superpower ... during ... reaction pause even though the game is paused for target selection"): SUPERPOWER now casts
+				// on top of the REACTION pause (the pick stays open and waits; an aimed power gets its own pick first)
+				if (ZoogiRedirect::Picking() && !bPower)
 				{
-					ZoogiRedirect::CancelPick(bPower ? TEXT("SUPERPOWER") : TEXT("REACTION"));
-					if (!bPower) { ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); return FReply::Handled().CaptureMouse(SharedThis(this)); }
+					ZoogiRedirect::CancelPick(TEXT("REACTION"));
+					ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f); return FReply::Handled().CaptureMouse(SharedThis(this));
+				}
+				if (ZoogiBrawlC::On(G)) // b300 BRAWL: REACTION spot = GUARD (any time), SUPERPOWER spot = IMPULSE (once a turn)
+				{
+					const int32 Hm = ZoogiBrawlC::Human(G);
+					const bool bDid = bPower ? ZoogiBrawlC::Impulse(G, Hm, TEXT("human")) : ZoogiBrawlC::Guard(G, Hm, TEXT("human"));
+					if (!bDid) ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f);
+					return FReply::Handled().CaptureMouse(SharedThis(this));
 				}
 				if (bPower && ZoogiSkills::DashActive()) { ZoogiSkills::DashGo(G); return FReply::Handled().CaptureMouse(SharedThis(this)); } // b223: GATTLING RAPID dash
 				if (ZoogiSkills::RapidActive()) return FReply::Handled().CaptureMouse(SharedThis(this)); // b199: during GATTLING RAPID a press is just a bolt
@@ -215,6 +243,7 @@ namespace
 		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Cull, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override
 		{
 			if (ZoogiWallCine::Active()) { return Layer; } // b232: the wall-smash cinematic plays on a clean screen
+			PaintedAt = FPlatformTime::Seconds(); // b370
 			const FVector2D Sz = Geo.GetLocalSize();
 			const float R0 = Sz.X / 2.7f;
 			const bool bReady = Ready();
@@ -270,7 +299,7 @@ namespace
 					FSlateDrawElement::MakeBox(Out, Layer + 5, Geo.ToPaintGeometry(FVector2D(IS, IS), FSlateLayoutTransform(1.f, C - FVector2D(IS * 0.5f, IS * 0.55f))), &IB, ESlateDrawEffect::None, P5Wht);
 				}
 				// ransom-note label: every letter its own tilted box, alternating white-on-black / black-on-white
-				const FString Word = TapMode == 3 ? TEXT("BLOCK!") : (TapMode == 5 ? TEXT("PULL!") : (TapMode == 6 ? TEXT("REACT!") : (TapMode > 0 ? TEXT("TAP!") : TEXT("REACT"))));
+				const FString Word = ZoogiBrawlC::On(PadGM()) ? FString(TEXT("GUARD")) : TapMode == 3 ? TEXT("BLOCK!") : (TapMode == 5 ? TEXT("PULL!") : (TapMode == 6 ? TEXT("REACT!") : (TapMode > 0 ? TEXT("TAP!") : TEXT("REACT"))));
 				const TSharedRef<FSlateFontMeasure> FMs = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 				const float Base = FMath::Max(10.f, R0 * (TapMode > 0 ? 0.62f : 0.42f));
 				TArray<FVector2D> Sizes; float TotW = 0.f;
@@ -297,7 +326,7 @@ namespace
 				}
 				return Layer + 8;
 			}
-			const FLinearColor Face = bPower ? FLinearColor::FromSRGBColor(FColor(181, 17, 95)) : FLinearColor::FromSRGBColor(FColor(31, 163, 154));
+			const FLinearColor Face = bPower ? FLinearColor::FromSRGBColor(FColor(222, 26, 36)) /* b332: red = the power is ready */ : FLinearColor::FromSRGBColor(FColor(31, 163, 154));
 			const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(255, 213, 74));
 			const FLinearColor Fill = bReady ? Face : FLinearColor::FromSRGBColor(FColor(74, 79, 92)).CopyWithNewOpacity(0.82f);
 			// ready glow (soft pulse) behind the plate
@@ -338,6 +367,7 @@ namespace
 			int32 DashN = 0; const bool bDashNow = bPower && ZoogiSkills::DashActive(&DashN); // b223
 			if (bDashNow) Label(FString::Printf(TEXT("DASH x%d!"), DashN), FMath::Max(8.f, R0 * 0.3f), FVector2D(Sz.X * 0.5f, C.Y + R0 * 1.3f), FLinearColor::FromSRGBColor(FColor(255, 214, 74)), Layer + 5);
 			else if (bRapidNow) Label(FString::Printf(TEXT("RAPID x%d!"), RapidN), FMath::Max(8.f, R0 * 0.3f), FVector2D(Sz.X * 0.5f, C.Y + R0 * 1.3f), FLinearColor::FromSRGBColor(FColor(255, 214, 74)), Layer + 5);
+			else if (ZoogiBrawlC::On(PadGM())) Label(bPower ? TEXT("IMPULSE") : TEXT("GUARD"), FMath::Max(8.f, R0 * 0.3f), FVector2D(Sz.X * 0.5f, C.Y + R0 * 1.3f), FLinearColor::White.CopyWithNewOpacity(bReady ? 1.f : 0.75f), Layer + 5); // b300
 			else Label(bPower ? ((PadGM() && ZoogiSkills::ComboReady(PadGM()) && PadGM()->GetActiveBall()) ? FString::Printf(TEXT("CAST %d/%d!"), ZoogiSkills::ComboTotal(PadGM(), PadGM()->GetActiveBall()->PlayerIndex) - ZoogiSkills::ComboCount(PadGM(), PadGM()->GetActiveBall()->PlayerIndex) + 1, ZoogiSkills::ComboTotal(PadGM(), PadGM()->GetActiveBall()->PlayerIndex)) : (PadGM() && ZoogiSkills::WolfReady(PadGM())) ? FString(TEXT("WOLF PACK!")) : ((PadGM() && ZoogiSkills::BoltReady(PadGM()) && PadGM()->GetActiveBall()) ? FString::Printf(TEXT("BOLT x%d!"), ZoogiSkills::BoltCount(PadGM(), PadGM()->GetActiveBall()->PlayerIndex)) : FString(TEXT("SUPERPOWER")))) : (TapMode == 3 ? TEXT("BLOCK!") : (TapMode == 5 ? TEXT("PULL!") : (TapMode == 6 ? TEXT("REDIRECT") : (TapMode > 0 ? TEXT("TAP!") : TEXT("REACTION"))))), FMath::Max(8.f, R0 * 0.3f), FVector2D(Sz.X * 0.5f, C.Y + R0 * 1.3f), FLinearColor::White.CopyWithNewOpacity(bReady ? 1.f : 0.75f), Layer + 5);
 			// b77d (Evan: "bring back the wolf badges - how many wolves I have left"): banked Wolf Pack summons, purple badge top-left
 			if (bPower)
@@ -529,6 +559,76 @@ namespace
 		}
 	};
 
+	// b366 (Evan: "Guard should be visible and selectable during rolls"): a blue GUARD pad while any Zoogi rolls (yours or a rival's).
+	// Same GUARD as the turn menu: the ice wall / sapphire wall pick (2 SP on FIRE) or a GUARD card. -ZoogiNoRollGuard = off.
+	class SZoogiRollGuardButton : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SZoogiRollGuardButton) {}
+		SLATE_END_ARGS()
+		mutable bool bHeld = false;
+		mutable bool bTestDone = false;
+		double FlashAt = -10.0;
+		void Construct(const FArguments&) {}
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(64.f, 64.f); }
+		virtual bool ComputeVolatility() const override { return true; }
+		FReply Press()
+		{
+			bHeld = true; FlashAt = FPlatformTime::Seconds(); GPadPressAt = FlashAt; GPadHeld = true;
+			if (AZoogiGameMode* G = PadGM())
+			{
+				const bool bOk = ZoogiP5Cmd::RollGuardPress(G);
+				if (!bOk) ZoogiUtil::PlaySfx(G, TEXT("UiCancel"), 0.6f);
+			}
+			return FReply::Handled().CaptureMouse(SharedThis(this));
+		}
+		FReply Release() { bHeld = false; GPadHeld = false; GPadPressAt = FPlatformTime::Seconds(); return FReply::Handled().ReleaseMouseCapture(); }
+		virtual FReply OnTouchStarted(const FGeometry&, const FPointerEvent&) override { return Press(); }
+		virtual FReply OnTouchMoved(const FGeometry&, const FPointerEvent&) override { return FReply::Handled(); }
+		virtual FReply OnTouchEnded(const FGeometry&, const FPointerEvent&) override { return Release(); }
+		virtual FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent& E) override { return (!E.IsTouchEvent() && E.GetEffectingButton() == EKeys::LeftMouseButton) ? Press() : FReply::Unhandled(); }
+		virtual FReply OnMouseButtonUp(const FGeometry&, const FPointerEvent& E) override { return !E.IsTouchEvent() ? Release() : FReply::Unhandled(); }
+		virtual void OnMouseCaptureLost(const FCaptureLostEvent&) override { bHeld = false; }
+		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Cull, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override
+		{
+			if (ZoogiWallCine::Active()) return Layer;
+			AZoogiGameMode* G = PadGM();
+			const int32 St = ZoogiP5Cmd::RollGuardState(G);
+			static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRollGuardTest"));
+			if (bTest && !bTestDone && St == 2 && G && G->GetActiveBall() && G->GetActiveBall()->bCPU && G->PhaseTime > 0.4f)
+			{	// test: press it once during a rival's roll
+				bTestDone = true;
+				const bool bOk = ZoogiP5Cmd::RollGuardPress(G);
+				UE_LOG(LogZoogi, Log, TEXT("ROLL GUARD TEST press during P%d roll -> %d"), G->ActivePlayer + 1, bOk ? 1 : 0);
+				if (!G->ShotDir.IsEmpty()) { G->TakeShotDelayed(TEXT("roll_guard_pick"), 0.3f); }
+			}
+			const FVector2D Sz = Geo.GetLocalSize();
+			const float Flash = FMath::Clamp(1.f - float(FPlatformTime::Seconds() - FlashAt) / 0.25f, 0.f, 1.f);
+			const float R = Sz.X * 0.36f * (bHeld ? 0.9f : 1.f) * (1.f + 0.06f * Flash);
+			const FVector2D C(Sz.X * 0.5f, Sz.X * 0.42f);
+			const bool bReady = St == 2;
+			auto Disc = [&](float Rad, const FLinearColor& Fill, int32 L)
+			{
+				const FSlateRoundedBoxBrush B(Fill, Rad, FLinearColor::Transparent, 0.f);
+				FSlateDrawElement::MakeBox(Out, L, Geo.ToPaintGeometry(FVector2D(Rad * 2.f, Rad * 2.f), FSlateLayoutTransform(1.f, C - FVector2D(Rad, Rad))), &B, ESlateDrawEffect::None, Fill);
+			};
+			const float Al = bReady ? 1.f : 0.45f;
+			Disc(R * 1.08f, FLinearColor(0.02f, 0.03f, 0.06f, 0.9f * Al), Layer);
+			Disc(R, FLinearColor::White.CopyWithNewOpacity(Al), Layer + 1);
+			Disc(R * 0.88f, FLinearColor::FromSRGBColor(FColor(30, 120, 230)).CopyWithNewOpacity(Al), Layer + 2);
+			const TSharedRef<FSlateFontMeasure> FMs = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+			const FSlateFontInfo F1 = ZoogiModeSel::FontInfo(FMath::Max(9.f, R * 0.42f), 0.f);
+			const FString W1 = TEXT("GUARD");
+			const FVector2D T1 = FMs->Measure(W1, F1);
+			FSlateDrawElement::MakeText(Out, Layer + 3, Geo.ToPaintGeometry(T1, FSlateLayoutTransform(1.f, C - T1 * 0.5f)), W1, F1, ESlateDrawEffect::None, FLinearColor::White.CopyWithNewOpacity(Al));
+			const FSlateFontInfo F2 = ZoogiModeSel::FontInfo(FMath::Max(8.f, R * 0.26f), 0.f);
+			const FString W2 = St == 1 ? FString(TEXT("NOT READY")) : FString(TEXT("2 SP"));
+			const FVector2D T2 = FMs->Measure(W2, F2);
+			FSlateDrawElement::MakeText(Out, Layer + 3, Geo.ToPaintGeometry(T2, FSlateLayoutTransform(1.f, FVector2D(C.X - T2.X * 0.5f, C.Y + R * 1.12f))), W2, F2, ESlateDrawEffect::None, FLinearColor::White.CopyWithNewOpacity(Al));
+			return Layer + 4;
+		}
+	};
+
 	// root: places the two buttons from ZoogiRoyaleUI::Layout every frame; only its buttons take touches
 	class SZoogiClassicPadRoot : public SCompoundWidget
 	{
@@ -578,6 +678,13 @@ namespace
 			OutW = BW; OutH = BH;
 			return FMargin(Left + 8.f + BW + Gap, Top + 8.f, 0.f, 0.f);
 		}
+		// b366: the roll GUARD pad sits straight above the SUPERPOWER spot, a little smaller
+		FMargin GuardPad(float& OutW, float& OutH) const
+		{
+			float W, H; const FMargin M = Pad(1, W, H);
+			OutW = W * 0.8f; OutH = H * 0.8f;
+			return FMargin(M.Left + (W - OutW) * 0.5f, M.Top - OutH * 1.02f, 0.f, 0.f);
+		}
 		void Construct(const FArguments&)
 		{
 			auto MakeBtn = [this](int32 Which) -> TSharedRef<SWidget>
@@ -587,7 +694,8 @@ namespace
 					{
 						// build 27: REACTION only when it is needed; SUPERPOWER only on the human's own turn
 						AZoogiGameMode* G = PadGM();
-						const bool bOn = Shown() && (Which == 0 ? ReactionNeeded() : (G && G->ClassicButtonsOn()));
+						const bool bOn = ZoogiBrawlC::On(G) ? (!UGameplayStatics::IsGamePaused(G) && ZoogiBrawlC::InPlay(G) && (Which == 0 || G->ClassicButtonsOn())) // b300 BRAWL: GUARD always, IMPULSE on your turn
+							: Shown() && (Which == 0 ? (ReactionNeeded() && !ZoogiStory::BeforeReaction()) /* b377 */ : (G && G->ClassicButtonsOn() && !RollHidesPower(G) && ZoogiUnlocks::Stage() >= 1 && !(ZoogiStory::MissionStage() >= 0 && ZoogiStory::MissionSkill() == NAME_None && ZoogiUnlocks::Stage() < 3) /* b378: no SUPERPOWER at a stop that has no power */)); // b292: no SUPERPOWER on an aim-only stop
 						return bOn ? EVisibility::Visible : EVisibility::Collapsed;
 					})
 					.WidthOverride_Lambda([this, Which]() { float W, H; Pad(Which, W, H); return FOptionalSize(FMath::Max(W, 1.f)); })
@@ -599,6 +707,14 @@ namespace
 				SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(TAttribute<FMargin>::CreateLambda([this]() { float W, H; return Pad(0, W, H); }))[MakeBtn(0)]
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(TAttribute<FMargin>::CreateLambda([this]() { float W, H; return Pad(1, W, H); }))[MakeBtn(1)]
+				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(TAttribute<FMargin>::CreateLambda([this]() { float W, H; return GuardPad(W, H); }))
+				[
+					SNew(SBox)
+					.Visibility_Lambda([]() { static const bool bDisc = FParse::Param(FCommandLine::Get(), TEXT("ZoogiRollGuardDisc")); AZoogiGameMode* G = PadGM(); return (bDisc && G && !UGameplayStatics::IsGamePaused(G) && !ZoogiGuide::HideMenus() && ZoogiP5Cmd::RollGuardState(G) > 0) ? EVisibility::Visible : EVisibility::Collapsed; }) // b366: the menu's own GUARD plate is the roll GUARD now (-ZoogiRollGuardDisc = the blue disc)
+					.WidthOverride_Lambda([this]() { float W, H; GuardPad(W, H); return FOptionalSize(FMath::Max(W, 1.f)); })
+					.HeightOverride_Lambda([this]() { float W, H; GuardPad(W, H); return FOptionalSize(FMath::Max(H, 1.f)); })
+					[SNew(SZoogiRollGuardButton)]
+				]
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(TAttribute<FMargin>::CreateLambda([this]() { float W, H; return WolfPad(W, H); }))
 				[
 					SNew(SBox)
@@ -667,6 +783,37 @@ void ZoogiClassicPad::Ensure(UWorld* World)
 	GPadRoot = SNew(SZoogiClassicPadRoot);
 	VC->AddViewportWidgetContent(GPadRoot.ToSharedRef(), 55); // above the UMG HUD (aim bar, arena HUD), under the Dev Mode overlay (60)
 	UE_LOG(LogZoogi, Log, TEXT("CLASSIC PAD: REACTION / SUPERPOWER touch buttons added"));
+}
+
+// b370 (Evan: "Superpower not working"): since b367 the command menu (z 60) stays up during rolls to show GUARD and covered
+// the SUPERPOWER / REACTION buttons (z 55), so their taps never arrived. The menu passes a tap on a pad button on to it.
+bool ZoogiClassicPad::PressAt(const FVector2D& Screen)
+{
+	const double Now = FPlatformTime::Seconds();
+	for (int32 i = GPadBtns.Num() - 1; i >= 0; --i)
+	{
+		TSharedPtr<SZoogiPadButton> B = GPadBtns[i].Pin();
+		if (!B.IsValid()) { GPadBtns.RemoveAt(i); continue; }
+		if (Now - B->PaintedAt > 0.25) continue; // not on screen
+		const FGeometry& Gm = B->GetPaintSpaceGeometry();
+		const FVector2D L = Gm.AbsoluteToLocal(Screen), Sz = Gm.GetLocalSize();
+		if (L.X < 0.f || L.Y < 0.f || L.X > Sz.X || L.Y > Sz.Y) continue;
+		UE_LOG(LogZoogi, Log, TEXT("CLASSIC PAD %s tap passed on by the command menu"), B->bPower ? TEXT("SUPERPOWER") : TEXT("REACTION"));
+		GPadFwd = B; B->Press();
+		return true;
+	}
+	return false;
+}
+FVector2D ZoogiClassicPad::PowerScreenCenter()
+{
+	for (const TWeakPtr<SZoogiPadButton>& W : GPadBtns) if (TSharedPtr<SZoogiPadButton> B = W.Pin()) if (B->bPower && FPlatformTime::Seconds() - B->PaintedAt < 0.25)
+	{	const FGeometry& Gm = B->GetPaintSpaceGeometry(); return Gm.LocalToAbsolute(Gm.GetLocalSize() * 0.5f); }
+	return FVector2D(-1.f, -1.f);
+}
+void ZoogiClassicPad::ReleaseFwd()
+{
+	if (TSharedPtr<SZoogiPadButton> B = GPadFwd.Pin()) B->Release();
+	GPadFwd.Reset();
 }
 
 FVector2D ZoogiClassicPad::PowerCenterPx(const FVector2D& ViewportPx) { return PowerCenterPxImpl(ViewportPx); } // b276
