@@ -1,0 +1,146 @@
+# b384 (Evan: "the chapter 1 episode 1 guide - narrator text, tap next - I want that for each episode, but it goes with the story").
+# One box per row, shown in order when you first get to aim in that stop; tap to go to the next. who = portrait + name
+# (orin, moss, tavi, vex, pinpoint, luma, bolt, sera, hotstreak, wraps, blue, narrator). c1_m1 keeps Trainer Frosti's play guide.
+mission|who|head|line
+c1_mr|orin|DAWN TRAINING - REACTION|Good aim, Blue. But the roll isn't over when you let go.
+c1_mr|orin|HOW TO REACT|Launch, then tap REACTION while you're still rolling. The world slows - pick a target in range and change course.
+c1_mr|orin|YOUR GOAL|Redirect three times. Again, until it's instinct.
+c1_m2|moss|LEAGUE COURT - ENERGY SHOCKWAVE|So you're the glass rookie. Tavi's orbs are going to crowd you - don't run from them.
+c1_m2|moss|HOW TO BLAST|Breathe in, pull it in... then tap SUPERPOWER: ENERGY SHOCKWAVE and push it ALL away.
+c1_m2|moss|YOUR GOAL|Blast five orbs off the court.
+c1_m3|tavi|LEAGUE COURT - WOOD SHIELD|See that boulder? Some rivals you can't blow away. That's when you guard.
+c1_m3|tavi|HOW TO GUARD|Tap WOOD SHIELD at the start of your turn, or right after a REACTION combo. It plants you in place and ends your turn.
+c1_m3|tavi|YOUR GOAL|Have the shield up before the boulder rolls. Block it three times.
+c1_m4|vex|LEAGUE COURT - CRESCENT SLASH|Strike critically. I'll only show you once, rookie.
+c1_m4|vex|HOW TO CUT|Roll into a training post. When the duel starts, pick ATTACK - CRESCENT SLASH. Too early and you miss. Wait until it's close.
+c1_m4|vex|YOUR GOAL|Cut through all three posts.
+c1_m5|tavi|THE COURT TITAN|The Court Titan is waking up - and it's huge. We can't take it alone, Blue.
+c1_m5|moss|HOW TO RAID|Team up with us. Hit it with everything you learned: aim, react, blast. Every hit counts for the whole team.
+c1_m5|tavi|YOUR GOAL|Bring the titan down. And if you fall - get up. It's not over yet!
+c2_m1|pinpoint|THE FROZEN RING - ICE WALL|Your true form is gone, glass boy. The ice remembers who you were. Show me what you are now.
+c2_m1|pinpoint|HOW TO BANK|No path? Make one. Drop an ICE WALL, then roll off it - bank your shot around the cover.
+c2_m1|pinpoint|YOUR GOAL|Picture the line. Use the wall to land the shot.
+c2_m2|luma|THE FROZEN RING - FROST MITES|Frost Mites! They swarm the orbs and freeze them solid - your marble just clinks off. You don't have to do it all yourself, Frosti.
+c2_m2|luma|HOW TO SCATTER THEM|I'll toss you a PRISM GRENADE every turn. Tap ITEM, drop it on the mites and they go flying. Then roll into the orbs they let go.
+c2_m2|luma|YOUR GOAL|Every turn they crawl back and bunch up together. One swarm can bury a whole bunch of orbs - one grenade on it frees them all. Knock 5 orbs off!
+c2_m3|pinpoint|THE FROZEN RING - GUARD|If you guard, you give up your shot. So you choose.
+c2_m3|pinpoint|HOW TO GUARD|When I line up on you, tap GUARD - ice wall, sapphire wall or hex shield - and I bounce right off.
+c2_m3|pinpoint|YOUR GOAL|Read my aim. Guard when it matters, shoot when it doesn't.
+c2_m4|pinpoint|THE FROST DRAGON|Dracoria, the Lady of the Ring. Her breath freezes everything it touches.
+c2_m4|pinpoint|HOW TO RAID|GUARD her breath. Then drop an ICE WALL and use it as your road - straight to her heart.
+c2_m4|pinpoint|YOUR GOAL|Now. Make the wall your road!
+c3_m1|bolt|SUNSCORCH DUNES - STATIC SHOCK|Partner! Can't win the race? Then stop the other guy instead!
+c3_m1|bolt|HOW TO SHOCK|Tap STATIC SHOCK on your rival - they're stuck buzzing. Then roll in and knock them off the sand.
+c3_m1|bolt|YOUR GOAL|Don't force it. Enjoy the buzz!
+c3_m2|bolt|THE OASIS - WATER CANNON|Water in the desert, Blue - and it answers you. This is your element.
+c3_m2|bolt|SAND SCARABS|Sand Scarabs dig the orbs under the sand - your marble rolls right over the mounds. Only WATER CANNON washes a mound away. Aim it through them!
+c3_m2|bolt|HOW TO BLAST|Line up the Scarab Chief and fire WATER CANNON - it hits everything in a straight line.
+c3_m2|bolt|YOUR GOAL|Wash it away, partner!
+c3_m3|sera|THE STOPPED WORLD - REACTION|You shoot, and then you choose again. That is the gift of the stopped world.
+c3_m3|sera|HOW TO REACT|Mid-roll, tap REACTION. Don't rush. Look carefully, then pick your target.
+c3_m3|sera|YOUR GOAL|Redirect three times.
+c3_m4|bolt|THE DUNE WYRM|The storm brought something up from under the sand. That's the Dune Wyrm!
+c3_m4|nightshade|HOW TO RAID|STATIC SHOCK holds it still. When it opens its throat, fire WATER CANNON into the core.
+c3_m4|bolt|YOUR GOAL|Bring the rain, partner. The storm's not done!
+c4_m1|hotstreak|EMBER CALDERA - FIRE METEORS|This is Hotstreak's gate. It never moves. Nothing gets through.
+c4_m1|vex|HOW TO MOVE IT|Your rolls just bounce off. Tap FIRE METEORS, mark up to five spots on the gate, and let the sky do the work.
+c4_m1|hotstreak|YOUR GOAL|Shove the gate three times. I do not move.
+c4_m2|hotstreak|EMBER CALDERA - EDGE SAVE|Fall here and it's over. The lava doesn't give second chances.
+c4_m2|hotstreak|HOW TO HOLD|When you're knocked toward the edge, tap EDGE SAVE and hang on at the lava's edge.
+c4_m2|hotstreak|YOUR GOAL|Hold at the edge. Stay in the ring.
+c4_m3|vex|EMBER CALDERA - DECOY|Leave a fake. Be somewhere else. That's how you survive my family.
+c4_m3|vex|CINDER IMPS|Cinder Imps grab orbs and run them to the lava. Roll into one - or hit it on a REACTION - and it drops the orb. A DECOY makes every imp chase the fake.
+c4_m3|vex|HOW TO FOOL ME|Tap DECOY - a copy stays where you were while you slip away. Let me waste my shot on it.
+c4_m3|vex|YOUR GOAL|Cheeky. Let's see it.
+c4_m4|vex|THE MAGMA COLOSSUS|The Shadow took the Ember Core - and woke the Magma Colossus. Stop fighting alone. Follow my lead.
+c4_m4|hotstreak|HOW TO RAID|Drop FIRE METEORS on it, then cool it with WATER CANNON. EDGE SAVE and DECOY keep you alive.
+c4_m4|vex|YOUR GOAL|Partners, rookie. Bring it down together.
+c5_m1|sera|THE FOUNDING WALL|Two founders on this wall... and a panel someone scraped away. The archive does not forgive a careless roll.
+c5_m1|sera|HOW TO SAVE IT|If your shot goes over the edge, tap RECOVERY ROLL and pull it back.
+c5_m1|sera|YOUR GOAL|Save a shot that's going over.
+c5_m2|sera|THE RUNE SEAL|Some power you store, then spend. Patience.
+c5_m2|sera|RUNE WISPS|Rune Wisps move the orbs every time your turn starts. Roll into a wisp to pop it for a while - or RUNE SEAL them all and the orbs stay put.
+c5_m2|sera|HOW TO SEAL|Tap RUNE SEAL on your rival - no skills and no REACTION on their next turn.
+c5_m2|sera|YOUR GOAL|Seal me, then make it count.
+c5_m3|sera|THE MIRROR POOL - AWAKEN|Look into the pool, Blue. Your true form is still in there. Stop waiting for it. Call it.
+c5_m3|sera|HOW TO AWAKEN|Fill the meter with hits and combos. When it's full, tap AWAKEN.
+c5_m3|sera|YOUR GOAL|Awaken your true form.
+c5_m4|sera|THE LEVIATHAN|The drowned guardian is in pain. We don't destroy it - we calm it.
+c5_m4|wraps|HOW TO RAID|Awaken, then hit it with everything. It only lasts a few turns - use it wisely.
+c5_m4|sera|YOUR GOAL|Calm the Leviathan, together.
+c6_m1|bolt|NEON CIRCUIT - REUNION|Bolt, Tavi, Moss and you - the whole gang, back on the Neon Circuit!
+c6_m1|bolt|HOW TO WIN|Four-way brawl, everybody for themselves. Knock orbs off, knock us off.
+c6_m1|bolt|YOUR GOAL|Win it. Too slow, Blue!
+c6_m2|moss|NEON CIRCUIT - ORB RELAY|You keep trying to do it alone. Stop. Pass.
+c6_m2|tavi|GLITCH BOTS|Glitch Bots pass an orb back and forth on a laser. Hit the orb mid-pass or smash a bot - or use ORB RELAY to intercept the pass.
+c6_m2|tavi|HOW TO RELAY|Tap ORB RELAY - pass an orb along the chain and send it out of the ring.
+c6_m2|moss|YOUR GOAL|Again. Until it's instinct.
+c6_m3|tavi|DARK BOLT|The Shadow has Bolt! But he's still in there, Blue - I know it.
+c6_m3|tavi|HOW TO SAVE HIM|Knock Dark Bolt off the ring. A full power smash sends him flying.
+c6_m3|tavi|YOUR GOAL|Get up! He's still in there!
+c7_m1|vex|THE MEADOW STORM - COMBO|Fire and water. Alone they fizzle. Together they make steam.
+c7_m1|vex|STORM SPRITES|Storm Sprites shield orbs with fire and water - one skill just bounces off. FIRE METEORS and WATER CANNON in the same turn bursts them in steam.
+c7_m1|vex|HOW TO COMBO|Two skills, one moment: tap SUPERPOWER twice in one turn - FIRE METEORS, then WATER CANNON.
+c7_m1|vex|YOUR GOAL|Not after me. WITH me.
+c7_m2|vex|FREE BOLT|Bolt's in there somewhere. We knock the Shadow out of him - together.
+c7_m2|vex|HOW TO FREE HIM|Fire and water together for the steam burst, then smash him over the edge.
+c7_m2|vex|YOUR GOAL|Together, or not at all!
+c8_m3|orin|THE UNDERREALM - THE HEART TITAN|I should have told you the truth long ago. The Heart is poisoned - and the titan guards it.
+c8_m3|orin|SHADOW LEECHES|Shadow Leeches cling to the orbs. With three or more on, they drain 1 SP a turn. ENERGY SHOCKWAVE blasts them off.
+c8_m3|bolt|HOW TO RAID|Everybody hits on Blue's signal. ENERGY SHOCKWAVE breaks its guard - then we all pile in.
+c8_m3|bolt|YOUR GOAL|Everybody - on my signal! Break the Heart Titan.
+c9_m1|orin|THE VOID RING - THE CHAINED CHAMPION|The First Champion is bound in the void. Chains only break when we strike together.
+c9_m1|orin|HOW TO FREE THEM|Strike the chained champion again and again until the chains shatter.
+c9_m1|orin|YOUR GOAL|Together. Break them together.
+c9_m2|vex|THE VOID RING - SHOWTIME|When the whole ring believes in one shot... that's Showtime. It's everyone's.
+c9_m2|moss|VOID MOTES|Void Motes lift the orbs into the air, out of reach. Fill the meter and call SHOWTIME - every orb comes crashing down.
+c9_m2|moss|HOW TO CALL IT|Great shots fill the crowd meter. When it's full, call SHOWTIME.
+c9_m2|vex|YOUR GOAL|Fill the meter and call it.
+c9_m3|bolt|THE VOID TITAN|You can't knock out what lives in you, Blue. But you can stop being afraid of it.
+c9_m3|vex|HOW TO RAID|Call SHOWTIME and throw everything at the Void Titan.
+c9_m3|blue|YOUR GOAL|...I'm not afraid anymore. Knock it out.
+m1_spar|bolt|MEADOW HOLLOW|One practice roll before the Final, champ! Best friends, best rivals.
+m1_spar|bolt|HOW TO WIN|Aim, roll, knock orbs off - and knock me off if you can.
+m1_spar|bolt|YOUR GOAL|Loser buys snacks!
+m1_final|vex|THE CHAMPIONSHIP FINAL|The Frozen Ring. Four champions, one title. The floor fights back, rookie.
+m1_final|bolt|HOW TO WIN|It's teams - you and me. Keep each other on the ice and push them off.
+m1_final|vex|YOUR GOAL|Win the Final.
+m1_escape|vex|THE RING COLLAPSES|The sky's shattering - and that shadow is coming for us. Survive the fall, together.
+m1_escape|vex|HOW TO SURVIVE|Stay on what's left of the ring. Knock the shadows off before they knock you off.
+m1_escape|vex|YOUR GOAL|Don't fall, Frosti.
+m2_dunes|bolt|SUNSCORCH DUNES|Three days of sand... and something's following us.
+m2_dunes|bolt|HOW TO WIN|Shadows in the sand! Aim for the edge of the shadow, not the middle.
+m2_dunes|bolt|YOUR GOAL|Clear them out. I've got your back.
+m2_rival|hotstreak|THE CALDERA GATE|Go home, rookie. This flame is ours to protect.
+m2_rival|vex|HOW TO WIN|Hotstreak never moves first. Make him come to you, then knock him off.
+m2_rival|hotstreak|YOUR GOAL|Beat Hotstreak and the gate opens.
+m2_boss|vex|THE CALDERA HEART|The dark is here - in my home. First clash. We hold together.
+m2_boss|vex|HOW TO WIN|Team up and smash the Dark Zoogis off the ring.
+m2_boss|vex|YOUR GOAL|Don't let them cage us.
+m3_archive|sera|THE RUNE TRIAL|The Sunken Archive tests every visitor. Your heart is loud, Frosti.
+m3_archive|sera|HOW TO WIN|Breathe. Aim. Every roll counts here.
+m3_archive|sera|YOUR GOAL|Pass the Rune Trial.
+m3_neon|luma|BLACKOUT BRAWL|My broadcast just went dark! The crowd is still watching, Frosti.
+m3_neon|luma|HOW TO WIN|Four-way brawl in the dark. Stay in the light and knock them out.
+m3_neon|luma|YOUR GOAL|Lights out? Get up and win anyway!
+m3_tavi|bolt|A FRIEND IN THE DARK|The storm took Tavi... and something's wrong with me too, Frosti.
+m3_tavi|bolt|HOW TO WIN|Beat me. Knock me out of the ring.
+m3_tavi|bolt|YOUR GOAL|You can't save everyone. Prove me wrong.
+m4_gate|orin|HOLD THE UNDERGATE|The gate beneath the world. If it breaks, the void pours in.
+m4_gate|orin|HOW TO WIN|Hold the ring with Tavi and Moss. Stone does not break on the first blow.
+m4_gate|orin|YOUR GOAL|Hold the Undergate.
+m4_final|bolt|VOID CALLING|Five stolen cores burn in the Void Ring. This is it, Frosti.
+m4_final|bolt|HOW TO WIN|You and me against the dark. Knock them off and take the cores back.
+m4_final|bolt|YOUR GOAL|Every champion falls - except us.
+m4_last|narrator|RESONANCE|One last roll at the end of the sky. Just you... and the dark.
+m4_last|narrator|HOW TO WIN|Knock the Dark Zoogi out of the ring.
+m4_last|narrator|YOUR GOAL|Show it you're not like them.
+m5_trials|orin|THE RING GUARD TRIALS|The cores are free, but the Rings are dark. Now we fight on foot.
+m5_trials|orin|HOW TO WIN|Last one standing. Armour does not make a guard - you do.
+m5_trials|orin|YOUR GOAL|Pass the trials.
+m5_squads|vex|SQUAD AGAINST SQUAD|Ember Caldera. Me and Hotstreak. You wanted a rematch, rookie?
+m5_squads|vex|HOW TO WIN|Two cores of pride against yours. Take us both down.
+m5_squads|vex|YOUR GOAL|Win the squad battle.
+m5_line|sera|HOLD THE LINE|The Void Hollows are at the Archive wall! It's cracking!
+m5_line|sera|HOW TO WIN|Hold the line - stop every Hollow before it reaches the wall.
+m5_line|sera|YOUR GOAL|The Archive needs you, Frosti.

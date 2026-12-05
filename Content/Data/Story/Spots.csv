@@ -1,0 +1,54 @@
+# Tap-to-travel stops, in order (each unlocks when the one before it is cleared). env = the 3D arena shown behind the scene:
+# Meadow | Frozen | Volcanic | Cosmic | Arabian | Tomb | Neon | Training | Teaser | Underrealm (b178: the Cosmic court dressed as the Shadow Realm). scene / mission ids are in Dialogue.csv / Missions.csv.
+chapter|id|label|sub|env|scene|mission
+ch1|ch1_a|DAWN TRAINING|Master Orin: not power, aim|Training|c1_s1|c1_m1
+ch1|ch1_r|REACTION|Master Orin: the roll isn't over when you let go|Training|c1_sr|c1_mr
+ch1|ch1_b|ENERGY SHOCKWAVE|League Court: Moss shows the way|Neon|c1_s2|c1_m2
+ch1|ch1_c|WOOD SHIELD|Tavi: some rivals you can't blow away|Neon|c1_s3|c1_m3
+ch1|ch1_d|CRESCENT SLASH|Vex: strike critically - I'll only show you once|Neon|c1_s4|c1_m4
+ch2|ch2_a|ICE WALL|Pinpoint: if there's no path, make one|Frozen|c2_s1|c2_m1
+ch2|ch2_b|PRISM GRENADE|Lumi: you don't have to do it all yourself|Frozen|c2_s2|c2_m2
+ch2|ch2_c|GUARD|Pinpoint: shoot, or guard - choose|Frozen|c2_s3|c2_m3
+ch2|ch2_d|THE FROST DRAGON|The Lady of the Ring|Frozen|c2_s4|c2_m4
+ch3|ch3_a|STATIC SHOCK|Bolt: stop the other guy instead|Arabian|c3_s1|c3_m1
+ch3|ch3_b|WATER CANNON|The oasis: Blue finds his element|Arabian|c3_s2|c3_m2
+ch3|ch3_c|REACTION|Sera: choose again, after you shoot|Arabian|c3_s3|c3_m3
+ch3|ch3_d|THE DUNE WYRM|Rain in the desert|Arabian|c3_s4|c3_m4
+ch4|ch4_a|FIRE METEORS|Hotstreak's gate never moves|Volcanic|c4_s1|c4_m1
+ch4|ch4_b|EDGE SAVE|Hotstreak: hold at the edge|Volcanic|c4_s2|c4_m2
+ch4|ch4_c|DECOY|Vex: leave a fake, be somewhere else|Volcanic|c4_s3|c4_m3
+ch4|ch4_d|THE CALDERA HEART|The Shadow takes the Ember Core|Volcanic|c4_s4|c4_m4
+ep1|ep1_a|ZOOGI LEAGUE COURT|Meadow Hollow: one practice roll before the Final|Training|s1_morning|m1_spar
+ep1|ep1_b|THE FROZEN RING|The Championship Final|Frozen|s1_arrival|m1_final
+ep1|ep1_c|THE COLLAPSE|Frosti and Vex: survive the fall, together|Frozen||m1_escape
+ep2|ep2_a|SUNSCORCH DUNES|Three days of sand, and something following|Arabian|s2_dunes|m2_dunes
+ep2|ep2_b|EMBER CALDERA|Vex's home. Vex's pride.|Volcanic|s2_caldera|m2_rival
+ep2|ep2_c|THE CALDERA HEART|First clash with the dark|Volcanic||m2_boss
+ep3|ep3_a|SUNKEN ARCHIVE|Sera and the founding wall|Tomb|s3_archive|m3_archive
+ep3|ep3_b|NEON CIRCUIT|Lumi's broadcast goes dark|Neon|s3_broadcast|m3_neon
+ep3|ep3_c|MEADOW IN THE STORM|A friend in the dark|Meadow|s3_storm|m3_tavi
+ep4|ep4_a|THE UNDERREALM|Hold the gate beneath the world|Underrealm|s4_ascent|m4_gate
+ep4|ep4_b|THE VOID RING|Where the stolen cores burn|Cosmic|s4_void|m4_final
+ep4|ep4_c|RESONANCE|One last roll|Cosmic||m4_last
+ep5|ep5_a|THE RING GUARD ARMOURY|Master Orin's trials: last one standing|Training|s5_dark|m5_trials
+ep5|ep5_b|EMBER CALDERA|Squad against squad: Vex wants a rematch|Volcanic|s5_squads|m5_squads
+ep5|ep5_c|THE SUNKEN ARCHIVE|Hold the line against the Void Hollows|Tomb|s5_line|m5_line
+ch5|ch5_a|THE FOUNDING WALL|Two founders, and a panel someone scraped away|Tomb|c5_s1|c5_m1
+ch5|ch5_b|RUNE SEAL|Sera: power you store, then spend|Tomb|c5_s2|c5_m2
+ch5|ch5_c|THE MIRROR POOL|Awaken: call your true form|Tomb|c5_s3|c5_m3
+ch5|ch5_d|THE LEVIATHAN|Calm the drowned guardian|Tomb|c5_s4|c5_m4
+ch6|ch6_a|NEON REUNION|Bolt, Tavi and Moss again|Neon|c6_s1|c6_m1
+ch6|ch6_b|ORB RELAY|Tavi and Moss: stop being alone|Neon|c6_s2|c6_m2
+ch6|ch6_c|DARK BOLT|The Shadow has your friend|Neon|c6_s3|c6_m3
+ch7|ch7_a|TWO SKILLS, ONE MOMENT|Vex: fire and water, together|Meadow|c7_s1|c7_m1
+ch7|ch7_b|FREE BOLT|Knock the Shadow out of him|Meadow|c7_s2|c7_m2
+ch8|ch8_c|THE HEART TITAN|Orin's confession, Ember, then the titan raid|Underrealm|c8_s3|c8_m3
+ch9|ch9_a|THE CHAINED CHAMPION|Break the chains together|Cosmic|c9_s1|c9_m1
+ch9|ch9_b|SHOWTIME|Showtime is everyone's|Cosmic|c9_s2|c9_m2
+ch9|ch9_c|THE VOID TITAN|You cannot knock out what lives in you|Cosmic|c9_s3|c9_m3
+ch10|ch10_a|THE FROZEN SKY|Episode 1: Dracoria splits the sky|Frozen|c10_s1|c10_m1
+ch10|ch10_b|THE GROVE GOLEM|Episode 2: the Meadow wakes up angry|Meadow|c10_s2|c10_m2
+ch10|ch10_c|DARK ZOOGI|Episode 3: the one who sealed the ball form|Cosmic|c10_s3|c10_m3
+ch11|ch11_a|MOMENTUM|Vex: speed is the weapon now|Frozen|c11_s1|c11_m1
+ch11|ch11_b|THE SWARM|Never stop rolling|Meadow|c11_s2|c11_m2
+ch11|ch11_c|DARK TIDE|Crack Dark Zoogi's seal|Cosmic|c11_s3|c11_m3

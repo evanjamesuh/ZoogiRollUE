@@ -1,0 +1,19 @@
+# Zoogi Roll STORY MODE (Oct 30, written by Claude with Evan's go-ahead: "complete autonomy"). '|' separated, '#' = comment.
+# The first non-comment line is the header. element = Frost | Ember | Storm | Void (colour + stinger). bg / hero = Content/Data/MenuArt keys (episode art, cover face). film = Content/Anime/Movies id of the full episode film, unlocked when the episode is cleared.
+id|ep|title|subtitle|element|bg|hero|film
+ch1|CHAPTER 1|LEAGUE COURT|A glass marble learns to aim, and earns his first three skills.|Storm|meadows_background|blue|Story_Film_Ch1
+ch2|CHAPTER 2|THE FROZEN RING|The true form is gone. The ice remembers.|Frost|frozen_background|blue|Story_Film_Ch2
+ch3|CHAPTER 3|SUNSCORCH DUNES|A glass marble in the desert finds his element.|Storm|meadows_background|bolt|Story_Film_Ch3
+ch4|CHAPTER 4|EMBER CALDERA|Vex's home, Vex's mother, and the first clash with the dark.|Ember|lava_background|vex|Story_Film_Ch4
+ch5|CHAPTER 5|THE SUNKEN ARCHIVE|The founding wall, the Rune Seal, and Blue awakens at will.|Frost|cosmos_background|blue|Story_Film_Ch5
+ch6|CHAPTER 6|NEON CIRCUIT|Old friends, the Orb Relay, and the Shadow takes Bolt.|Storm|cosmos_background|bolt|Story_Film_Ch6
+ch7|CHAPTER 7|THE MEADOW STORM|Two skills, one moment. The combo that brings Bolt home.|Storm|meadows_background|vex|Story_Film_Ch7
+ch8|CHAPTER 8|THE UNDERREALM|Orin's confession, Vex's mother, and the poisoned Heart.|Ember|lava_background|vex|Story_Film_Ch8
+ch9|CHAPTER 9|THE VOID RING|The First Champion is freed. Showtime.|Void|cosmos_background|void_frosti|Story_Film_Ch9
+ch10|SEASON 2 - CH 1|VOYAGER|Dark Zoogi seals the ball form. Blue and Vex fight on as Voyagers - the anime, episodes 1-3.|Void|cosmos_background|blue|Story_Film_S2
+ch11|SEASON 2 - CH 2|MOMENTUM|The seal holds and the shadow swarm pours in. Speed becomes the weapon.|Frost|frozen_background|vex|
+ep1|EPISODE 1|THE FROZEN RING|A championship. A shattered sky. A shadow that remembers.|Frost|frozen_background|blue|Story_EP1_Full
+ep2|EPISODE 2|EMBER RISING|A rival's pride. A family flame. The first clash with the dark.|Ember|lava_background|vex|Story_EP2_Full
+ep3|EPISODE 3|STORM SEASON|The truth beneath the Rings. A friend lost in the storm.|Storm|meadows_background|bolt|Story_EP3_Full
+ep4|EPISODE 4|VOID CALLING|Five stolen cores. One last ring at the end of the sky.|Void|cosmos_background|void_frosti|
+ep5|EPISODE 5|RING GUARD|The cores are free. The Rings are dark. The fight goes on foot.|Storm|meadows_background|blue|

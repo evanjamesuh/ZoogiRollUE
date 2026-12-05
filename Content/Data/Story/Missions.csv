@@ -1,0 +1,58 @@
+# Battles. mode = classic | combo (2v2: P1+P2 vs P3+P4) | royale. players = roster ids, first = you, '*' = CPU.
+# tier = Easy | Normal | Hard | Expert. win_scene plays after a win; lose_* is the line shown on MISSION FAILED.
+# b151 (Evan): BLACKOUT BRAWL was the transform battle-royale brawl - now classic turns like the rest of the story.
+id|title|mode|env|players|tier|rounds|win_scene|lose_speaker|lose_line|reward|skill|stage|goal|critter
+c1_m1|FIRST MATCH|classic|Training|blue,lars*|Easy|3|c1_s1w|orin|Not power. Aim. Again.|AIM AND ROLL MASTERED||0|AIM AND SHOOT TO KNOCK AN ORB OFF
+c1_mr|REACT!|drill_react|Training|blue,lars*|Easy|3|c1_srw|orin|The roll isn't over when you let go. React!|NEW: REACTION||2|LAUNCH, THEN TAP REACTION WHILE YOU ROLL AND PICK A TARGET - REDIRECT 3 TIMES
+c1_m2|BLUE VS TAVI|drill_shock|Neon|blue,tavi*|Easy|3|c1_s2w|moss|Breathe in, rookie. Pull it in, then push it ALL away.|NEW SKILL: ENERGY SHOCKWAVE|energy_shockwave|2|THE ORBS CROWD ROUND YOU - TAP SUPERPOWER: ENERGY SHOCKWAVE. BLAST 5 ORBS OFF
+c1_m3|HOLD YOUR GROUND|drill_shield|Neon|blue,hotstreak*|Normal|3|c1_s3w|tavi|Some rivals you can't blow away. That's when you guard.|NEW SKILL: WOOD SHIELD|wood_shield|2|THE BOULDER ROLLS AT YOU - PUT WOOD SHIELD UP BEFORE ITS TURN AND BLOCK IT 3 TIMES
+c1_m4|CUT THROUGH|drill_slash|Neon|blue,darkzoogy*,darkzoogy*,darkzoogy*|Normal|3|c1_s4w|vex|Too early. Wait until they're close. Then cut through.|NEW DUEL SKILL: CRESCENT SLASH - CHAPTER 1 CLEAR||2|ROLL INTO A TRAINING POST - WHEN THE DUEL STARTS PICK ATTACK: CRESCENT SLASH CUTS IT. CUT ALL 3 POSTS - THEN THE COURT TITAN WAKES: HIT ITS CORE 3 TIMES
+c1_m5|THE COURT TITAN|raid|Neon|blue,moss*,tavi*|Hard|3|c1_s5w|tavi|Get up, Blue! It's not over yet!|CHAPTER 1 CLEAR: TRUE FORM||2|RAID - TEAM UP WITH MOSS AND TAVI AND BRING DOWN THE COURT TITAN
+c2_m1|NO PATH? MAKE ONE|classic|Frozen|blue,pinpoint*|Normal|3|c2_s1w|pinpoint|Sloppy. Picture the line.|NEW SKILL: ICE WALL|ice_wall|2|USE ICE WALL TO BANK A SHOT AROUND COVER
+c2_m2|THE FROST MITES|drill_mites|Frozen|blue,luma*|Normal|3|c2_s2w|luma|Not yet... let the mites bunch up, then throw!|NEW ITEM: PRISM GRENADE|item|2|FROST MITES FREEZE THE ORBS - THROW A PRISM GRENADE TO SCATTER THEM, THEN KNOCK 5 ORBS OFF
+c2_m3|SHOOT OR GUARD|classic|Frozen|blue,pinpoint*|Normal|3|c2_s3w|pinpoint|If you guard, you give up your shot. So you choose.|NEW SKILL: GUARD|guard|2|USE GUARD WHEN A RIVAL LINES UP ON YOU
+c2_m4|THE FROST DRAGON|raid|Frozen|blue,pinpoint*|Hard|3|c2_s4w|pinpoint|Now. Make the wall your road!|CHAPTER 2 CLEAR: THE DRAGON'S MARK|ice_wall+guard|2|RAID - GUARD HER BREATH, THEN USE ICE WALL AS YOUR ROAD AND STRIKE DRACORIA'S HEART
+c3_m1|STOP THE OTHER GUY|classic|Arabian|blue,bolt*|Normal|3|c3_s1w|bolt|Don't force it. Enjoy the buzz!|NEW SKILL: STATIC SHOCK|static_shock|2|SHOCK YOUR RIVAL WITH STATIC SHOCK, THEN KNOCK THEM OFF THE SAND
+c3_m2|THE SCARAB CHIEF|classic|Arabian|blue,wraps*|Normal|3|c3_s2w|bolt|Wash it away, partner!|NEW SKILL: WATER CANNON|water_cannon|2|USE WATER CANNON TO BLAST A RIVAL IN A STRAIGHT LINE - SAND SCARABS BURY ORBS: WATER CANNON WASHES THEM OUT|scarabs
+c3_m3|THE STOPPED WORLD|drill_react|Arabian|blue,sera*|Normal|3|c3_s3w|sera|Don't rush. Look carefully at the stopped world.|NEW POWER: REACTION||2|MID-ROLL, TAP REACTION, LOOK AT THE STOPPED WORLD AND PICK A TARGET - REDIRECT 3 TIMES
+c3_m4|THE DUNE WYRM|raid|Arabian|blue,bolt*,nightshade*|Hard|3|c3_s4w|bolt|Get up, partner! The storm's not done!|CHAPTER 3 CLEAR: RAIN IN THE DESERT|water_cannon+static_shock|2|RAID - STATIC SHOCK HOLDS THE WYRM STILL, WATER CANNON INTO THE CORE IN ITS THROAT
+c4_m1|MOVE THE GATE|drill_golem|Volcanic|blue,hotstreak*|Normal|3|c4_s1w|hotstreak|I do not move.|NEW SKILL: FIRE METEORS|fire_meteors|2|THE GATE WON'T BUDGE - DROP FIRE METEORS ON IT AND SHOVE IT 3 TIMES
+c4_m2|HOLD AT THE EDGE|classic|Volcanic|blue,hotstreak*|Normal|3||hotstreak|Fall here and it's over.|NEW SKILL: EDGE SAVE|edge_save|2|USE EDGE SAVE TO HOLD AT THE LAVA'S EDGE
+c4_m3|LEAVE A FAKE|classic|Volcanic|blue,vex*|Normal|3||vex|Cheeky.|NEW SKILL: DECOY|decoy|2|USE DECOY - LEAVE A FAKE, BE SOMEWHERE ELSE - CINDER IMPS STEAL ORBS: HIT THEM OR DROP A DECOY|imps
+c4_m4|THE MAGMA COLOSSUS|raid|Volcanic|blue,vex*,hotstreak*|Expert|3|c4_s4w|vex|Stop fighting alone. Follow my lead.|CHAPTER 4 CLEAR: PARTNERS|fire_meteors+water_cannon+edge_save+decoy|2|RAID - DROP FIRE METEORS, COOL IT WITH WATER CANNON. EDGE SAVE AND DECOY KEEP YOU ALIVE
+m1_spar|BEST FRIENDS, BEST RIVALS|classic|Training|blue,bolt*|Easy|4|s1_spar_win|bolt|Ha! Snacks are on YOU, champ. Run it back?|TRAINING COMPLETE
+m1_final|CHAMPIONSHIP FINAL|combo|Frozen|blue,bolt*,vex*,hotstreak*|Normal|3|s1_shatter|vex|Like I said, rookie. The floor fights back.|CHAMPIONS OF THE FROZEN RING
+m1_escape|THE RING COLLAPSES|combo|Frozen|blue,vex*,nightshade*,darkzoogy*|Normal|3|s1_end|dark|Fall, little champion. Everyone falls.|EPISODE 2 UNLOCKED + FULL EPISODE 1 FILM
+m2_dunes|SHADOWS IN THE SAND|combo|Arabian|blue,bolt*,wraps*,darkzoogy*|Normal|3|s2_dunes_win|bolt|Up! Aim for the edge of the shadow, not the middle!|BOLT HAS YOUR BACK
+m2_rival|THE CALDERA GATE|classic|Volcanic|blue,hotstreak*|Hard|4|s2_bond|hotstreak|Go home, rookie. This flame is ours to protect.|THE CALDERA GATE OPENS
+m2_boss|FIRST CLASH WITH THE DARK|combo|Volcanic|blue,vex*,darkzoogy*,darkzoogy*|Hard|3|s2_end|dark|Again you fall. Again they cage what they fear.|EPISODE 3 UNLOCKED: STORM SEASON
+m3_archive|THE RUNE TRIAL|classic|Tomb|blue,sera*|Normal|4|s3_trial_win|sera|Your heart is loud. Breathe, and roll again.|SERA'S RUNE SEAL
+m3_neon|BLACKOUT BRAWL|classic|Neon|blue,pinpoint*,lars*,darkzoogy*|Normal|3|s3_neon_win|luma|Lights out, Frosti! Get up, the crowd is still watching!|LUMI JOINS THE BROADCAST
+m3_tavi|A FRIEND IN THE DARK|classic|Meadow|blue,bolt*|Hard|4|s3_freed|bolt|See? You can't save everyone, Frosti.|EPISODE 4 UNLOCKED: VOID CALLING
+m4_gate|HOLD THE UNDERGATE|combo|Underrealm|blue,orin*,tavi*,moss*|Hard|3|s4_gate_win|orin|Again. Stone does not break on the first blow.|MASTER ORIN'S TRUST
+m4_final|VOID CALLING|combo|Cosmic|blue,bolt*,darkzoogy*,darkzoogy*|Expert|3|s4_last|dark|They all fall. Every champion falls.|THE CORES ANSWER
+m4_last|RESONANCE|classic|Cosmic|blue,darkzoogy*|Expert|4|s4_end|dark|...So you are just like them.|EPISODE 5 UNLOCKED: RING GUARD
+m5_trials|THE RING GUARD TRIALS|shooter2|Training|blue,tavi*,moss*,vex*|Normal|1|s5_trials_win|orin|Armour does not make a guard. Stand up. Again.|RING GUARD ARMOUR
+m5_squads|SQUAD AGAINST SQUAD|shooter3|Volcanic|blue,tavi*,vex*,hotstreak*|Hard|1|s5_squads_win|vex|Two cores of pride, rookie. You only brought one.|VEX AND HOTSTREAK JOIN THE GUARD
+m5_line|HOLD THE LINE|shooter1|Tomb|blue,darkzoogy*,darkzoogy*,darkzoogy*|Expert|1|s5_end|sera|The wall is cracking! Frosti, get up, the Archive needs you!|THE RINGS WAKE UP
+c5_m1|SAVE THE SHOT|classic|Tomb|blue,wraps*|Normal|3||sera|The archive does not forgive a careless roll.|NEW SKILL: RECOVERY ROLL|recovery_roll|2|USE RECOVERY ROLL TO SAVE A SHOT GOING OVER THE EDGE
+c5_m2|THE RUNE SEAL|classic|Tomb|blue,sera*|Normal|3||sera|Patience. Store the power, then spend it.|NEW SKILL: RUNE SEAL|rune_seal|2|SEAL YOUR RIVAL WITH THE RUNE SEAL - NO SKILLS OR REACTION ON THEIR NEXT TURN - RUNE WISPS MOVE THE ORBS: POP THEM OR SEAL THEM|wisps
+c5_m3|THE MIRROR POOL|classic|Tomb|blue,sera*|Hard|3||sera|Stop waiting for it. Call it.|AWAKEN UNLOCKED||3|FILL THE METER, THEN AWAKEN YOUR TRUE FORM
+c5_m4|THE LEVIATHAN|raid|Tomb|blue,sera*,wraps*|Hard|3|c5_s4w|sera|It only lasts a few turns. Use it wisely.|CHAPTER 5 CLEAR: AWAKEN AT WILL||3|RAID - AWAKEN AND CALM THE LEVIATHAN WITH SERA AND WRAPS
+c6_m1|FOUR-WAY BRAWL|classic|Neon|blue,bolt*,tavi*,moss*|Normal|3|c6_s1w|bolt|Too slow, Blue!|NEON CIRCUIT REUNION||3|WIN A FOUR-WAY BRAWL WITH YOUR FRIENDS
+c6_m2|ORB RELAY|classic|Neon|blue,tavi*,moss*|Normal|3||moss|Again. Until it's instinct.|NEW SKILL: ORB RELAY|orb_relay|3|USE ORB RELAY - PASS AN ORB OUT OF THE RING - GLITCH BOTS PASS ORBS: HIT THE PASS OR RELAY IT AWAY|bots
+c6_m3|DARK BOLT|brawl|Neon|blue,bolt*,darkzoogy*|Expert|3|c6_s3w|tavi|Get up! He's still in there!|CHAPTER 6 CLEAR: HE'S STILL IN THERE||3|KNOCK DARK BOLT OFF THE RING - A FULL POWER SMASH SENDS HIM FLYING
+c7_m1|STEAM BURST|classic|Meadow|blue,vex*|Normal|3|c7_s1w|vex|Not after me. WITH me.|COMBO UNLOCKED|fire_meteors+water_cannon|4|TWO SKILLS, ONE MOMENT - REACTION, THEN SUPERPOWER: PICK FIRE METEORS, THEN WATER CANNON IN THE SAME PAUSE = COMBINATION - STORM SPRITES SHIELD ORBS: FIRE + WATER BURSTS THEM|sprites
+c7_m2|FREE BOLT|brawl|Meadow|blue,bolt*,darkzoogy*|Hard|3|c7_s2w|vex|Together, or not at all!|CHAPTER 7 CLEAR: BOLT IS BACK|fire_meteors+water_cannon|4|FREE BOLT - FIRE AND WATER TOGETHER, THEN SMASH HIM OVER THE EDGE
+c8_m1|THE SPIRAL DESCENT|classic|Underrealm|blue,vex*,bolt*|Normal|3||orin|The truth is further down. Keep going.|THE TRUTH||4|WIN THE DESCENT INTO THE UNDERREALM
+c8_m2|GUARD THE HEART|brawl|Underrealm|blue,darkzoogy*,darkzoogy*|Hard|3||vex|Mother is watching. Again!|EMBER FOUND||4|GUARD THE HEART - SMASH THE DARK ZOOGIS OFF THE RING
+c8_m3|THE HEART TITAN|raid|Underrealm|blue,vex*,bolt*|Expert|3|c8_s3w|bolt|Everybody - on my signal!|CHAPTER 8 CLEAR: TITAN RAID|energy_shockwave|4|RAID - EVERYBODY ON YOUR SIGNAL: ENERGY SHOCKWAVE AND BREAK THE HEART TITAN - SHADOW LEECHES DRAIN YOU: SHOCKWAVE BLASTS THEM OFF|leeches
+c9_m1|BREAK THE CHAINS|brawl|Cosmic|blue,darkzoogy*|Hard|3|c9_s1w|orin|Together. Break them together.|THE CHAMPION FREED||4|BREAK THE CHAINS - STRIKE THE CHAINED CHAMPION UNTIL THEY SHATTER
+c9_m2|SHOWTIME|classic|Cosmic|blue,moss*,tavi*,bolt*|Hard|3||vex|When the whole ring believes in one shot...|SHOWTIME UNLOCKED||4|FILL THE CROWD METER AND CALL SHOWTIME - VOID MOTES LIFT ORBS: SHOWTIME BRINGS THEM DOWN|motes
+c9_m3|THE VOID TITAN|raid|Cosmic|blue,bolt*,vex*|Expert|3|c9_s3w|blue|...I'm not afraid anymore.|THE RINGS ARE FREE||4|RAID - CALL SHOWTIME AND KNOCK THE VOID TITAN OUT
+c11_m1|MOMENTUM|flourish|Frozen|blue,vex*|Normal|3||vex|They swarm anything that stands still. Keep rolling!|MOMENTUM FLOURISH||4|ROLL FAST THROUGH THE SHADOW SWARM - SPEED IS YOUR WEAPON - FILL MOMENTUM FOR THE BURST
+c11_m2|THE SWARM|flourish|Meadow|blue,vex*|Hard|4||vex|Faster. Change direction, dash, never stop.|THE SWARM BROKEN||4|KNOCK OUT THE SWARM - DASH THROUGH THE THICKEST PART - PICK SKILL CARDS AS YOU LEVEL UP
+c11_m3|DARK TIDE|flourish|Cosmic|blue,vex*|Expert|5||blue|...One more roll. I can feel the seal cracking.|THE SEAL CRACKS||4|BREAK THE DARK TIDE - EVERY BURST CRACKS DARK ZOOGI'S SEAL
+c10_m1|THE FROZEN SKY|bosshunt|Frozen|blue,vex*|Normal|3||vex|Her head, Blue - not the wings!|EPISODE 1 CLEAR||4|VOYAGER BOSS HUNT - ON FOOT, SHOOT DRACORIA AND STEP OUT OF THE RED RINGS|
+c10_m2|THE GROVE GOLEM|bosshunt|Meadow|blue,vex*|Hard|3||vex|Keep moving - it hits like a mountain!|EPISODE 2 CLEAR||4|VOYAGER BOSS HUNT - ON FOOT, SHOOT THE GROVE GOLEM AND STEP OUT OF THE RED RINGS|
+c10_m3|DARK ZOOGI|bosshunt|Cosmic|blue,vex*|Expert|3||blue|...He took our ball form. Not our aim.|EPISODE 3 CLEAR||4|VOYAGER BOSS HUNT - ON FOOT, SHOOT DARK ZOOGI AND STEP OUT OF THE RED RINGS|
